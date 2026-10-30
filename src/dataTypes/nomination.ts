@@ -70,6 +70,7 @@ export interface ClarificationRecord {
   answeredAt?: number | null;
   revision?: number;
   comments?: string;
+  files?: SupportingDocument[];
 }
 
 export interface DecisionRecord {
@@ -80,7 +81,7 @@ export interface DecisionRecord {
   reason: string;
   approvalRef?: string;
   revision?: number;
-  files?: Array<{ name: string; size: number }>;
+  files?: Array<{ name: string; size: number; type?: string; dataUrl?: string }>;
 }
 
 export interface ReassignmentItem {
@@ -94,6 +95,19 @@ export interface ReassignmentItem {
   toGroup?: string;
   reason: string;
   deadline?: string;
+  files?: SupportingDocument[];
+}
+
+export interface RequestComment {
+  id: string;
+  requestId: string;
+  authorName: string;
+  authorEmail: string;
+  authorRole?: string;
+  text: string;
+  createdAt: string | number;
+  updatedAt?: string | number;
+  parentId?: string | null;
 }
 
 export interface Nomination {
@@ -128,6 +142,7 @@ export interface Nomination {
   isBudgeted?: string;
   budgeted?: string;
   extraReason?: string;
+  reasonForExtraExpense?: string;
   approverName?: string;
   approverEmail?: string;
   requesterName?: string;
@@ -136,6 +151,8 @@ export interface Nomination {
   updatedAt?: string | number;
   version?: number;
   details?: string;
+  promisedDeliverable?: string;
+  expectedDeliverable?: string;
   reason?: string;
   timeline?: TimelineEvent[];
   clarification?: ClarificationRecord;
@@ -151,6 +168,7 @@ export interface Nomination {
   nonAction?: boolean;
   baseNumber?: string;
   businessCase?: string;
+  comments?: RequestComment[];
 }
 
 export type { Nomination as default };

@@ -10,6 +10,7 @@ export type TabKey =
   | "modify"
   | "approved"
   | "rejected"
+  | "withdrawn"
   | "reassigned";
 
 interface TabDef {
@@ -49,8 +50,13 @@ export const TABS: TabDef[] = [
   },
   {
     key: "rejected",
-    label: "Rejected / Withdrawn",
-    test: (r) => r.status === "Rejected" || (r.status as string) === "Withdrawn",
+    label: "Rejected",
+    test: (r) => r.status === "Rejected" || (r.status as string) === "REJECTED",
+  },
+  {
+    key: "withdrawn",
+    label: "Withdrawn",
+    test: (r) => (r.status as string)?.toLowerCase().includes("withdraw"),
   },
   {
     key: "reassigned",
@@ -89,51 +95,12 @@ const NominationComponent = () => {
     };
   }, []);
 
-  // Filter requests authored by the currently logged-in user
+  const userRole = (localStorage.getItem("userRole") || "user").toLowerCase();
+
+  // Filter requests authored by the currently logged-in user (Admin views all organization requests)
   const myRequests = useMemo(() => {
-    return nominations.filter((r) => {
-      const email = (r.requesterEmail || r.nomineeEmail || "").toLowerCase().trim();
-      const origSubmitter = (r.originalSubmitter || "").toLowerCase().trim();
-      const reqName = (r.requesterName || r.nominee || "").toLowerCase().trim();
-
-      // Direct email match
-      if (email === currentUserEmail || origSubmitter === currentUserEmail) return true;
-
-      // Demo User identity alias matching (user@srmtech.com, user@gmail.com, "Demo User")
-      if (
-        currentUserEmail === "user@srmtech.com" ||
-        currentUserEmail === "user@gmail.com" ||
-        currentUserEmail.startsWith("user@")
-      ) {
-        return (
-          email === "user@srmtech.com" ||
-          email === "user@gmail.com" ||
-          origSubmitter === "user@srmtech.com" ||
-          origSubmitter === "user@gmail.com" ||
-          reqName === "demo user" ||
-          reqName === "user"
-        );
-      }
-
-      // Demo Admin identity alias matching (admin@srmtech.com, admin@gmail.com, "Demo Admin")
-      if (
-        currentUserEmail === "admin@srmtech.com" ||
-        currentUserEmail === "admin@gmail.com" ||
-        currentUserEmail.startsWith("admin@")
-      ) {
-        return (
-          email === "admin@srmtech.com" ||
-          email === "admin@gmail.com" ||
-          origSubmitter === "admin@srmtech.com" ||
-          origSubmitter === "admin@gmail.com" ||
-          reqName === "demo admin" ||
-          reqName === "admin"
-        );
-      }
-
-      return false;
-    });
-  }, [nominations, currentUserEmail]);
+    return nominationService.filterMyRequests(nominations, currentUserEmail, userRole);
+  }, [nominations, currentUserEmail, userRole]);
 
   return (
     <div className="space-y-5">

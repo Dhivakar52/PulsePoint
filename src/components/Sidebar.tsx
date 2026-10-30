@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   LogOut,
   ChevronDown,
-  Search,
   X,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -29,7 +28,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const userEmail = localStorage.getItem('userEmail') || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
   const baseMenu = getFilteredMenu(userRole);
 
-  const [search, setSearch] = useState('');
+  const [search] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(
     location.pathname.startsWith('/admin-setting') || location.pathname.startsWith('/profile-card')
   );
@@ -40,7 +39,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const updateCounts = () => {
       try {
         const noms = nominationService.getNominations();
-        const pending = noms.filter((n) => n.status === 'Pending').length;
+        let pending = 0;
+        const cleanEmail = userEmail.toLowerCase().trim();
+        if (userRole === 'admin') {
+          pending = noms.filter((n) => n.status === 'Pending' || n.status === 'In Review').length;
+        } else {
+          pending = noms.filter(
+            (n) =>
+              (n.status === 'Pending' || n.status === 'In Review' || n.status === 'Clarification Required') &&
+              ((n.approverEmail?.toLowerCase() === cleanEmail) ||
+                (n.managerEmail?.toLowerCase() === cleanEmail) ||
+                (cleanEmail.includes('approver') && (n.approverName?.toLowerCase().includes('approver') || n.approverName?.toLowerCase().includes('karthik'))) ||
+                (n.reassignments || []).some((re) => re.toEmail?.toLowerCase().trim() === cleanEmail) ||
+                (n.reassignmentHistory || []).some((rh) => rh.newOwner?.toLowerCase().trim() === cleanEmail))
+          ).length;
+        }
         setPendingCount(pending);
 
         const notifs = nominationService.getNotifications();
@@ -57,7 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       window.removeEventListener('easyapprove_nominations_updated', updateCounts);
       window.removeEventListener('easyapprove_notifications_updated', updateCounts);
     };
-  }, []);
+  }, [userRole, userEmail]);
 
   const isSearching = search.trim().length > 0;
 
@@ -71,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleLogout = () => {
     localStorage.removeItem('userRole');
     localStorage.removeItem('userEmail');
+    localStorage.removeItem('userName');
     localStorage.removeItem('srm_ap_session');
     navigate('/');
   };
@@ -84,12 +98,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const showExpandedContent = !isCollapsed || isMobileOpen;
 
   const getUserDisplayName = () => {
+    const storedName = localStorage.getItem('userName');
+    if (storedName) return storedName;
     if (userRole === 'admin') return 'System Administrator';
+    if (userRole === 'approver') return 'Corporate Approver';
     return 'Demo User';
   };
 
   const getUserInitials = () => {
-    if (userRole === 'admin') return 'SA';
+    if (userRole === 'admin') return 'DA';
+    if (userRole === 'approver') return 'AP';
     return 'DU';
   };
 
@@ -144,7 +162,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Menu Search */}
-        {showExpandedContent && (
+        {/* {showExpandedContent && (
           <div className="px-3 pt-3 pb-1 shrink-0">
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -166,7 +184,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
           </div>
-        )}
+        )} */}
 
         {/* Navigation Content */}
         <div className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
@@ -216,8 +234,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               to={sub.url}
                               onClick={onMobileClose}
                               className={`flex items-center gap-2 w-full h-8 px-2.5 rounded-md text-xs font-medium transition-colors ${isSubActive
-                                  ? 'shadow-xs font-semibold'
-                                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+                                ? 'shadow-xs font-semibold'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
                                 }`}
                               style={isSubActive ? activeStyle : undefined}
                             >
@@ -250,12 +268,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {showExpandedContent && (
                     <>
                       <span className="truncate flex-1">{item.title}</span>
-                      {item.title === 'Notifications' && unreadCount > 0 && (
+                      {(item.title === 'Notification' || item.title === 'Notifications') && unreadCount > 0 && (
                         <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white min-w-4 h-4">
                           {unreadCount}
                         </span>
                       )}
-                      {item.title === 'Approval List' && pendingCount > 0 && (
+                      {(item.title === 'Approval List' || item.title === 'Approvals') && pendingCount > 0 && (
                         <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white min-w-4 h-4">
                           {pendingCount}
                         </span>

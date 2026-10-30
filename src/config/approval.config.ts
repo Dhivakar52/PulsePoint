@@ -19,6 +19,7 @@ export const approversByGroup: Record<string, ApproverMember[]> = {
     { name: 'Ananya Shah', email: 'ananya.shah.global@example.com' },
   ],
   'SRM Tech': [
+    { name: 'Demo Approver', email: 'approver@srmtech.com' },
     { name: 'Karthik Subramanian', email: 'karthik.subramanian@srmtech.com' },
     { name: 'Demo Admin', email: 'admin@srmtech.com' },
     { name: 'Demo User', email: 'user@srmtech.com' },
@@ -44,7 +45,8 @@ export const APPROVAL_TYPES = [
   'Other',
 ];
 
-export const BUDGET_OPTIONS = ['Yes', 'No', 'Partially'];
+export const BUDGET_OPTIONS = ['Yes', 'Partially', 'No'] as const;
+export type BudgetOption = typeof BUDGET_OPTIONS[number];
 
 export const formatINR = (val: number | string | undefined): string => {
   if (val === undefined || val === null || val === '') return '';

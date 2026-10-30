@@ -84,27 +84,16 @@ const ApprovalComponent: React.FC = () => {
       setNominations(nominationService.getNominations());
     };
     window.addEventListener("easyapprove_nominations_updated", handleUpdate);
+    window.addEventListener("storage", handleUpdate);
     return () => {
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
+      window.removeEventListener("storage", handleUpdate);
     };
   }, []);
 
   // Filter nominations eligible for approval based on role, assigned approver, and workflow rules
   const eligibleNominations = useMemo(() => {
-    return nominations.filter((r) => {
-      if (userRole === "admin") {
-        return true;
-      }
-      const apprEmail = (r.approverEmail || r.managerEmail || "").toLowerCase().trim();
-      const isApprover = apprEmail === userEmail;
-      const isReassignedToUser = (r.reassignments || []).some(
-        (re) => re.toEmail?.toLowerCase().trim() === userEmail
-      );
-      const isHistoryNewOwner = (r.reassignmentHistory || []).some(
-        (rh) => rh.newOwner?.toLowerCase().trim() === userEmail
-      );
-      return isApprover || isReassignedToUser || isHistoryNewOwner;
-    });
+    return nominationService.filterEligibleApprovals(nominations, userEmail, userRole);
   }, [nominations, userRole, userEmail]);
 
   // Filter nominations based on search, status, category, and date range
@@ -289,11 +278,13 @@ const ApprovalComponent: React.FC = () => {
 
   const handleExport = () => {
     const exportData = filteredRows.map((r) => ({
-      "Request Number": r.number || r.id,
-      "Request Title": r.title,
-      "Requester": r.requesterName || r.nominee || "",
+      "ID": r.number || r.id,
+      "Title": r.title,
+      "Type": r.type || r.category || "—",
+      "Requester Org": r.department || r.entity || "SRM Tech",
+      "Requested By": r.requesterName || r.nominee || "Demo User",
       "Approver": r.approverName || r.assignedEmployee || "",
-      "Submission Date": r.createdAt || r.submittedDate || "",
+      "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
     }));
@@ -301,12 +292,13 @@ const ApprovalComponent: React.FC = () => {
     toast.success("Approval list exported to CSV successfully.");
   };
 
-  // TanStack columns matching exact prototype columns and ordering for Approval List
+  // TanStack columns matching exact required column order:
+  // ID -> Title -> Type -> Requester Org -> Requested By -> Approver -> Submission Date -> Deadline -> Status -> Actions
   const columns = useMemo<ColumnDef<Nomination>[]>(
     () => [
       {
         accessorKey: "number",
-        header: "Request No.",
+        header: "ID",
         cell: ({ row }) => {
           const r = row.original;
           return (
@@ -323,29 +315,48 @@ const ApprovalComponent: React.FC = () => {
       },
       {
         accessorKey: "title",
-        header: "Request Title",
+        header: "Title",
         cell: ({ row }) => (
           <div
-            className="font-semibold text-slate-800"
-            style={{ minWidth: "11rem" }}
+            className="font-semibold text-slate-800 truncate"
+            title={row.original.title}
           >
             {row.original.title}
           </div>
         ),
       },
       {
-        accessorKey: "requesterName",
-        header: "Requester",
+        accessorKey: "type",
+        header: "Type",
         cell: ({ row }) => {
           const r = row.original;
           return (
-            <div>
-              <div className="font-medium text-slate-800">
-                {r.requesterName || r.nominee}
-              </div>
-              <div className="sub text-xs text-slate-500 font-mono">
-                {r.requesterEmail || r.nomineeEmail}
-              </div>
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
+              {r.type || r.category || "—"}
+            </span>
+          );
+        },
+      },
+      {
+        id: "requesterOrg",
+        header: "Requester Org",
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <span className="text-xs text-slate-700 font-medium">
+              {r.department || r.entity || "SRM Tech"}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "requesterName",
+        header: "Requested By",
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="font-medium text-slate-800">
+              {r.requesterName || r.nominee || "Demo User"}
             </div>
           );
         },
@@ -356,13 +367,8 @@ const ApprovalComponent: React.FC = () => {
         cell: ({ row }) => {
           const r = row.original;
           return (
-            <div>
-              <div className="font-medium text-slate-800">
-                {r.approverName || r.assignedEmployee}
-              </div>
-              <div className="sub text-xs text-slate-500 font-mono">
-                {r.approverEmail || r.managerEmail}
-              </div>
+            <div className="font-medium text-slate-800">
+              {r.approverName || r.assignedEmployee || "Approver"}
             </div>
           );
         },
@@ -429,7 +435,7 @@ const ApprovalComponent: React.FC = () => {
                 item={r}
                 actions={[
                   {
-                    label: "View Details",
+                    label: "View",
                     icon: <Eye className="w-4 h-4 text-blue-600 mr-2" />,
                     onClick: () => handleOpenDetails(r),
                   },
@@ -441,7 +447,7 @@ const ApprovalComponent: React.FC = () => {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasActiveFilters, activeFilterCount]
+    [hasActiveFilters, activeFilterCount, userRole, userEmail]
   );
 
   // Paginated slice for the table
