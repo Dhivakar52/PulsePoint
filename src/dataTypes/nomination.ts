@@ -108,6 +108,48 @@ export interface RequestComment {
   createdAt: string | number;
   updatedAt?: string | number;
   parentId?: string | null;
+  version?: number;
+}
+
+export interface NominationVersion {
+  version: number;
+  submittedAt: string | number;
+  submittedDate?: string;
+  submittedBy?: string;
+  title?: string;
+  details?: string;
+  description?: string;
+  promisedDeliverable?: string;
+  expectedDeliverable?: string;
+  reason?: string;
+  businessCase?: string;
+  category?: string;
+  type?: string;
+  amount: number | string;
+  amountBudgeted?: number | string;
+  budgetAllocated?: number | string;
+  budgeted?: string;
+  isBudgeted?: string;
+  extraReason?: string;
+  reasonForExtraExpense?: string;
+  attachments?: SupportingDocument[];
+  timeline?: TimelineEvent[];
+  comments?: RequestComment[];
+  status?: NominationStatus;
+  deadline?: string;
+  approverName?: string;
+  approverEmail?: string;
+  requesterName?: string;
+  requesterEmail?: string;
+  department?: string;
+  entity?: string;
+  clarification?: ClarificationRecord;
+  decision?: DecisionRecord;
+  approvalRef?: string;
+  withdrawReason?: string;
+  reassignments?: ReassignmentItem[];
+  reassignCount?: number;
+  modificationNote?: string;
 }
 
 export interface Nomination {
@@ -121,6 +163,7 @@ export interface Nomination {
   department?: string;
   nominationType?: NominationType;
   submittedDate?: string;
+  submittedAt?: string | number;
   assignedEmployee?: string;
   mobileNumber?: string;
   nomineeEmail?: string;
@@ -169,6 +212,7 @@ export interface Nomination {
   baseNumber?: string;
   businessCase?: string;
   comments?: RequestComment[];
+  versions?: NominationVersion[];
 }
 
 export type { Nomination as default };

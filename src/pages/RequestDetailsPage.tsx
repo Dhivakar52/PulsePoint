@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { nominationService, APPROVERS_BY_GROUP, GROUPS_LIST } from "../services/nominationService";
 import type { Nomination, RequestComment, SupportingDocument } from "../dataTypes/nomination";
@@ -120,6 +120,68 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         ? "Demo Approver"
         : "Demo User");
 
+  // Version Selection State
+  const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [isVersionDropdownOpen, setIsVersionDropdownOpen] = useState<boolean>(false);
+  const versionDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Available versions list ordered descending
+  const versionsList = useMemo(() => {
+    if (!req) return [];
+    return nominationService.getRequestVersions(req.id);
+  }, [req]);
+
+  const availableVersions = useMemo(() => {
+    if (versionsList.length > 0) {
+      return versionsList.map((v) => v.version).sort((a, b) => b - a);
+    }
+    return [req?.version || 1];
+  }, [versionsList, req?.version]);
+
+  const latestVersion = useMemo(() => {
+    return availableVersions[0] || req?.version || 1;
+  }, [availableVersions, req?.version]);
+
+  const currentSelectedVersion = useMemo(() => {
+    if (selectedVersion !== null && availableVersions.includes(selectedVersion)) {
+      return selectedVersion;
+    }
+    return latestVersion;
+  }, [selectedVersion, availableVersions, latestVersion]);
+
+  const isLatestVersion = currentSelectedVersion === latestVersion;
+
+  // Active version snapshot data
+  const activeData = useMemo(() => {
+    if (!req) return null;
+    if (isLatestVersion) {
+      return req;
+    }
+    const snap = nominationService.getRequestByVersion(req.id, currentSelectedVersion);
+    return snap ? { ...req, ...snap } : req;
+  }, [req, isLatestVersion, currentSelectedVersion]);
+
+  // Previous version snapshot for strikethrough comparison
+  const prevVersionData = useMemo(() => {
+    if (!req || currentSelectedVersion <= 1) return null;
+    return nominationService.getRequestByVersion(req.id, currentSelectedVersion - 1) || null;
+  }, [req, currentSelectedVersion]);
+
+  // Close version dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (versionDropdownRef.current && !versionDropdownRef.current.contains(e.target as Node)) {
+        setIsVersionDropdownOpen(false);
+      }
+    };
+    if (isVersionDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isVersionDropdownOpen]);
+
   // Facebook-Style Comment Form States
   const [commentText, setCommentText] = useState<string>("");
   const [replyingTo, setReplyingTo] = useState<RequestComment | null>(null);
@@ -127,16 +189,23 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [editCommentText, setEditCommentText] = useState<string>("");
   const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
 
-  // Check comment permission using nominationService backend rule
+  // Check comment permission using nominationService backend rule (locked on historical versions)
   const commentPermission = useMemo(() => {
     if (!req) return { allowed: false, isCC: false, reason: "Loading permissions..." };
+    if (!isLatestVersion) {
+      return {
+        allowed: false,
+        isCC: false,
+        reason: `Commenting is locked for historical version V${currentSelectedVersion}. Switch to V${latestVersion} to post comments.`,
+      };
+    }
     return nominationService.canUserComment(req, currentUserEmail, currentUserRole);
-  }, [req, currentUserEmail, currentUserRole]);
+  }, [req, isLatestVersion, currentSelectedVersion, latestVersion, currentUserEmail, currentUserRole]);
 
   // Handle post comment
   const handlePostComment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!req) return;
+    if (!req || !isLatestVersion) return;
     const text = commentText.trim();
     if (!text) {
       toast.error("Please enter a comment.");
@@ -166,7 +235,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Handle save edited comment
   const handleSaveEditComment = (commentId: string) => {
-    if (!req) return;
+    if (!req || !isLatestVersion) return;
     const text = editCommentText.trim();
     if (!text) {
       toast.error("Comment cannot be empty.");
@@ -192,7 +261,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Handle delete comment
   const handleDeleteComment = (commentId: string) => {
-    if (!req) return;
+    if (!req || !isLatestVersion) return;
     const res = nominationService.deleteComment(
       req.id,
       commentId,
@@ -316,33 +385,53 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     );
   }
 
-  // Financial calculations
-  const expectedAmount = Number(req.amount) || 0;
+  // Active record for the selected version
+  const effectiveItem = activeData || req;
+
+  // Financial calculations based on selected version
+  const expectedAmount = Number(effectiveItem.amount) || 0;
   const budgetAllocated =
-    req.budgeted === "No"
+    effectiveItem.budgeted === "No"
       ? 0
       : Number(
-        req.amountBudgeted !== undefined && req.amountBudgeted !== null
-          ? req.amountBudgeted
-          : req.budgetAllocated !== undefined && req.budgetAllocated !== null
-            ? req.budgetAllocated
-            : req.amount
+        effectiveItem.amountBudgeted !== undefined && effectiveItem.amountBudgeted !== null
+          ? effectiveItem.amountBudgeted
+          : effectiveItem.budgetAllocated !== undefined && effectiveItem.budgetAllocated !== null
+            ? effectiveItem.budgetAllocated
+            : effectiveItem.amount
       ) || 0;
   const budgetVariance = expectedAmount - budgetAllocated;
-  const isOverBudget = req.budgeted !== "No" && expectedAmount > budgetAllocated;
+  const isOverBudget = effectiveItem.budgeted !== "No" && expectedAmount > budgetAllocated;
 
-  // Status flags
+  // Previous version financial figures for strikethrough comparison
+  const prevExpectedAmount = prevVersionData ? Number(prevVersionData.amount) || 0 : null;
+  const prevBudgetAllocated = prevVersionData
+    ? prevVersionData.budgeted === "No"
+      ? 0
+      : Number(
+        prevVersionData.amountBudgeted !== undefined && prevVersionData.amountBudgeted !== null
+          ? prevVersionData.amountBudgeted
+          : prevVersionData.budgetAllocated !== undefined && prevVersionData.budgetAllocated !== null
+            ? prevVersionData.budgetAllocated
+            : prevVersionData.amount
+      ) || 0
+    : null;
+  const prevBudgetVariance =
+    prevExpectedAmount !== null && prevBudgetAllocated !== null ? prevExpectedAmount - prevBudgetAllocated : null;
+
+  // Status flags for the selected version
+  const currentStatus = effectiveItem.status || req.status;
   const isPending =
-    req.status === "Pending" ||
-    req.status === "In Review" ||
-    req.status === "Under Review" ||
-    req.status === "PENDING APPROVAL";
-  const isClarify = req.status === "Clarification Required";
-  const isUnderMod = req.status === "Under Modification";
-  const isWithdrawn = req.status === "Withdrawn";
+    currentStatus === "Pending" ||
+    currentStatus === "In Review" ||
+    currentStatus === "Under Review" ||
+    currentStatus === "PENDING APPROVAL";
+  const isClarify = currentStatus === "Clarification Required";
+  const isUnderMod = currentStatus === "Under Modification";
+  const isWithdrawn = currentStatus === "Withdrawn";
 
   // Clarification events from timeline
-  const clarifyEvents = (req.timeline || []).filter(
+  const clarifyEvents = (effectiveItem.timeline || []).filter(
     (ev: any) =>
       ev.action === "Clarification Requested" ||
       ev.action === "Clarification Provided" ||
@@ -540,21 +629,84 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             </span>
 
             {/* Status Badge */}
-            <StatusBadge status={req.status} size="sm" />
+            <StatusBadge status={effectiveItem.status} size="sm" />
 
-            {/* <span className="text-xs text-slate-500 font-medium">Revision v{req.version || 1}</span> */}
-
-            {req.deadline && (
+            {(effectiveItem.deadline || req.deadline) && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                <i className="fa-regular fa-calendar text-[10px]"></i> Due: {fmtDate(req.deadline)}
+                <i className="fa-regular fa-calendar text-[10px]"></i> Due: {fmtDate(effectiveItem.deadline || req.deadline)}
               </span>
             )}
-            {/* <span className="font-bold text-slate-800">{req.type || req.category || "—"}</span> */}
+
+            {/* Version Dropdown immediately next to the Due Date badge */}
+            <div className="relative inline-flex items-center" ref={versionDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setIsVersionDropdownOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold border transition shadow-2xs cursor-pointer ${isLatestVersion
+                  ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
+                  : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
+                  }`}
+                title="Select Version"
+                aria-haspopup="listbox"
+                aria-expanded={isVersionDropdownOpen}
+              >
+                <i className="fa-solid fa-code-branch text-[10px] text-slate-500"></i>
+                <span className="text-slate-500 font-normal">Version:</span>
+                <span className="font-bold">V{currentSelectedVersion}</span>
+                {isLatestVersion && (
+                  <span className="text-[10px] text-emerald-600 font-medium hidden sm:inline">(Latest)</span>
+                )}
+                <i className={`fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform ${isVersionDropdownOpen ? "rotate-180" : ""}`}></i>
+              </button>
+
+              {isVersionDropdownOpen && (
+                <div className="absolute left-0 top-full mt-1 w-36 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 animate-in fade-in zoom-in-95 duration-100">
+                  <div className="px-3 py-1 text-[10px] uppercase font-bold text-slate-400 tracking-wider border-b border-slate-100">
+                    Available Versions
+                  </div>
+                  {availableVersions.map((v) => {
+                    const isSel = v === currentSelectedVersion;
+                    const isLatest = v === latestVersion;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVersion(v);
+                          setIsVersionDropdownOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between transition cursor-pointer ${isSel ? "font-bold text-blue-600 bg-blue-50/70" : "text-slate-700 font-medium hover:bg-slate-50"
+                          }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className={`w-1.5 h-1.5 rounded-full ${isLatest ? "bg-emerald-500" : "bg-slate-300"}`}></span>
+                          <span>V{v}</span>
+                        </span>
+                        {isLatest ? (
+                          <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                            Latest
+                          </span>
+                        ) : (
+                          <span className="text-[9px] px-1 py-0.2 rounded bg-slate-100 text-slate-500 font-normal">
+                            Read-Only
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right: Actions Aligned in Header */}
           <div className="flex flex-wrap items-center gap-2">
-            {isApprovalMode && isPending ? (
+            {!isLatestVersion ? (
+              // Actions are locked on historical versions
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+                <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
+              </div>
+            ) : isApprovalMode && isPending ? (
               // Direct Approver Actions (NO OTP REQUIRED)
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -653,7 +805,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
                     >
                       <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
-                      {(req.version || 1) + 1})
+                      {(latestVersion || 1) + 1})
                     </button>
                     <button
                       type="button"
@@ -676,9 +828,31 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         {/* 2. Request Title */}
         <div>
           <h1 className="text-base sm:text-lg lg:text-xl font-extrabold text-slate-900 tracking-tight break-words">
-            {req.title}
+            {effectiveItem.title}
           </h1>
         </div>
+
+        {/* Historical Version Read-Only Banner */}
+        {!isLatestVersion && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
+            <div className="flex items-center gap-2">
+              <i className="fa-solid fa-clock-rotate-left text-amber-600 text-base shrink-0"></i>
+              <div>
+                <span className="font-bold">Viewing Historical Version V{currentSelectedVersion} (Read-Only)</span>
+                <p className="text-amber-800 text-[11px] mt-0.5">
+                  Historical version record is preserved for audit compliance. Modifying and sign-off actions are locked.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedVersion(latestVersion)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition cursor-pointer self-start sm:self-auto shrink-0 shadow-2xs"
+            >
+              <i className="fa-solid fa-arrow-rotate-right text-[10px]"></i> View Latest (V{latestVersion})
+            </button>
+          </div>
+        )}
 
         {/* 3. Status Banners (compactly embedded inside single card) */}
         {/* Modification Required Banner */}
@@ -690,37 +864,37 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             </div>
             <p className="text-blue-800 mt-0.5">
               Active approver sign-offs are paused. The requester is preparing Revision v
-              {(req.version || 1) + 1}. Outdated revisions cannot be approved.
+              {(latestVersion || 1) + 1}. Outdated revisions cannot be approved.
             </p>
           </div>
         )}
 
         {/* Clarification Banner */}
-        {isClarify && req.clarification && (
+        {isClarify && effectiveItem.clarification && (
           <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-xs">
             <div className="flex items-center justify-between flex-wrap gap-1 font-bold">
               <span className="flex items-center gap-1.5">
                 <i className="fa-solid fa-circle-question text-blue-600"></i>
-                <span>Clarification Inquiry from {req.clarification.by}</span>
+                <span>Clarification Inquiry from {effectiveItem.clarification.by}</span>
               </span>
-              <span className="text-[11px] opacity-75 font-mono">{fmtDateTime(req.clarification.at)}</span>
+              <span className="text-[11px] opacity-75 font-mono">{fmtDateTime(effectiveItem.clarification.at)}</span>
             </div>
             <div className="mt-1 text-blue-800 whitespace-pre-wrap leading-relaxed">
-              {req.clarification.text}
+              {effectiveItem.clarification.text}
             </div>
-            {req.clarification.comments && (
+            {effectiveItem.clarification.comments && (
               <div className="mt-1.5 pt-1.5 border-t border-blue-200/60 text-blue-800/90 whitespace-pre-wrap leading-relaxed">
                 <span className="font-semibold text-blue-900">Additional Comments:</span>{" "}
-                {req.clarification.comments}
+                {effectiveItem.clarification.comments}
               </div>
             )}
           </div>
         )}
 
         {/* Decision Banner (Approved / Rejected) */}
-        {req.decision && (
+        {effectiveItem.decision && (
           <div
-            className={`p-3 rounded-lg text-xs ${req.decision.type === "Approved"
+            className={`p-3 rounded-lg text-xs ${effectiveItem.decision.type === "Approved"
               ? "bg-emerald-50 border border-emerald-200 text-emerald-900"
               : "bg-rose-50 border border-rose-200 text-rose-900"
               }`}
@@ -728,29 +902,29 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             <div className="flex items-center justify-between flex-wrap gap-1 font-bold">
               <span className="flex items-center gap-1.5">
                 <i
-                  className={`fa-solid ${req.decision.type === "Approved"
+                  className={`fa-solid ${effectiveItem.decision.type === "Approved"
                     ? "fa-circle-check text-emerald-600"
                     : "fa-circle-xmark text-rose-600"
                     }`}
                 ></i>
                 <span>
-                  {req.decision.type === "Approved" ? "Approved" : "Formally Rejected"}{" "}
-                  by {req.decision.by}
+                  {effectiveItem.decision.type === "Approved" ? "Approved" : "Formally Rejected"}{" "}
+                  by {effectiveItem.decision.by}
                 </span>
               </span>
-              <span className="text-[11px] opacity-75 font-mono">{fmtDateTime(req.decision.at)}</span>
+              <span className="text-[11px] opacity-75 font-mono">{fmtDateTime(effectiveItem.decision.at)}</span>
             </div>
-            {req.approvalRef && (
+            {effectiveItem.approvalRef && (
               <div className="mt-1 font-mono text-[11px] font-bold px-2 py-0.5 bg-white/70 rounded border border-emerald-200 inline-block">
-                Audit Approval Reference: {req.approvalRef}
+                Audit Approval Reference: {effectiveItem.approvalRef}
               </div>
             )}
-            <div className="mt-1 whitespace-pre-wrap leading-relaxed">{req.decision.reason}</div>
-            {req.decision.files && req.decision.files.length > 0 && (
+            <div className="mt-1 whitespace-pre-wrap leading-relaxed">{effectiveItem.decision.reason}</div>
+            {effectiveItem.decision.files && effectiveItem.decision.files.length > 0 && (
               <div className="mt-2 pt-1.5 border-t border-rose-200/60">
                 <span className="font-bold block mb-1">Supporting Rejection Documents:</span>
                 <div className="grid gap-1.5 sm:grid-cols-2">
-                  {req.decision.files.map((file: any, idx: number) => (
+                  {effectiveItem.decision.files.map((file: any, idx: number) => (
                     <div
                       key={idx}
                       className="flex items-center gap-2 p-1.5 rounded bg-white border border-rose-200 text-xs"
@@ -775,11 +949,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <span className="font-bold flex items-center gap-1.5 text-slate-100">
                 <i className="fa-solid fa-ban text-slate-300"></i> Formally Withdrawn by Requester
               </span>
-              <span className="text-slate-300 font-mono text-[11px]">{fmtDateTime(req.updatedAt)}</span>
+              <span className="text-slate-300 font-mono text-[11px]">{fmtDateTime(effectiveItem.updatedAt || req.updatedAt)}</span>
             </div>
             <div className="mt-1 text-slate-200 bg-slate-800/80 p-2 rounded border border-slate-600/60 leading-relaxed">
               <span className="font-bold text-white">Mandatory Withdrawal Reason:</span> "
-              {req.withdrawReason || "No reason provided."}"
+              {effectiveItem.withdrawReason || req.withdrawReason || "No reason provided."}"
             </div>
           </div>
         )}
@@ -790,22 +964,24 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           <div className="lg:col-span-7 space-y-3.5">
             {/* Request Overview & Justification */}
             <div className="rounded-lg border border-slate-200/90 p-3.5 bg-slate-50/40 space-y-2.5">
-              {/* <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/70">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <i className="fa-solid fa-file-lines text-blue-600"></i> Request Overview &amp; Justification
-                </h2>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                  {req.type || req.category || "—"}
-                </span>
-              </div> */}
-
               {/* Details of Request */}
               <div>
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide block mb-0.5">
                   Details of Request
                 </span>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {req.details || req.description || req.title}
+                  {effectiveItem.details || effectiveItem.description || effectiveItem.title}
+                  {prevVersionData && (prevVersionData.details || prevVersionData.description || prevVersionData.title) &&
+                    (prevVersionData.details || prevVersionData.description || prevVersionData.title) !== (effectiveItem.details || effectiveItem.description || effectiveItem.title) && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-600 block mb-0.5">
+                          Previous Value (V{currentSelectedVersion - 1}):
+                        </span>
+                        <span className="line-through text-slate-400 italic whitespace-pre-wrap">
+                          {prevVersionData.details || prevVersionData.description || prevVersionData.title}
+                        </span>
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -815,7 +991,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   Promised / Expected Deliverable
                 </span>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {req.promisedDeliverable || req.expectedDeliverable || "Completed project deliverables, audit sign-off, and implementation report."}
+                  {effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable || "Completed project deliverables, audit sign-off, and implementation report."}
+                  {prevVersionData && (prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable) &&
+                    (prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable) !== (effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable) && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-600 block mb-0.5">
+                          Previous Value (V{currentSelectedVersion - 1}):
+                        </span>
+                        <span className="line-through text-slate-400 italic whitespace-pre-wrap">
+                          {prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable}
+                        </span>
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -825,7 +1012,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   Operational &amp; Commercial Justification
                 </span>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {req.reason || req.businessCase || "Operational requirements compliant with departmental guidelines."}
+                  {effectiveItem.reason || effectiveItem.businessCase || "Operational requirements compliant with departmental guidelines."}
+                  {prevVersionData && (prevVersionData.reason || prevVersionData.businessCase) &&
+                    (prevVersionData.reason || prevVersionData.businessCase) !== (effectiveItem.reason || effectiveItem.businessCase) && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-600 block mb-0.5">
+                          Previous Value (V{currentSelectedVersion - 1}):
+                        </span>
+                        <span className="line-through text-slate-400 italic whitespace-pre-wrap">
+                          {prevVersionData.reason || prevVersionData.businessCase}
+                        </span>
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -833,22 +1031,26 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
                 <div>
                   <span className="text-slate-500 block">Approval Category</span>
-                  <span className="font-bold text-slate-800">{req.type || req.category || "—"}</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {prevVersionData && (prevVersionData.type || prevVersionData.category) &&
+                      (prevVersionData.type || prevVersionData.category) !== (effectiveItem.type || effectiveItem.category) && (
+                        <span className="line-through text-slate-400">{prevVersionData.type || prevVersionData.category}</span>
+                      )}
+                    <span className="font-bold text-slate-800">{effectiveItem.type || effectiveItem.category || "—"}</span>
+                  </div>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Initial Submission</span>
-                  <span className="font-medium text-slate-800">{req.submittedDate || fmtDate(req.createdAt)}</span>
-                </div>
-                {/* <div>
-                  <span className="text-slate-500 block">Deadline</span>
-                  <span className="font-medium text-slate-800">{fmtDate(req.deadline)}</span>
-                </div> */}
-                {/* <div>
-                  <span className="text-slate-500 block">Current Revision</span>
                   <span className="font-medium text-slate-800">
-                    v{req.version || 1} · {fmtDate(req.updatedAt || Date.now())}
+                    {effectiveItem.submittedDate || fmtDate(effectiveItem.submittedAt || effectiveItem.createdAt || req.createdAt)}
                   </span>
-                </div> */}
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Active Version</span>
+                  <span className={`font-semibold ${isLatestVersion ? "text-emerald-700" : "text-amber-700"}`}>
+                    V{currentSelectedVersion} {isLatestVersion ? "(Latest)" : "(Read-Only)"}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -873,30 +1075,51 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-0.5">
                     Expected (Incl. Tax)
                   </span>
-                  <span className="font-mono text-sm sm:text-base font-extrabold text-slate-900 block truncate">
-                    {fmtINR(req.amount)}
-                  </span>
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    {prevExpectedAmount !== null && prevExpectedAmount !== expectedAmount && (
+                      <span className="font-mono text-xs text-slate-400 line-through">
+                        {fmtINR(prevExpectedAmount)}
+                      </span>
+                    )}
+                    <span className="font-mono text-sm sm:text-base font-extrabold text-slate-900 block truncate">
+                      {fmtINR(expectedAmount)}
+                    </span>
+                  </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                   <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-0.5">
                     Allocated Budget
                   </span>
-                  <span className="font-mono text-sm sm:text-base font-bold text-slate-800 block truncate">
-                    {req.budgeted === "No"
-                      ? "None (₹ 0)"
-                      : fmtINR(req.amountBudgeted !== undefined && req.amountBudgeted !== null ? req.amountBudgeted : (req.budgetAllocated ?? req.amount))}
-                  </span>
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    {prevBudgetAllocated !== null && prevBudgetAllocated !== budgetAllocated && (
+                      <span className="font-mono text-xs text-slate-400 line-through">
+                        {prevVersionData?.budgeted === "No" ? "None (₹ 0)" : fmtINR(prevBudgetAllocated)}
+                      </span>
+                    )}
+                    <span className="font-mono text-sm sm:text-base font-bold text-slate-800 block truncate">
+                      {effectiveItem.budgeted === "No"
+                        ? "None (₹ 0)"
+                        : fmtINR(budgetAllocated)}
+                    </span>
+                  </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                   <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-0.5">
                     Budget Variance
                   </span>
-                  <span
-                    className={`font-mono text-sm sm:text-base font-bold block truncate ${budgetVariance > 0 ? "text-rose-600" : "text-emerald-600"
-                      }`}
-                  >
-                    {budgetVariance > 0 ? "+" + fmtINR(budgetVariance) : fmtINR(budgetVariance)}
-                  </span>
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    {prevBudgetVariance !== null && prevBudgetVariance !== budgetVariance && (
+                      <span className="font-mono text-xs text-slate-400 line-through">
+                        {prevBudgetVariance > 0 ? "+" + fmtINR(prevBudgetVariance) : fmtINR(prevBudgetVariance)}
+                      </span>
+                    )}
+                    <span
+                      className={`font-mono text-sm sm:text-base font-bold block truncate ${budgetVariance > 0 ? "text-rose-600" : "text-emerald-600"
+                        }`}
+                    >
+                      {budgetVariance > 0 ? "+" + fmtINR(budgetVariance) : fmtINR(budgetVariance)}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -904,8 +1127,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <div className="pt-2 border-t border-slate-200/70 text-xs">
                   <span className="font-bold text-slate-600 block mb-0.5">Extra Expense Justification:</span>
                   <div className="p-2 rounded bg-white border border-slate-200/80 text-slate-700 leading-relaxed">
-                    {req.reasonForExtraExpense ||
-                      req.extraReason ||
+                    {effectiveItem.reasonForExtraExpense ||
+                      effectiveItem.extraReason ||
                       "Expense exceeds pre-approved budget line items due to customized specifications and scope requirements."}
                   </div>
                 </div>
@@ -919,13 +1142,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <i className="fa-solid fa-paperclip text-blue-600"></i> Supporting Attachments
                 </h2>
                 <span className="text-[11px] text-slate-500 font-semibold">
-                  {req.attachments ? req.attachments.length : 0} of 5 uploaded
+                  {effectiveItem.attachments ? effectiveItem.attachments.length : 0} of 5 uploaded
                 </span>
               </div>
 
-              {req.attachments && req.attachments.length > 0 ? (
+              {effectiveItem.attachments && effectiveItem.attachments.length > 0 ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {req.attachments.map((file: any, idx: number) => (
+                  {effectiveItem.attachments.map((file: any, idx: number) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
@@ -984,18 +1207,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             )}
 
             {/* Delegation & Reassignment History (if any) */}
-            {req.reassignments && req.reassignments.length > 0 && (
+            {effectiveItem.reassignments && effectiveItem.reassignments.length > 0 && (
               <div className="rounded-lg border border-slate-200/90 p-3.5 bg-slate-50/40 space-y-2">
                 <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/70">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                     <i className="fa-solid fa-arrow-right-arrow-left text-indigo-600"></i> Delegation &amp; Reassignment
                   </h2>
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {req.reassignCount || 1} of 2 used
+                    {effectiveItem.reassignCount || 1} of 2 used
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {req.reassignments.map((r: any, idx: number) => (
+                  {effectiveItem.reassignments.map((r: any, idx: number) => (
                     <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
                       <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
                         <span>{fmtDateTime(r.at)}</span>
@@ -1027,7 +1250,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <span> Comments</span>
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                        {(req.comments || []).length}
+                        {((effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion))).length}
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-400">
@@ -1035,33 +1258,26 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     </p>
                   </div>
                 </div>
-
-                {/* <div className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-400 text-[11px]">Active Profile:</span>
-                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-700 font-medium text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    <span>{currentUserName}</span>
-                    <span className="text-slate-400 capitalize">({currentUserRole})</span>
-                  </span>
-                </div> */}
               </div>
 
               {/* Comments List (Newest at bottom, Facebook social style with internal scrolling) */}
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-3.5 pt-2 pb-2 scroll-smooth">
-                {(!req.comments || req.comments.length === 0) ? (
+                {((effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion)).length === 0) ? (
                   <div className="py-3 text-center bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
                     <i className="fa-regular fa-comment-dots text-slate-300 text-2xl mb-1.5 block"></i>
-                    <p className="text-xs font-semibold text-slate-600">No comments posted yet</p>
+                    <p className="text-xs font-semibold text-slate-600">No comments posted for Version V{currentSelectedVersion}</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
                       Share clarifications, notes, or contextual questions about this request.
                     </p>
                   </div>
                 ) : (
                   // Filter top-level comments and render replies underneath
-                  req.comments
+                  (effectiveItem.comments || req.comments || [])
+                    .filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion))
                     .filter((c) => !c.parentId)
                     .map((comment) => {
-                      const replies = (req.comments || []).filter((r) => r.parentId === comment.id);
+                      const allThread = (effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion));
+                      const replies = allThread.filter((r) => r.parentId === comment.id);
                       const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
                       const canManage = isAuthor || currentUserRole === "admin";
                       const isEditing = editingCommentId === comment.id;
@@ -1133,8 +1349,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                 )}
                               </div>
 
-                              {/* Action links under bubble */}
-                              {!isEditing && (
+                              {/* Action links under bubble - Only permitted on active latest version */}
+                              {!isEditing && isLatestVersion && (
                                 <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 mt-1 ml-2">
                                   {commentPermission.allowed && (
                                     <button
@@ -1229,8 +1445,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                             )}
                                           </div>
 
-                                          {/* Reply action links */}
-                                          {!isEditingReply && canManageReply && (
+                                          {/* Reply action links - Only permitted on active latest version */}
+                                          {!isEditingReply && canManageReply && isLatestVersion && (
                                             <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500 mt-0.5 ml-2">
                                               <button
                                                 type="button"
@@ -1364,16 +1580,16 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 h-6 rounded-lg text-xs font-bold bg-indigo-100 text-indigo-700 flex items-center justify-center flex-shrink-0">
-                    {getInitials(req.nominee || req.assignedEmployee)}
+                    {getInitials(effectiveItem.nominee || effectiveItem.assignedEmployee)}
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
                     <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {req.nominee || req.assignedEmployee || "Employee Requester"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
-                        {req.department || "Enterprise"}
+                      {effectiveItem.nominee || effectiveItem.assignedEmployee || "Employee Requester"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                        {effectiveItem.department || "Enterprise"}
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
-                      {req.nomineeEmail || req.originalSubmitter || "employee@srmtech.com"}
+                      {effectiveItem.nomineeEmail || effectiveItem.originalSubmitter || "employee@srmtech.com"}
                     </p>
 
                   </div>
@@ -1388,26 +1604,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 h-6 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
-                    {getInitials(req.approverName || "Approver")}
+                    {getInitials(effectiveItem.approverName || "Approver")}
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
                     <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {req.approverName || "Dr. Priya Nair"}
+                      {effectiveItem.approverName || "Dr. Priya Nair"}
                     </h3>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
-                      {req.approverEmail || "priya.nair.hospital@example.com"}
+                      {effectiveItem.approverEmail || "priya.nair.hospital@example.com"}
                     </p>
-
-                    {/* <p className="text-[11px] text-slate-500 mt-1">
-                      Deadline Date: <b className="text-slate-800 font-semibold">{fmtDate(req.deadline)}</b>
-                    </p> */}
                   </div>
 
                 </div>
                 <div className="text-[11px] pt-1.5 border-t border-slate-200/60">
                   <span className="text-slate-500 block">CC Notification Email</span>
                   <span className="font-mono text-slate-700 truncate block">
-                    {req.ccEmail || "admin.governance@srmtech.com"}
+                    {effectiveItem.ccEmail || "admin.governance@srmtech.com"}
                   </span>
                 </div>
               </div>
@@ -1421,8 +1633,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 pt-1.5 scroll-smooth">
                 <ol className="relative border-l border-slate-200 ml-2.5 space-y-3 pt-1">
-                  {req.timeline && req.timeline.length > 0 ? (
-                    req.timeline.map((event: any, idx: number) => {
+                  {effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
+                    effectiveItem.timeline.map((event: any, idx: number) => {
                       const evConfig = getStatusConfig(event.status || event.action);
                       return (
                         <li key={idx} className="ml-3 text-xs">
