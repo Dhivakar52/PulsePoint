@@ -1,5 +1,5 @@
 import type Nomination from "@/dataTypes/nomination";
-import type { NominationStatus, NominationType, SupportingDocument, ReassignmentItem, ReassignmentRecord, ClarificationRecord, RequestComment, TimelineEvent } from "@/dataTypes/nomination";
+import type { NominationStatus, NominationType, SupportingDocument, ReassignmentItem, ReassignmentRecord, ClarificationRecord, RequestComment, TimelineEvent, NominationVersion } from "@/dataTypes/nomination";
 import { MOCK_NOTIFICATIONS, type SystemNotification } from "@/mocks/notifications.mock";
 import { emailService } from "@/services/emailService";
 import { NOTIFICATION_REASONS } from "@/templates/email/requestNotificationEmailTemplate";
@@ -962,9 +962,501 @@ const buildSeedNominations = (): Nomination[] => {
   });
 };
 
+/**
+ * Creates a baseline NominationVersion snapshot for any request without prior history.
+ */
+export const createBaselineVersion = (item: Nomination): NominationVersion => {
+  const vNum = item.version || 1;
+  const createdAtVal = item.createdAt || item.submittedDate || "2026-10-15";
+  return {
+    version: vNum,
+    submittedAt: createdAtVal,
+    submittedDate: item.submittedDate || String(createdAtVal),
+    submittedBy: item.requesterName || item.nominee || "Author",
+    title: item.title,
+    details: item.details || item.description || item.title || "Specifications and departmental justification.",
+    promisedDeliverable: item.promisedDeliverable || item.expectedDeliverable || "Completed project deliverables, audit sign-off, and implementation report.",
+    expectedDeliverable: item.expectedDeliverable || item.promisedDeliverable || "Completed project deliverables, audit sign-off, and implementation report.",
+    reason: item.reason || item.travelDetails?.justification || item.projectDetails?.impact || "Operational & commercial justification for enterprise workflow.",
+    businessCase: item.businessCase,
+    category: item.type || item.category || "General Request",
+    type: item.type || item.category || "General Request",
+    amount: item.amount ?? 0,
+    amountBudgeted: item.amountBudgeted ?? item.budgetAllocated ?? 0,
+    budgetAllocated: item.budgetAllocated ?? item.amountBudgeted ?? 0,
+    budgeted: item.budgeted || item.isBudgeted || "Yes",
+    isBudgeted: item.budgeted || item.isBudgeted || "Yes",
+    extraReason: item.extraReason || item.reasonForExtraExpense,
+    reasonForExtraExpense: item.reasonForExtraExpense || item.extraReason,
+    attachments: item.attachments || item.supportingDocuments || [],
+    timeline: item.timeline || [],
+    comments: item.comments || [],
+    status: item.status || "Pending",
+    deadline: item.deadline || "2026-10-28",
+    approverName: item.approverName || item.assignedEmployee,
+    approverEmail: item.approverEmail || item.managerEmail,
+    requesterName: item.requesterName || item.nominee,
+    requesterEmail: item.requesterEmail || item.nomineeEmail,
+    department: item.department,
+    entity: item.entity,
+    clarification: item.clarification,
+    decision: item.decision,
+    approvalRef: item.approvalRef,
+    withdrawReason: item.withdrawReason,
+    reassignments: item.reassignments,
+    reassignCount: item.reassignCount,
+  };
+};
+
+/**
+ * Builds the historical versions V1 to V5 for NOM-00101, matching the required
+ * Easy Approve enterprise demo workflow and screenshot specifications.
+ */
+export const buildNom101Versions = (): NominationVersion[] => {
+  return [
+    {
+      version: 1,
+      submittedAt: "2026-10-20 10:00:00",
+      submittedDate: "20-10-2026",
+      submittedBy: "Demo User",
+      title: "Enterprise Cloud Infrastructure & AWS Compute Cluster",
+      category: "Expense Request",
+      type: "Expense Request",
+      amount: 280000,
+      amountBudgeted: 300000,
+      budgetAllocated: 300000,
+      budgeted: "Yes",
+      isBudgeted: "Yes",
+      details: "Initial on-demand compute instances (c5.4xlarge) and baseline S3 standard storage buckets for AI model training pipelines.",
+      promisedDeliverable: "Interim model training infrastructure and preliminary benchmark report.",
+      reason: "Development teams facing build queue saturation on local workstations.",
+      status: "Clarification Required",
+      deadline: "2026-11-13",
+      approverName: "Demo Approver",
+      approverEmail: "approver@srmtech.com",
+      requesterName: "Demo User",
+      requesterEmail: "user@srmtech.com",
+      department: "SRM Tech",
+      entity: "SRM Tech",
+      attachments: [
+        {
+          id: "doc-101-v1-1",
+          name: "aws_infrastructure_v1.pdf",
+          size: 1048576,
+          type: "application/pdf",
+          uploadedAt: "20-10-2026",
+        },
+      ],
+      timeline: [
+        {
+          action: "Request Submitted",
+          by: "Demo User",
+          at: 1792470000000,
+          note: "Initial proposal submitted for Expense Request sign-off.",
+          status: "Pending",
+        },
+        {
+          action: "Clarification Requested",
+          by: "Demo Approver",
+          at: 1792657200000,
+          note: "Please evaluate GPU acceleration options for pipeline scaling and SLA targets.",
+          status: "Clarification Required",
+        },
+      ],
+      comments: [
+        {
+          id: "comm-101-1",
+          requestId: "NOM-00101",
+          authorName: "Demo Approver",
+          authorEmail: "approver@srmtech.com",
+          authorRole: "approver",
+          text: "Please clarify if CPU instances will suffice for the Q4 deep learning deadlines or if GPU acceleration is necessary.",
+          createdAt: 1792657500000,
+          version: 1,
+        },
+      ],
+    },
+    {
+      version: 2,
+      submittedAt: "2026-10-24 14:30:00",
+      submittedDate: "24-10-2026",
+      submittedBy: "Demo User",
+      title: "Enterprise Cloud Infrastructure & AWS Compute Cluster",
+      category: "Expense Request",
+      type: "Expense Request",
+      amount: 310000,
+      amountBudgeted: 300000,
+      budgetAllocated: 300000,
+      budgeted: "Yes",
+      isBudgeted: "Yes",
+      extraReason: "Specialized GPU compute nodes (g4dn.xlarge) required to meet model training throughput requirements.",
+      reasonForExtraExpense: "Specialized GPU compute nodes (g4dn.xlarge) required to meet model training throughput requirements.",
+      details: "AWS compute instances with GPU acceleration and expanded EBS volumes for larger training datasets.",
+      promisedDeliverable: "Accelerated training infrastructure, GPU benchmark results, and architecture review sign-off.",
+      reason: "Model training jobs require GPU acceleration to meet Q4 delivery milestones and eliminate backlog.",
+      status: "Clarification Required",
+      deadline: "2026-11-13",
+      approverName: "Demo Approver",
+      approverEmail: "approver@srmtech.com",
+      requesterName: "Demo User",
+      requesterEmail: "user@srmtech.com",
+      department: "SRM Tech",
+      entity: "SRM Tech",
+      attachments: [
+        {
+          id: "doc-101-v2-1",
+          name: "aws_infrastructure_v1.pdf",
+          size: 1048576,
+          type: "application/pdf",
+          uploadedAt: "20-10-2026",
+        },
+        {
+          id: "doc-101-v2-2",
+          name: "gpu_inference_benchmarks.pdf",
+          size: 1258291,
+          type: "application/pdf",
+          uploadedAt: "24-10-2026",
+        },
+      ],
+      timeline: [
+        {
+          action: "Request Submitted",
+          by: "Demo User",
+          at: 1792470000000,
+          note: "Initial proposal submitted for Expense Request sign-off.",
+          status: "Pending",
+        },
+        {
+          action: "Clarification Requested",
+          by: "Demo Approver",
+          at: 1792657200000,
+          note: "Please evaluate GPU acceleration options for pipeline scaling and SLA targets.",
+          status: "Clarification Required",
+        },
+        {
+          action: "Resubmitted (Version 2)",
+          by: "Demo User",
+          at: 1792830600000,
+          note: "Added GPU cluster specifications and benchmark comparison.",
+          status: "Pending",
+        },
+        {
+          action: "Clarification Requested",
+          by: "Demo Approver",
+          at: 1792922400000,
+          note: "Need disaster recovery and multi-region storage replication specs.",
+          status: "Clarification Required",
+        },
+      ],
+      comments: [
+        {
+          id: "comm-101-1",
+          requestId: "NOM-00101",
+          authorName: "Demo Approver",
+          authorEmail: "approver@srmtech.com",
+          authorRole: "approver",
+          text: "Please clarify if CPU instances will suffice for the Q4 deep learning deadlines or if GPU acceleration is necessary.",
+          createdAt: 1792657500000,
+          version: 1,
+        },
+        {
+          id: "comm-101-2",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Attached GPU benchmarks in v2 showing a 4x reduction in training duration.",
+          createdAt: 1792831000000,
+          version: 2,
+        },
+      ],
+    },
+    {
+      version: 3,
+      submittedAt: "2026-10-27 11:15:00",
+      submittedDate: "27-10-2026",
+      submittedBy: "Demo User",
+      title: "Enterprise Cloud Infrastructure & AWS Compute Cluster",
+      category: "Expense Request",
+      type: "Expense Request",
+      amount: 325000,
+      amountBudgeted: 325000,
+      budgetAllocated: 325000,
+      budgeted: "Yes",
+      isBudgeted: "Yes",
+      details: "High-density compute instances, GPU acceleration, and multi-region S3 storage buckets for data redundancy.",
+      promisedDeliverable: "Production-ready AI training cluster, benchmark validation, and compliance sign-off.",
+      reason: "Multi-region redundancy required for disaster recovery and departmental data governance standards.",
+      status: "Under Modification",
+      deadline: "2026-11-13",
+      approverName: "Demo Approver",
+      approverEmail: "approver@srmtech.com",
+      requesterName: "Demo User",
+      requesterEmail: "user@srmtech.com",
+      department: "SRM Tech",
+      entity: "SRM Tech",
+      attachments: [
+        {
+          id: "doc-101-v3-1",
+          name: "aws_infrastructure_v1.pdf",
+          size: 1048576,
+          type: "application/pdf",
+          uploadedAt: "20-10-2026",
+        },
+        {
+          id: "doc-101-v3-2",
+          name: "gpu_inference_benchmarks.pdf",
+          size: 1258291,
+          type: "application/pdf",
+          uploadedAt: "24-10-2026",
+        },
+        {
+          id: "doc-101-v3-3",
+          name: "disaster_recovery_compliance.pdf",
+          size: 983040,
+          type: "application/pdf",
+          uploadedAt: "27-10-2026",
+        },
+      ],
+      timeline: [
+        {
+          action: "Request Submitted",
+          by: "Demo User",
+          at: 1792470000000,
+          note: "Initial proposal submitted for Expense Request sign-off.",
+          status: "Pending",
+        },
+        {
+          action: "Resubmitted (Version 2)",
+          by: "Demo User",
+          at: 1792830600000,
+          note: "Added GPU cluster specifications.",
+          status: "Pending",
+        },
+        {
+          action: "Resubmitted (Version 3)",
+          by: "Demo User",
+          at: 1793078100000,
+          note: "Integrated multi-region redundancy architecture and revised budget allocation.",
+          status: "Pending",
+        },
+        {
+          action: "Reopened for modification",
+          by: "Demo User",
+          at: 1793158200000,
+          note: "Reopened by author to evaluate reserved instance term discounts.",
+          status: "Under Modification",
+        },
+      ],
+      comments: [
+        {
+          id: "comm-101-1",
+          requestId: "NOM-00101",
+          authorName: "Demo Approver",
+          authorEmail: "approver@srmtech.com",
+          authorRole: "approver",
+          text: "Please clarify if CPU instances will suffice for the Q4 deep learning deadlines or if GPU acceleration is necessary.",
+          createdAt: 1792657500000,
+          version: 1,
+        },
+        {
+          id: "comm-101-2",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Attached GPU benchmarks in v2 showing a 4x reduction in training duration.",
+          createdAt: 1792831000000,
+          version: 2,
+        },
+        {
+          id: "comm-101-3",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Compliance document attached covering DR sync intervals.",
+          createdAt: 1793079000000,
+          version: 3,
+        },
+      ],
+    },
+    {
+      version: 4,
+      submittedAt: "2026-10-30 16:45:00",
+      submittedDate: "30-10-2026",
+      submittedBy: "Demo User",
+      title: "Enterprise Cloud Infrastructure & AWS Compute Cluster",
+      category: "Expense Request",
+      type: "Expense Request",
+      amount: 340000,
+      amountBudgeted: 350000,
+      budgetAllocated: 350000,
+      budgeted: "Yes",
+      isBudgeted: "Yes",
+      details: "High-density compute instances and storage buckets with reserved capacity for AI model training pipelines.",
+      promisedDeliverable: "Full cloud training infrastructure, SLA sign-off, and implementation report.",
+      reason: "Reserved instance pricing locked in to reduce long-term operational expenditures.",
+      status: "Under Modification",
+      deadline: "2026-11-13",
+      approverName: "Demo Approver",
+      approverEmail: "approver@srmtech.com",
+      requesterName: "Demo User",
+      requesterEmail: "user@srmtech.com",
+      department: "SRM Tech",
+      entity: "SRM Tech",
+      attachments: [
+        {
+          id: "doc-101-v4-1",
+          name: "project_proposal_summary.pdf",
+          size: 1420500,
+          type: "application/pdf",
+          uploadedAt: "30-10-2026",
+        },
+        {
+          id: "doc-101-v4-2",
+          name: "disaster_recovery_compliance.pdf",
+          size: 983040,
+          type: "application/pdf",
+          uploadedAt: "27-10-2026",
+        },
+      ],
+      timeline: [
+        {
+          action: "Request Submitted",
+          by: "Demo User",
+          at: 1792470000000,
+          note: "Initial proposal submitted for Expense Request sign-off.",
+          status: "Pending",
+        },
+        {
+          action: "Resubmitted (Version 3)",
+          by: "Demo User",
+          at: 1793078100000,
+          note: "Integrated multi-region redundancy architecture.",
+          status: "Pending",
+        },
+        {
+          action: "Resubmitted (Version 4)",
+          by: "Demo User",
+          at: 1793364300000,
+          note: "Consolidated infrastructure proposal with 1-year reserved term.",
+          status: "Pending",
+        },
+        {
+          action: "Reopened for modification",
+          by: "Demo User",
+          at: 1793512800000,
+          note: "Reopened to align cloud storage bucket capacity quotas.",
+          status: "Under Modification",
+        },
+      ],
+      comments: [
+        {
+          id: "comm-101-1",
+          requestId: "NOM-00101",
+          authorName: "Demo Approver",
+          authorEmail: "approver@srmtech.com",
+          authorRole: "approver",
+          text: "Please clarify if CPU instances will suffice for the Q4 deep learning deadlines or if GPU acceleration is necessary.",
+          createdAt: 1792657500000,
+          version: 1,
+        },
+        {
+          id: "comm-101-2",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Attached GPU benchmarks in v2 showing a 4x reduction in training duration.",
+          createdAt: 1792831000000,
+          version: 2,
+        },
+        {
+          id: "comm-101-3",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Compliance document attached covering DR sync intervals.",
+          createdAt: 1793079000000,
+          version: 3,
+        },
+        {
+          id: "comm-101-4",
+          requestId: "NOM-00101",
+          authorName: "Demo User",
+          authorEmail: "user@srmtech.com",
+          authorRole: "user",
+          text: "Reserved pricing locked in with AWS representative for 12 months.",
+          createdAt: 1793365000000,
+          version: 4,
+        },
+      ],
+    },
+    {
+      version: 5,
+      submittedAt: "2026-11-02 11:07:00",
+      submittedDate: "2026-11-02",
+      submittedBy: "Demo User",
+      title: "Enterprise Cloud Infrastructure & AWS Compute Cluster",
+      category: "Expense Request",
+      type: "Expense Request",
+      amount: 350000,
+      amountBudgeted: 350000,
+      budgetAllocated: 350000,
+      budgeted: "Yes",
+      isBudgeted: "Yes",
+      details: "High-density compute instances and storage buckets for AI model training pipelines.",
+      promisedDeliverable: "Completed project deliverables, audit sign-off, and implementation report.",
+      reason: "Existing on-premise clusters are operating at 98% saturation, causing build queue delays.",
+      status: "Pending",
+      deadline: "2026-11-13",
+      approverName: "Demo Approver",
+      approverEmail: "approver@srmtech.com",
+      requesterName: "Demo User",
+      requesterEmail: "user@srmtech.com",
+      department: "SRM Tech",
+      entity: "SRM Tech",
+      attachments: [
+        {
+          id: "doc-101-1",
+          name: "project_proposal_summary.pdf",
+          size: 1420500,
+          type: "application/pdf",
+          uploadedAt: "02-11-2026",
+        },
+      ],
+      timeline: [
+        {
+          action: "Request Submitted",
+          by: "Demo User",
+          at: 1793608020000,
+          note: "Initial proposal submitted for Expense Request sign-off.",
+          status: "Pending",
+        },
+      ],
+      comments: [],
+    },
+  ];
+};
+
 const normalizeNomination = (item: Nomination, index: number = 0): Nomination => {
   const reqNumber = item.number || item.id;
-  const reqVersion = item.version || 1;
+  const isNom101 = reqNumber === "NOM-00101" || item.id === "NOM-00101";
+
+  // Ensure item.versions is populated
+  let versions = item.versions;
+  if (!versions || !Array.isArray(versions) || versions.length === 0 || (isNom101 && versions.length < 5)) {
+    if (isNom101) {
+      versions = buildNom101Versions();
+    } else {
+      versions = [createBaselineVersion(item)];
+    }
+  }
+
+  const latestVersionNumber = Math.max(...versions.map((v) => v.version));
+  const reqVersion = item.version || (isNom101 ? latestVersionNumber : 1);
   const reqCreatedAt = item.createdAt || item.submittedDate || "2026-10-15";
   const reqAmount = item.amount ?? (item.travelDetails?.estimatedCost ? Number(String(item.travelDetails.estimatedCost).replace(/[^0-9]/g, '')) : 125000 + (index * 15000));
   const reqBudget = item.amountBudgeted ?? item.budgetAllocated ?? (item.budgeted === "No" ? 0 : 300000);
@@ -973,6 +1465,7 @@ const normalizeNomination = (item: Nomination, index: number = 0): Nomination =>
     ...item,
     number: reqNumber,
     version: reqVersion,
+    versions: versions,
     title: item.title || (item.type || item.category ? `${item.type || item.category} Request` : "Approval Request"),
     category: item.type || item.category || "",
     type: item.type || item.category || "",
@@ -989,6 +1482,8 @@ const normalizeNomination = (item: Nomination, index: number = 0): Nomination =>
     createdAt: reqCreatedAt,
     updatedAt: item.updatedAt || reqCreatedAt,
     details: item.details || item.description || "Specifications, quantities, and operational justification for departmental requirements.",
+    promisedDeliverable: item.promisedDeliverable || item.expectedDeliverable || "Completed project deliverables, audit sign-off, and implementation report.",
+    expectedDeliverable: item.expectedDeliverable || item.promisedDeliverable || "Completed project deliverables, audit sign-off, and implementation report.",
     reason: item.reason || item.travelDetails?.justification || item.projectDetails?.impact || "Operational & commercial justification for enterprise workflow.",
     extraReason: item.extraReason || item.reasonForExtraExpense || (reqAmount > reqBudget ? "Expense exceeds pre-approved budget line items." : ""),
     reasonForExtraExpense: item.reasonForExtraExpense || item.extraReason || (reqAmount > reqBudget ? "Expense exceeds pre-approved budget line items." : ""),
@@ -1144,6 +1639,53 @@ export const nominationService = {
         (item.id && item.id.toLowerCase() === lower) ||
         (item.number && item.number.toLowerCase() === lower)
     );
+  },
+
+  // ==========================================================================
+  // VERSION MANAGEMENT API CONTRACT & METHODS
+  // ==========================================================================
+  // Required Enterprise API Contract:
+  //
+  // 1. GET /api/requests/:id/versions
+  //    Returns all available versions for a request in descending order.
+  //    Response: { requestId: string, latestVersion: number, versions: NominationVersion[] }
+  //
+  // 2. GET /api/requests/:id/versions/:versionNumber
+  //    Returns the complete snapshot for a specific version.
+  //    Response: { requestId: string, versionNumber: number, data: NominationVersion, isReadOnly: boolean }
+  //
+  // 3. POST /api/requests/:id/resubmit
+  //    Creates a new version V(n+1) from latest version without modifying historical versions.
+  // ==========================================================================
+
+  /**
+   * Retrieves all historical versions for a given request, ordered descending (e.g. V5, V4, V3, V2, V1).
+   * Implements contract: GET /api/requests/:id/versions
+   */
+  getRequestVersions(id: string): NominationVersion[] {
+    const item = this.getNominationById(id);
+    if (!item) return [];
+    if (item.versions && item.versions.length > 0) {
+      return [...item.versions].sort((a, b) => b.version - a.version);
+    }
+    return [createBaselineVersion(item)];
+  },
+
+  /**
+   * Retrieves a specific version's snapshot for a request.
+   * Implements contract: GET /api/requests/:id/versions/:versionNumber
+   */
+  getRequestByVersion(id: string, versionNumber: number): NominationVersion | undefined {
+    const item = this.getNominationById(id);
+    if (!item) return undefined;
+    if (item.versions && item.versions.length > 0) {
+      const match = item.versions.find((v) => v.version === versionNumber);
+      if (match) return match;
+    }
+    if ((item.version || 1) === versionNumber) {
+      return createBaselineVersion(item);
+    }
+    return undefined;
   },
 
   createNomination(
@@ -2010,8 +2552,13 @@ export const nominationService = {
     if (index === -1) return { success: false, error: "Request not found." };
 
     const current = list[index];
-    const newVersion = (current.version || 1) + 1;
+    const existingVersions = current.versions && current.versions.length > 0
+      ? [...current.versions]
+      : [createBaselineVersion(current)];
+    const latestExistingVersion = Math.max(...existingVersions.map((v) => v.version), current.version || 1);
+    const newVersion = latestExistingVersion + 1;
     const nowTs = Date.now();
+    const formattedSubmittedDate = new Date().toISOString().split("T")[0];
 
     const expAmt = changes.amount !== undefined ? (Number(changes.amount) || 0) : (Number(current.amount) || 0);
     const budgetStatus = (changes.budgeted || changes.isBudgeted || current.budgeted || current.isBudgeted || "Yes").toLowerCase();
@@ -2051,6 +2598,45 @@ export const nominationService = {
       uploadedAt: new Date().toISOString(),
     }));
 
+    const allAttachments = [...(current.attachments || []), ...mappedAddFiles];
+
+    // Create the immutable snapshot for the new version
+    const newVersionSnapshot: NominationVersion = {
+      version: newVersion,
+      submittedAt: nowTs,
+      submittedDate: formattedSubmittedDate,
+      submittedBy: requesterName,
+      title: changes.title ?? current.title,
+      details: changes.details ?? current.details,
+      promisedDeliverable: changes.promisedDeliverable ?? current.promisedDeliverable,
+      expectedDeliverable: changes.expectedDeliverable ?? current.expectedDeliverable,
+      reason: changes.reason ?? current.reason,
+      businessCase: changes.businessCase ?? current.businessCase,
+      category: changes.category ?? changes.type ?? current.category ?? current.type,
+      type: changes.type ?? changes.category ?? current.type ?? current.category,
+      amount: expAmt,
+      amountBudgeted: budgetAmt,
+      budgetAllocated: budgetAmt,
+      budgeted: changes.budgeted ?? current.budgeted,
+      isBudgeted: changes.isBudgeted ?? current.isBudgeted,
+      extraReason: extraExpReason,
+      reasonForExtraExpense: extraExpReason,
+      attachments: allAttachments,
+      timeline: updatedTimeline,
+      comments: current.comments || [],
+      status: "Pending",
+      deadline: current.deadline,
+      approverName: current.approverName,
+      approverEmail: current.approverEmail,
+      requesterName: current.requesterName || requesterName,
+      requesterEmail: current.requesterEmail,
+      department: current.department,
+      entity: current.entity,
+      modificationNote: note,
+    };
+
+    const updatedVersions = [...existingVersions, newVersionSnapshot];
+
     const updated: Nomination = {
       ...current,
       ...changes,
@@ -2060,8 +2646,9 @@ export const nominationService = {
       extraReason: extraExpReason,
       reasonForExtraExpense: extraExpReason,
       version: newVersion,
+      versions: updatedVersions,
       status: "Pending",
-      attachments: [...(current.attachments || []), ...mappedAddFiles],
+      attachments: allAttachments,
       timeline: updatedTimeline,
       clarification: current.clarification
         ? { ...current.clarification, answeredAt: nowTs }
@@ -2254,6 +2841,7 @@ export const nominationService = {
       text: cleanText,
       createdAt: Date.now(),
       parentId: payload.parentId || null,
+      version: current.version || 1,
     };
 
     const updatedComments = [...(current.comments || []), newComment];
