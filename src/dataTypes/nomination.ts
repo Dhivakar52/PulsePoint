@@ -154,65 +154,23 @@ export interface NominationVersion {
 
 export interface Nomination {
   id: string;
-  nominee: string;
-  entity: string;
+  number?: string;
+  title?: string;
+  type?: string;
   category: string;
   status: NominationStatus;
-  progress?: string;
-  title?: string;
-  department?: string;
-  nominationType?: NominationType;
-  submittedDate?: string;
-  submittedAt?: string | number;
-  assignedEmployee?: string;
-  mobileNumber?: string;
-  nomineeEmail?: string;
-  managerEmail?: string;
-  referrals?: string[];
-  supportingDocuments?: SupportingDocument[];
-  description?: string;
-  travelDetails?: TravelDetails;
-  projectDetails?: ProjectDetails;
-  reassignmentHistory?: ReassignmentRecord[];
-  originalSubmitter?: string;
-  submittedBy?: string;
-  number?: string;
-  type?: string;
-  amount?: number | string;
-  deadline?: string;
-  budgetAllocated?: number | string;
-  amountBudgeted?: number | string;
-  isBudgeted?: string;
-  budgeted?: string;
-  extraReason?: string;
-  reasonForExtraExpense?: string;
+
+  requesterName?: string;
   approverName?: string;
   approverEmail?: string;
-  requesterName?: string;
-  requesterEmail?: string;
+
   createdAt?: string | number;
-  updatedAt?: string | number;
-  version?: number;
-  details?: string;
-  promisedDeliverable?: string;
-  expectedDeliverable?: string;
-  reason?: string;
-  timeline?: TimelineEvent[];
-  clarification?: ClarificationRecord;
-  clarifications?: ClarificationRecord[];
-  decision?: DecisionRecord;
-  approvalRef?: string;
-  withdrawReason?: string;
-  reassignments?: ReassignmentItem[];
-  attachments?: SupportingDocument[];
-  vertical?: string;
-  ccEmail?: string;
-  reassignCount?: number;
-  nonAction?: boolean;
-  baseNumber?: string;
-  businessCase?: string;
-  comments?: RequestComment[];
-  versions?: NominationVersion[];
+  submittedDate?: string;
+  deadline?: string;
+
+  department?: string;
+  entity: string;
+
 }
 
 export type { Nomination as default };

@@ -11,7 +11,10 @@ import { ActionMenu } from "@/common/ActionMenu";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
+import { renderStatusBadge } from "@/components/shared/StatusBadge";
+export { renderStatusBadge };
 import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
+import { fetchMyRequests } from "@/services/servicesApi";
 
 interface NominationTableProps {
   nominations: Nomination[];
@@ -25,17 +28,24 @@ const formatDate = (s?: string | number) => {
 
 const getDaysLeft = (deadlineStr?: string) => {
   if (!deadlineStr) return 5;
+
   try {
-    const target = new Date(deadlineStr).getTime();
-    const now = new Date().getTime();
-    return Math.round((target - now) / 864e5);
+    const targetDate = parseDate(deadlineStr);
+    if (!targetDate) return 5;
+
+    targetDate.setHours(0, 0, 0, 0);
+
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    return Math.round(
+      (targetDate.getTime() - now.getTime()) / 864e5
+    );
   } catch {
     return 5;
   }
 };
 
-import { renderStatusBadge } from "@/components/shared/StatusBadge";
-export { renderStatusBadge };
 
 const NominationTable: React.FC<NominationTableProps> = ({
   nominations,
@@ -53,7 +63,8 @@ const NominationTable: React.FC<NominationTableProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const navigate = useNavigate();
   const [pageSize, setPageSize] = useState(10);
-
+  const [requestData, setRequestData] = useState<Nomination[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
   const [withdrawTarget, setWithdrawTarget] = useState<Nomination | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
   const [withdrawError, setWithdrawError] = useState("");
@@ -61,10 +72,13 @@ const NominationTable: React.FC<NominationTableProps> = ({
   const matchStatus = (r: Nomination, filterKey: string) => {
     if (filterKey === "all") return true;
     if (filterKey === "pending") {
+      const status = String(r.status || "").toLowerCase();
+
       return (
-        r.status === "Pending" ||
-        r.status === "In Review" ||
-        r.status === "Under Review"
+        status === "pending" ||
+        status === "pending approval" ||
+        status === "in review" ||
+        status === "under review"
       );
     }
     if (filterKey === "clarification") {
@@ -88,13 +102,6 @@ const NominationTable: React.FC<NominationTableProps> = ({
     if (filterKey === "withdrawn") {
       return (r.status as string)?.toLowerCase().includes("withdraw");
     }
-    if (filterKey === "reassigned") {
-      return (
-        (r.status as string) === "Re-assigned" ||
-        Boolean(r.reassignmentHistory && r.reassignmentHistory.length > 0) ||
-        Boolean(r.reassignCount && r.reassignCount > 0)
-      );
-    }
     return true;
   };
 
@@ -103,6 +110,68 @@ const NominationTable: React.FC<NominationTableProps> = ({
     const itemCat = r.type || r.category || "";
     return itemCat.toLowerCase() === cat.toLowerCase();
   };
+  
+    useEffect(() => {
+      const loadMyRequests = async () => {
+        try {
+          setIsLoading(true);
+
+          const storedUserID =
+            localStorage.getItem("UserID") ||
+            localStorage.getItem("userID");
+
+          const userID = Number(storedUserID);
+
+          const response = await fetchMyRequests({
+            ...(Number.isFinite(userID) && userID > 0 ? { userID } : {}),
+            pageNo: 1,
+            recordCount: 1000,
+          });
+
+          console.log("My Requests API Response:", response);
+
+          const apiData = Array.isArray(response)
+            ? response
+            : Array.isArray(response?.data)
+            ? response.data
+            : Array.isArray(response?.result)
+            ? response.result
+            : Array.isArray(response?.Result)
+            ? response.Result
+            : [];
+
+          const mappedData: Nomination[] = apiData.map((item: any) => ({
+            id: String(item.RequestID ?? ""),
+            number: item.RequestNo || "",
+            title: item.Title || "",
+            type: item.RequestCategory || "",
+            category: item.RequestCategory || "",
+            status: item.RequestStatus || "",
+            createdAt: item.SubmissionDate || "",
+            submittedDate: item.SubmissionDate || "",
+            deadline: item.DeadlineDate || "",
+            approverName: item.AssignedTo || "",
+            assignedEmployee: item.AssignedTo || "",
+            approverEmail: item.AssignedToEmail || "",
+            managerEmail: item.AssignedToEmail || "",
+            requesterName: item.RequesterName || "",
+            nominee: item.RequesterName || "",
+            department: item.Department || "",
+            entity: item.Department || "",
+          }));
+
+          setRequestData(mappedData);
+        } catch (error) {
+          console.error("Fetch My Requests Error:", error);
+          toast.error("Unable to fetch my requests.");
+          setRequestData([]);
+        } finally {
+          setIsLoading(false);
+        }
+      };
+
+      loadMyRequests();
+    }, []);
 
   // Filter based on search query, statusFilter, categoryFilter, and date range
   const filteredRows = useMemo(() => {
@@ -112,7 +181,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
     const fromTime = fromD ? fromD.getTime() : 0;
     const toTime = toD ? toD.getTime() + 864e5 - 1 : 0;
 
-    return nominations.filter((r) => {
+    return requestData.filter((r) => {
       if (!matchStatus(r, statusFilter)) return false;
       if (!matchCategory(r, categoryFilter)) return false;
 
@@ -130,8 +199,8 @@ const NominationTable: React.FC<NominationTableProps> = ({
       if (!q) return true;
       const num = (r.number || r.id || "").toLowerCase();
       const title = (r.title || "").toLowerCase();
-      const approver = (r.approverName || r.assignedEmployee || "").toLowerCase();
-      const approverEmail = (r.approverEmail || r.managerEmail || "").toLowerCase();
+      const approver = (r.approverName  || "").toLowerCase();
+      const approverEmail = (r.approverEmail  || "").toLowerCase();
       return (
         num.includes(q) ||
         title.includes(q) ||
@@ -139,7 +208,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
         approverEmail.includes(q)
       );
     });
-  }, [nominations, search, statusFilter, categoryFilter, fromDate, toDate]);
+  }, [requestData, search, statusFilter, categoryFilter, fromDate, toDate]);
 
   // Reset to page 1 on filter or search change
   useEffect(() => {
@@ -263,9 +332,9 @@ const NominationTable: React.FC<NominationTableProps> = ({
       "ID": r.number || r.id,
       "Title": r.title,
       "Type": r.type || r.category || "—",
-      "Requester Org": r.department || r.entity || "SRM Tech",
-      "Requested By": r.requesterName || r.nominee || "Demo User",
-      "Approver": r.approverName || r.assignedEmployee || "",
+      "Requester Org": r.department  || "",
+      "Requested By": r.requesterName  || "",
+      "Approver": r.approverName  || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
@@ -288,7 +357,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
     nominationService.wfRemind(r.id);
     toast.success(
       `Reminder sent to ${
-        r.approverName || r.assignedEmployee || "Approver"
+        r.approverName || ""
       } for request ${r.number || r.id}.`
     );
   };
@@ -319,7 +388,6 @@ const NominationTable: React.FC<NominationTableProps> = ({
     const res = nominationService.wfWithdraw(
       withdrawTarget.id,
       withdrawReason.trim(),
-      withdrawTarget.nominee || "Requester"
     );
     if (res.success) {
       toast.warning(`Request ${withdrawTarget.number || withdrawTarget.id} has been withdrawn.`);
@@ -345,7 +413,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
               onClick={() => handleOpenDetails(r)}
               title="View complete details"
             >
-              {r.number || r.id}
+              {r.number || ""}
             </button>
           );
         },
@@ -381,7 +449,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
           const r = row.original;
           return (
             <span className="text-xs text-slate-700 font-medium">
-              {r.department || r.entity || "SRM Tech"}
+              {r.department || ""}
             </span>
           );
         },
@@ -393,7 +461,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.requesterName || r.nominee || "Demo User"}
+              {r.requesterName || ""}
             </div>
           );
         },
@@ -405,7 +473,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.approverName || r.assignedEmployee || "Approver"}
+              {r.approverName || ""}
             </div>
           );
         },
@@ -467,10 +535,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
         cell: ({ row }) => {
           const r = row.original;
           const s = ((r.status as string) || "").toLowerCase();
-          const isPending =
-            s === "pending" ||
-            s === "in review" ||
-            s === "under review";
+          const isPending = s === "Pending Approval";
           const isCompleted =
             s === "approved" ||
             s === "rejected" ||

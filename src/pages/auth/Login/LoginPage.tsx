@@ -6,9 +6,15 @@ import loginBg from "../../../assets/images/login_left_img.png";
 import { USER_ROLES, type UserRole } from "../../../dataTypes/roles";
 import { toast } from "sonner";
 import { Eye, EyeOff, Mail } from "lucide-react";
-import { emailService } from "@/services/emailService";
-import { OTP_EMAIL_CONFIG } from "@/templates/email/otpEmailTemplate";
+// import { emailService } from "@/services/emailService";
+// import { OTP_EMAIL_CONFIG } from "@/templates/email/otpEmailTemplate";
 import { OtpEmailPreviewModal } from "@/components/auth/OtpEmailPreviewModal";
+import {
+  loginUser,
+  validateOtp,
+  generateOtp,
+} from "@/services/servicesApi";
+// import { USER_ROLES } from "../../../dataTypes/roles";
 
 interface LoginProps {
   setUserRole: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
@@ -51,146 +57,159 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     navigate(targetPath, { replace: true });
   };
 
-  const resolveRole = (targetEmail: string, targetPassword?: string): UserRole | null => {
-    const cleanEmail = targetEmail.trim().toLowerCase();
 
-    // Standard user test accounts
-    if (cleanEmail === "user@gmail.com" && (!targetPassword || targetPassword === "1" || targetPassword === "123")) {
-      return USER_ROLES.USER;
-    }
-    if (cleanEmail === "approver@gmail.com" && (!targetPassword || targetPassword === "2" || targetPassword === "123")) {
-      return USER_ROLES.APPROVER;
-    }
-    if (cleanEmail === "admin@gmail.com" && (!targetPassword || targetPassword === "6" || targetPassword === "123")) {
-      return USER_ROLES.ADMIN;
-    }
+  
+  const handleCredentialsSubmit = async (
+  e: React.FormEvent
+) => {
+  e.preventDefault();
 
-    // Prototype accounts
-    if (cleanEmail === "admin@srmtech.com" && (!targetPassword || targetPassword === "123")) return USER_ROLES.ADMIN;
-    if (cleanEmail === "approver@srmtech.com" && (!targetPassword || targetPassword === "123")) return USER_ROLES.APPROVER;
-    if (cleanEmail === "karthik.subramanian@srmtech.com" && (!targetPassword || targetPassword === "123")) return USER_ROLES.APPROVER;
-    if (cleanEmail === "user@srmtech.com" && (!targetPassword || targetPassword === "123")) return USER_ROLES.USER;
-    if (cleanEmail.includes("admin") && (!targetPassword || targetPassword === "123")) return USER_ROLES.ADMIN;
-    if (cleanEmail.includes("approver") && (!targetPassword || targetPassword === "123")) return USER_ROLES.APPROVER;
-    if ((cleanEmail.endsWith("@srmtech.com") || cleanEmail.endsWith("@srmtechnologies.com")) && (!targetPassword || targetPassword === "123")) {
-      return USER_ROLES.USER;
-    }
+  if (!email.trim() || !password.trim()) {
+    toast.error("Enter email and password");
+    return;
+  }
 
-    return USER_ROLES.USER;
-  };
-
-  const handleCredentialsSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) {
-      setError("Enter your official SRM email address.");
-      return;
-    }
-
-    if (!cleanEmail.includes("@") || !cleanEmail.includes(".")) {
-      setError("Enter a valid email address.");
-      return;
-    }
-
-    if (!password) {
-      setError("Enter your password.");
-      return;
-    }
-
+  try {
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      const role = resolveRole(cleanEmail, password);
-      if (role) {
-        // Valid credentials -> Transition to Step 2 OTP Verification
-        setStep("otp");
-        const generatedOtp = "1111"; // Prototype mock OTP
-        setOtp(generatedOtp);
-        setError(null);
 
-        // Integration Point: Dispatches the branded HTML email template for login OTP verification.
-        // In production, this integrates with the organization's SMTP relay or transactional email provider.
-        emailService.sendOtpEmail({
-          to: cleanEmail,
-          otp: generatedOtp,
-          expiryMinutes: OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES,
-          recipientName: cleanEmail.split("@")[0],
-        });
-
-        toast.info("A verification OTP has been dispatched to your registered email address.");
-      } else {
-        setError("Invalid email address or password.");
-      }
-    }, 200);
-  };
-
-  const handleOtpSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const cleanOtp = otp.trim();
-    if (!cleanOtp) {
-      setError("Please enter the 4-digit OTP.");
-      return;
-    }
-
-    if (cleanOtp !== "1111") {
-      setError("Invalid OTP. Please enter the correct OTP.");
-      return;
-    }
-
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      const cleanEmail = email.trim().toLowerCase() || "user@srmtech.com";
-      const role = resolveRole(cleanEmail, password) || USER_ROLES.USER;
-      authenticateUser(cleanEmail, role);
-      toast.success("Welcome back! Signed in successfully.");
-    }, 200);
-  };
-
-  const handleResendOtp = () => {
-    const target = email.trim() || "user@srmtech.com";
-    const generatedOtp = "1111";
-    setOtp(generatedOtp);
-    setError(null);
-
-    // Integration Point: Re-dispatch HTML email template with fresh OTP
-    emailService.sendOtpEmail({
-      to: target,
-      otp: generatedOtp,
-      expiryMinutes: OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES,
-      recipientName: target.split("@")[0],
+    const response = await loginUser({
+      email: email.trim(),
+      password,
     });
 
-    toast.info(`A verification OTP (${generatedOtp}) has been resent to ${target}.`);
-  };
-
-  const fillDemoAccount = (demoEmail: string, demoPwd: string = "123") => {
-    setEmail(demoEmail);
-    setPassword(demoPwd);
-    setError(null);
-  };
-
-  const switchToOtpFlow = () => {
-    const target = email.trim() || "user@srmtech.com";
-    if (!email.trim()) {
-      setEmail("user@srmtech.com");
+    if (response.otpRequired) {
+      setEmail(response.email || email.trim());
+      setStep("otp");
+      setOtp("");
+      toast.success("OTP sent successfully");
+    } else {
+      toast.error(response.message || "Login failed");
     }
-    const generatedOtp = "1111";
-    setOtp(generatedOtp);
-    setError(null);
-    setStep("otp");
+  } catch (error: any) {
+    toast.error(
+      error?.response?.data?.message || "Invalid email or password"
+    );
+  } finally {
+    setIsLoading(false);
+  }
+};
 
-    emailService.sendOtpEmail({
-      to: target,
-      otp: generatedOtp,
-      expiryMinutes: OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES,
-      recipientName: target.split("@")[0],
+const handleOtpSubmit = async (
+  e: React.FormEvent
+) => {
+  e.preventDefault();
+
+  if (!otp.trim()) {
+    toast.error("Enter OTP");
+    return;
+  }
+
+  if (otp.trim().length !== 4) {
+    toast.error("Enter valid 4-digit OTP");
+    return;
+  }
+
+  try {
+    setIsLoading(true);
+    setError(null);
+
+    const response = await validateOtp({
+      email: email.trim(),
+      otp: otp.trim(),
     });
-  };
+
+    if (!response.token || !response.user) {
+      toast.error(response.message || "OTP validation failed");
+      return;
+    }
+
+    const user = response.user;
+
+    let role: UserRole;
+
+    if (Number(user.roleId) === 1) {
+      role = USER_ROLES.ADMIN;
+    } else if (Number(user.roleId) === 2) {
+      role = USER_ROLES.USER;
+    } else {
+      toast.error("Your account role is not configured");
+      return;
+    }
+
+    // Store JWT and user details
+    localStorage.setItem("authToken", response.token);
+    localStorage.setItem("accessToken", response.token);
+
+    if (response.refreshtoken) {
+      localStorage.setItem("refreshToken", response.refreshtoken);
+    }
+
+    localStorage.setItem("userRole", role);
+    localStorage.setItem("userEmail", user.email);
+    localStorage.setItem("userName", user.fullName || user.userName);
+    localStorage.setItem("UserID", user.userId);
+    localStorage.setItem("RoleID", String(user.roleId));
+
+    localStorage.setItem(
+      "srm_ap_session",
+      JSON.stringify({
+        userId: user.userId,
+        email: user.email,
+        name: user.fullName || user.userName,
+        role: role,
+        roleId: user.roleId,
+      })
+    );
+
+    setUserRole(role);
+
+    toast.success("Login successful");
+
+    const fromState = (location.state as any)?.from;
+    const returnPath = fromState
+      ? `${fromState.pathname || ""}${fromState.search || ""}`
+      : null;
+
+    if (returnPath && returnPath !== "/") {
+      navigate(returnPath, { replace: true });
+    } else if (role === USER_ROLES.ADMIN) {
+      navigate("/admin", { replace: true });
+    } else {
+      navigate("/home", { replace: true });
+    }
+  } catch (error: any) {
+    toast.error(
+      error?.response?.data?.message || "Invalid OTP"
+    );
+  } finally {
+    setIsLoading(false);
+  }
+};
+
+const handleResendOtp = async () => {
+  if (!email.trim()) {
+    toast.error("Email address not found");
+    return;
+  }
+
+  try {
+    setIsLoading(true);
+
+    await generateOtp(email.trim());
+
+    setOtp("");
+    setError(null);
+
+    toast.success("OTP resent successfully");
+  } catch (error: any) {
+    toast.error(
+      error?.response?.data?.message || "Unable to resend OTP"
+    );
+  } finally {
+    setIsLoading(false);
+  }
+};
+
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-white selection:bg-[#008744] selection:text-white">
@@ -248,7 +267,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                   </h2>
                   <p className="text-sm text-slate-500">Sign in to your account</p>
                 </div>
-                <button
+                {/* <button
                   type="button"
                   onClick={() => setIsEmailPreviewOpen(true)}
                   className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-600 hover:text-emerald-700 shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
@@ -257,7 +276,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                 >
                   <Mail className="w-4 h-4 text-emerald-600" />
                   <span className="hidden sm:inline text-xs font-semibold">Preview Email</span>
-                </button>
+                </button> */}
               </div>
 
               {error && (
@@ -334,7 +353,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                   </label>
                   <button
                     type="button"
-                    onClick={switchToOtpFlow}
                     className="text-[#008744] hover:underline font-medium cursor-pointer"
                   >
                     Forgot Password?
@@ -354,7 +372,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                 </button>
 
                 {/* Don't have an account? Sign up */}
-                <div className="text-center text-xs text-slate-600 pt-1">
+                {/* <div className="text-center text-xs text-slate-600 pt-1">
                   Don&apos;t have an account?{" "}
                   <button
                     type="button"
@@ -363,43 +381,17 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                   >
                     Sign up
                   </button>
-                </div>
+                </div> */}
               </form>
 
               {/* Quick One-Click Demo Access Box */}
               <div className="mt-8 pt-5 border-t border-slate-100">
-                <div className="flex items-center justify-between mb-2">
+                {/* <div className="flex items-center justify-between mb-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Quick Demo Accounts
                   </span>
                   <span className="text-[11px] font-mono text-slate-400">pwd: 123</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => fillDemoAccount("user@srmtech.com", "123")}
-                    className="p-2 border border-slate-200 bg-slate-50/70 hover:bg-slate-100/70 rounded-lg text-left text-xs font-medium transition cursor-pointer text-slate-700 truncate"
-                  >
-                    <span className="text-emerald-700 font-semibold block truncate">User</span>
-                    <span className="text-[10px] text-slate-500 block truncate">user@srmtech.com</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoAccount("approver@srmtech.com", "123")}
-                    className="p-2 border border-slate-200 bg-slate-50/70 hover:bg-slate-100/70 rounded-lg text-left text-xs font-medium transition cursor-pointer text-slate-700 truncate"
-                  >
-                    <span className="text-amber-700 font-semibold block truncate">Approver</span>
-                    <span className="text-[10px] text-slate-500 block truncate">approver@...</span>
-                  </button>
-                  {/* <button
-                    type="button"
-                    onClick={() => fillDemoAccount("admin@srmtech.com", "123")}
-                    className="p-2 border border-slate-200 bg-slate-50/70 hover:bg-slate-100/70 rounded-lg text-left text-xs font-medium transition cursor-pointer text-slate-700 truncate"
-                  >
-                    <span className="text-blue-700 font-semibold block truncate">Admin</span>
-                    <span className="text-[10px] text-slate-500 block truncate">admin@srmtech.com</span>
-                  </button> */}
-                </div>
+                </div> */}
               </div>
             </div>
           ) : (
@@ -453,12 +445,12 @@ export default function LoginPage({ setUserRole }: LoginProps) {
               </div> */}
 
               {/* Testing Prototype Notice */}
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200/80 mb-4 flex items-center justify-between text-xs text-amber-900">
+              {/* <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200/80 mb-4 flex items-center justify-between text-xs text-amber-900">
                 <span className="font-medium">Testing OTP:</span>
                 <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-amber-300 text-amber-800 tracking-wider">
                   1111
                 </span>
-              </div>
+              </div> */}
 
               {error && (
                 <div className="p-3 mb-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
