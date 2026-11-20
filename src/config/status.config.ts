@@ -139,7 +139,82 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
 /**
  * Normalizes any raw status string or Nomination object into a StandardStatusKey safely.
  */
-export function getStandardStatusKey(input?: string | Nomination | null): StandardStatusKey {
+
+
+export function getStandardStatusKey(
+  input?: string | Nomination | null
+): StandardStatusKey {
+  if (!input) return "unknown";
+
+  const raw = typeof input === "string" ? input : input.status;
+  if (!raw || typeof raw !== "string") return "unknown";
+
+  const s = raw.trim().toLowerCase();
+  if (!s) return "unknown";
+
+  // 1. Withdrawn
+  if (s.includes("withdraw")) {
+    return "withdrawn";
+  }
+
+  // 2. Rejected
+  if (s.includes("reject") || s.includes("declin")) {
+    return "rejected";
+  }
+
+  // 3. Pending Approval - must check before Approved
+  if (
+    s === "pending approval" ||
+    s === "pending" ||
+    s.includes("in review") ||
+    s.includes("under review") ||
+    s.includes("awaiting") ||
+    s.includes("sign-off")
+  ) {
+    return "pending";
+  }
+
+  // 4. Approved
+  if (s === "approved" || s === "passed") {
+    return "approved";
+  }
+
+  // 5. Clarifications
+  if (s.includes("clarif")) {
+    return "clarification";
+  }
+
+  // 6. Under Modification
+  if (s.includes("modify") || s.includes("modification")) {
+    return "clarification";
+  }
+
+  // 7. Delegated
+  if (s.includes("reassign") || s.includes("delegat")) {
+    return "reassigned";
+  }
+
+  // 8. Other existing statuses
+  if (s.includes("overdue") || s.includes("escalat")) {
+    return "overdue";
+  }
+
+  if (s.includes("deadline") || s.includes("due soon") || s.includes("approaching")) {
+    return "deadline";
+  }
+
+  if (s.includes("new request") || s.includes("submitted")) {
+    return "submitted";
+  }
+
+  if (s.includes("draft") || s.includes("saved")) {
+    return "draft";
+  }
+
+  return "unknown";
+}
+
+export function getStandardStatusKey1(input?: string | Nomination | null): StandardStatusKey {
   if (!input) return "unknown";
   const raw = typeof input === "string" ? input : input.status;
   if (!raw || typeof raw !== "string") return "unknown";
@@ -221,7 +296,30 @@ export function getStatusConfig(input?: string | Nomination | null): StatusConfi
 /**
  * Formats a clean human-readable label for a given status.
  */
-export function getStatusDisplayLabel(input?: string | Nomination | null): string {
+export function getStatusDisplayLabel(
+  input?: string | Nomination | null
+): string {
+  if (!input) return STATUS_CONFIG_MAP.unknown.label;
+
+  const raw = typeof input === "string" ? input : input.status;
+  if (!raw) return STATUS_CONFIG_MAP.unknown.label;
+
+  const s = raw.trim().toLowerCase();
+
+  const labels: Record<string, string> = {
+    "pending approval": "Pending Approval",
+    approved: "Approved",
+    rejected: "Rejected",
+    withdrawn: "Withdrawn",
+    clarifications: "Clarifications",
+    "under modification": "Under Modification",
+    delegated: "Delegated",
+    "rejected by non-action": "Rejected By Non-Action",
+  };
+
+  return labels[s] || raw;
+}
+export function getStatusDisplayLabel1(input?: string | Nomination | null): string {
   if (!input) return STATUS_CONFIG_MAP.unknown.label;
   const raw = typeof input === "string" ? input : input.status;
   if (!raw) return STATUS_CONFIG_MAP.unknown.label;
