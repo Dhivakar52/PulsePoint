@@ -9,6 +9,7 @@ export type NominationStatus =
   | 'Under Modification'
   | 'Clarification Required'
   | 'Re-assigned'
+  | 'Pending Approval'
   | 'PENDING APPROVAL'
   | 'MODIFICATION REQUIRED'
   | 'CLARIFICATION REQUIRED'
@@ -154,23 +155,79 @@ export interface NominationVersion {
 
 export interface Nomination {
   id: string;
-  number?: string;
-  title?: string;
-  type?: string;
+  nominee?: string;
+  entity?: string;
   category: string;
   status: NominationStatus;
-
-  requesterName?: string;
+  progress?: string;
+  title?: string;
+  department?: string;
+  nominationType?: NominationType;
+  submittedDate?: string;
+  submittedAt?: string | number;
+  assignedEmployee?: string;
+  mobileNumber?: string;
+  nomineeEmail?: string;
+  managerEmail?: string;
+  referrals?: string[];
+  supportingDocuments?: SupportingDocument[];
+  description?: string;
+  travelDetails?: TravelDetails;
+  projectDetails?: ProjectDetails;
+  reassignmentHistory?: ReassignmentRecord[];
+  originalSubmitter?: string;
+  submittedBy?: string;
+  number?: string;
+  type?: string;
+  amount?: number | string;
+  deadline?: string;
+  budgetAllocated?: number | string;
+  amountBudgeted?: number | string;
+  isBudgeted?: string;
+  budgeted?: string;
+  extraReason?: string;
+  reasonForExtraExpense?: string;
   approverName?: string;
   approverEmail?: string;
-
+  requesterName?: string;
+  requesterEmail?: string;
   createdAt?: string | number;
-  submittedDate?: string;
-  deadline?: string;
+  updatedAt?: string | number;
+  version?: number;
+  details?: string;
+  promisedDeliverable?: string;
+  expectedDeliverable?: string;
+  reason?: string;
+  timeline?: TimelineEvent[];
+  clarification?: ClarificationRecord;
+  clarifications?: ClarificationRecord[];
+  decision?: DecisionRecord;
+  approvalRef?: string;
+  withdrawReason?: string;
+  reassignments?: ReassignmentItem[];
+  attachments?: SupportingDocument[];
+  vertical?: string;
+  ccEmail?: string;
+  reassignCount?: number;
+  nonAction?: boolean;
+  baseNumber?: string;
+  businessCase?: string;
+  comments?: RequestComment[];
+  versions?: NominationVersion[];
 
-  department?: string;
-  entity: string;
-
+  // API response fields
+  RequestID?: number;
+  RequestNo?: string;
+  RequestCategoryID?: number;
+  RequestCategory?: string;
+  RequestStatus?: string;
+  StatusID?: number;
+  SubmissionDate?: string;
+  DeadlineDate?: string;
+  DeadlineStatus?: string;
+  AssignedTo?: string;
+  AssignedToEmail?: string;
+  TotalCount?: number;
 }
 
 export type { Nomination as default };

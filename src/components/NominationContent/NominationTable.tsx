@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { UserCheck } from "lucide-react";
@@ -14,10 +14,15 @@ import { toast } from "@/components/ui/sonner";
 import { renderStatusBadge } from "@/components/shared/StatusBadge";
 export { renderStatusBadge };
 import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
-import { fetchMyRequests } from "@/services/servicesApi";
+import {
+  fetchMyRequests,
+  fetchDropdown,
+  parseApiResponse,
+  type DropdownItem,
+} from "@/services/servicesApi";
 
 interface NominationTableProps {
-  nominations: Nomination[];
+  nominations?: Nomination[];
   activeTab?: string;
   totalCountInTab?: number;
 }
@@ -48,7 +53,8 @@ const getDaysLeft = (deadlineStr?: string) => {
 
 
 const NominationTable: React.FC<NominationTableProps> = ({
-  nominations,
+  nominations: _initialNominations,
+  activeTab,
 }) => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -65,44 +71,42 @@ const NominationTable: React.FC<NominationTableProps> = ({
   const [pageSize, setPageSize] = useState(10);
   const [requestData, setRequestData] = useState<Nomination[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
   const [withdrawTarget, setWithdrawTarget] = useState<Nomination | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
   const [withdrawError, setWithdrawError] = useState("");
 
   const matchStatus = (r: Nomination, filterKey: string) => {
-    if (filterKey === "all") return true;
-    if (filterKey === "pending") {
-      const status = String(r.status || "").toLowerCase();
+    if (!filterKey || filterKey === "all") return true;
+    const status = String(r.status || "").toLowerCase().trim();
+    const key = filterKey.toLowerCase().trim();
 
+    if (key === "pending") {
       return (
-        status === "pending" ||
-        status === "pending approval" ||
-        status === "in review" ||
-        status === "under review"
+        status.includes("pending") ||
+        status.includes("review")
       );
     }
-    if (filterKey === "clarification") {
-      return (
-        r.status === ("Clarification Required" as any) ||
-        r.status === ("CLARIFICATION REQUIRED" as any)
-      );
+    if (key === "clarification") {
+      return status.includes("clarif");
     }
-    if (filterKey === "modify") {
-      return (
-        r.status === ("Under Modification" as any) ||
-        r.status === ("MODIFICATION REQUIRED" as any)
-      );
+    if (key === "modify") {
+      return status.includes("modify") || status.includes("modification");
     }
-    if (filterKey === "approved") {
-      return r.status === "Approved";
+    if (key === "approved") {
+      return status === "approved";
     }
-    if (filterKey === "rejected") {
-      return r.status === "Rejected" || (r.status as string) === "REJECTED";
+    if (key === "rejected") {
+      return status === "rejected" || status.includes("rejected");
     }
-    if (filterKey === "withdrawn") {
-      return (r.status as string)?.toLowerCase().includes("withdraw");
+    if (key === "withdrawn") {
+      return status.includes("withdraw");
     }
-    return true;
+    if (key === "reassigned" || key === "delegated") {
+      return status.includes("re-assign") || status.includes("delegat");
+    }
+    return status === key;
   };
 
   const matchCategory = (r: Nomination, cat: string) => {
@@ -110,70 +114,98 @@ const NominationTable: React.FC<NominationTableProps> = ({
     const itemCat = r.type || r.category || "";
     return itemCat.toLowerCase() === cat.toLowerCase();
   };
-  
-    useEffect(() => {
-      const loadMyRequests = async () => {
-        try {
-          setIsLoading(true);
 
-          const storedUserID =
-            localStorage.getItem("UserID") ||
-            localStorage.getItem("userID");
-
-          const userID = Number(storedUserID);
-
-          const response = await fetchMyRequests({
-            ...(Number.isFinite(userID) && userID > 0 ? { userID } : {}),
-            pageNo: 1,
-            recordCount: 1000,
-          });
-
-          console.log("My Requests API Response:", response);
-
-          const apiData = Array.isArray(response)
-            ? response
-            : Array.isArray(response?.data)
-            ? response.data
-            : Array.isArray(response?.result)
-            ? response.result
-            : Array.isArray(response?.Result)
-            ? response.Result
-            : [];
-
-          const mappedData: Nomination[] = apiData.map((item: any) => ({
-            id: String(item.RequestID ?? ""),
-            number: item.RequestNo || "",
-            title: item.Title || "",
-            type: item.RequestCategory || "",
-            category: item.RequestCategory || "",
-            status: item.RequestStatus || "",
-            createdAt: item.SubmissionDate || "",
-            submittedDate: item.SubmissionDate || "",
-            deadline: item.DeadlineDate || "",
-            approverName: item.AssignedTo || "",
-            assignedEmployee: item.AssignedTo || "",
-            approverEmail: item.AssignedToEmail || "",
-            managerEmail: item.AssignedToEmail || "",
-            requesterName: item.RequesterName || "",
-            nominee: item.RequesterName || "",
-            department: item.Department || "",
-            entity: item.Department || "",
-          }));
-
-          setRequestData(mappedData);
-        } catch (error) {
-          console.error("Fetch My Requests Error:", error);
-          toast.error("Unable to fetch my requests.");
-          setRequestData([]);
-        } finally {
-          setIsLoading(false);
+  // Load dropdown values dynamically from backend
+  useEffect(() => {
+    let isMounted = true;
+    const loadDropdowns = async () => {
+      try {
+        const [statusRes, catRes] = await Promise.all([
+          fetchDropdown({ dropDownID: 1 }),
+          fetchDropdown({ dropDownID: 2 }),
+        ]);
+        if (isMounted) {
+          setStatusOptions(parseApiResponse<DropdownItem>(statusRes));
+          setCategoryOptions(parseApiResponse<DropdownItem>(catRes));
         }
-      };
+      } catch (err) {
+        console.error("Failed to load dropdown options:", err);
+      }
+    };
+    loadDropdowns();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
+  // Fetch my requests from backend
+  const loadMyRequests = useCallback(async () => {
+    try {
+      setIsLoading(true);
+
+      const storedUserID =
+        localStorage.getItem("UserID") ||
+        localStorage.getItem("userID");
+
+      const userID = Number(storedUserID) || 1;
+
+      const response = await fetchMyRequests({
+        userID,
+        pageNo: 1,
+        recordCount: 1000,
+      });
+
+      const apiData = parseApiResponse<any>(response);
+
+      const mappedData: Nomination[] = apiData.map((item: any) => ({
+        id: String(item.RequestID ?? ""),
+        number: item.RequestNo || (item.RequestID ? `REQ-${String(item.RequestID).padStart(3, "0")}` : ""),
+        title: item.Title || "",
+        type: item.RequestCategory || "",
+        category: item.RequestCategory || "",
+        status: item.RequestStatus || "",
+        statusId: item.StatusID,
+        categoryId: item.RequestCategoryID,
+        createdAt: item.SubmissionDate || "",
+        submittedDate: item.SubmissionDate || "",
+        deadline: item.DeadlineDate || "",
+        deadlineStatus: item.DeadlineStatus || "",
+        approverName: item.AssignedTo || "",
+        assignedEmployee: item.AssignedTo || "",
+        approverEmail: item.AssignedToEmail || "",
+        managerEmail: item.AssignedToEmail || "",
+        requesterName: item.RequesterName || "",
+        nominee: item.RequesterName || "",
+        department: item.Department || "",
+        entity: item.Department || "",
+      }));
+
+      setRequestData(mappedData);
+    } catch (error) {
+      console.error("Fetch My Requests Error:", error);
+      toast.error("Unable to fetch my requests.");
+      setRequestData([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMyRequests();
+
+    const handleUpdate = () => {
       loadMyRequests();
-    }, []);
+    };
 
-  // Filter based on search query, statusFilter, categoryFilter, and date range
+    window.addEventListener("easyapprove_nominations_updated", handleUpdate);
+    window.addEventListener("storage", handleUpdate);
+    return () => {
+      window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
+      window.removeEventListener("storage", handleUpdate);
+    };
+  }, [loadMyRequests]);
+
+  // Filter based on activeTab, search query, statusFilter, categoryFilter, and date range
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const fromD = parseDate(fromDate);
@@ -182,10 +214,18 @@ const NominationTable: React.FC<NominationTableProps> = ({
     const toTime = toD ? toD.getTime() + 864e5 - 1 : 0;
 
     return requestData.filter((r) => {
+      // 1. Tab Filter
+      if (activeTab && activeTab !== "all") {
+        if (!matchStatus(r, activeTab)) return false;
+      }
+
+      // 2. Status Filter
       if (!matchStatus(r, statusFilter)) return false;
+
+      // 3. Category Filter
       if (!matchCategory(r, categoryFilter)) return false;
 
-      // Date range filtering
+      // 4. Date range filtering
       if (fromTime || toTime) {
         const itemDateStr = r.createdAt || r.submittedDate || r.deadline || "";
         const itemD = parseDate(itemDateStr);
@@ -208,7 +248,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
         approverEmail.includes(q)
       );
     });
-  }, [requestData, search, statusFilter, categoryFilter, fromDate, toDate]);
+  }, [requestData, activeTab, search, statusFilter, categoryFilter, fromDate, toDate]);
 
   // Reset to page 1 on filter or search change
   useEffect(() => {
@@ -270,13 +310,11 @@ const NominationTable: React.FC<NominationTableProps> = ({
           onChange={(e) => setDraftStatus(e.target.value)}
         >
           <option value="all">All Statuses</option>
-          <option value="pending">Pending Approvals</option>
-          <option value="clarification">Clarifications</option>
-          <option value="modify">Under Modification</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-          <option value="withdrawn">Withdrawn</option>
-          <option value="reassigned">Delegated</option>
+          {statusOptions.map((s) => (
+            <option key={s.ID} value={s.Name}>
+              {s.Name}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -290,11 +328,11 @@ const NominationTable: React.FC<NominationTableProps> = ({
           onChange={(e) => setDraftCategory(e.target.value)}
         >
           <option value="">All Categories</option>
-          <option value="Expense Request">Expense Request</option>
-          <option value="Travel Request">Travel Request</option>
-          <option value="Process Change">Process Change</option>
-          <option value="Creative Approval">Creative Approval</option>
-          <option value="Other">Other</option>
+          {categoryOptions.map((cat) => (
+            <option key={cat.ID} value={cat.Name}>
+              {cat.Name}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -659,7 +697,9 @@ const NominationTable: React.FC<NominationTableProps> = ({
           columns={columns}
           data={currentRows}
           emptyMessage={
-            search
+            isLoading
+              ? "Loading requests from server..."
+              : search
               ? "No requests match your search criteria."
               : "No requests in this category."
           }
