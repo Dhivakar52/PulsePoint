@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { nominationService, APPROVERS_BY_GROUP, GROUPS_LIST } from "../services/nominationService";
+import { nominationService } from "../services/nominationService";
+import { fetchGroups, fetchUsersCC, parseApiResponse } from "@/services/servicesApi";
 import type { Nomination, RequestComment, SupportingDocument } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -104,6 +105,38 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [reassignFiles, setReassignFiles] = useState<SupportingDocument[]>([]);
   const [reassignErrors, setReassignErrors] = useState<Record<string, string>>({});
   const [isSubmittingReassign, setIsSubmittingReassign] = useState<boolean>(false);
+
+  // Dynamic groups and users for reassign
+  const [reassignGroupsList, setReassignGroupsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
+  const [reassignUsersList, setReassignUsersList] = useState<Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadReassignOptions = async () => {
+      try {
+        const [groupsRes, usersRes] = await Promise.all([fetchGroups(), fetchUsersCC()]);
+        if (isMounted) {
+          const parsedGroups = parseApiResponse<{ TenantID: number; TenantName: string }>(groupsRes);
+          const parsedUsers = parseApiResponse<{ UserID: number; UserName: string; Email: string; TenantName: string }>(usersRes);
+          if (parsedGroups.length > 0) setReassignGroupsList(parsedGroups);
+          if (parsedUsers.length > 0) setReassignUsersList(parsedUsers);
+        }
+      } catch (err) {
+        console.error("Failed to load reassign dropdowns:", err);
+      }
+    };
+    loadReassignOptions();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const filteredReassignUsers = useMemo(() => {
+    if (!reassignGroup) return [];
+    return reassignUsersList.filter(
+      (u) => (u.TenantName || "").toLowerCase() === reassignGroup.toLowerCase()
+    );
+  }, [reassignGroup, reassignUsersList]);
 
   // Withdraw state
   const [withdrawReason, setWithdrawReason] = useState<string>("");
@@ -519,10 +552,9 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Reassign Email Change
   const handleReassignEmailChange = (email: string) => {
     setReassignEmail(email);
-    const list = APPROVERS_BY_GROUP[reassignGroup] || [];
-    const match = list.find((a) => a.email.toLowerCase() === email.toLowerCase());
+    const match = reassignUsersList.find((a) => a.Email.toLowerCase() === email.toLowerCase());
     if (match) {
-      setReassignName(match.name);
+      setReassignName(match.UserName);
     } else {
       setReassignName("");
     }
@@ -2021,9 +2053,9 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   required
                 >
                   <option value="">Select Group</option>
-                  {GROUPS_LIST.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
+                  {reassignGroupsList.map((g) => (
+                    <option key={g.TenantID} value={g.TenantName}>
+                      {g.TenantName}
                     </option>
                   ))}
                 </select>
@@ -2043,9 +2075,9 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   required
                 >
                   <option value="">{reassignGroup ? "Select Approver Email" : "Select Group First"}</option>
-                  {(APPROVERS_BY_GROUP[reassignGroup] || []).map((a) => (
-                    <option key={a.email} value={a.email}>
-                      {a.email}
+                  {filteredReassignUsers.map((a) => (
+                    <option key={a.UserID} value={a.Email}>
+                      {a.UserName} ({a.Email})
                     </option>
                   ))}
                 </select>

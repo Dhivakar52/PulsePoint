@@ -381,18 +381,51 @@ export const fetchUserAuthorizationById = async (
     }
 };
 
+export interface DropdownItem {
+    ID: number;
+    Name: string;
+    [key: string]: unknown;
+}
+
+export function parseApiResponse<T = any>(data: unknown): T[] {
+    if (!data) return [];
+    if (typeof data === 'string') {
+        const trimmed = data.trim();
+        if (trimmed === '' || trimmed === '-1' || trimmed === 'null') return [];
+        try {
+            const parsed = JSON.parse(trimmed);
+            return parseApiResponse<T>(parsed);
+        } catch {
+            return [];
+        }
+    }
+    if (Array.isArray(data)) return data as T[];
+    if (typeof data === 'object' && data !== null) {
+        const obj = data as Record<string, unknown>;
+        if (Array.isArray(obj.data)) return obj.data as T[];
+        if (Array.isArray(obj.result)) return obj.result as T[];
+        if (Array.isArray(obj.Result)) return obj.Result as T[];
+        if (Array.isArray(obj.items)) return obj.items as T[];
+    }
+    return [];
+}
+
 export interface DropdownParams {
     dropDownID?: number;
     DropDownID?: number;
+    dropdownID?: number;
 }
 
 export const fetchDropdown = async (
     params?: DropdownParams
 ) => {
     try {
+        const id = params?.dropdownID ?? params?.dropDownID ?? params?.DropDownID;
         const response = await axiosInstance.get(
             '/api/dropdown',
-            { params }
+            {
+                params: id !== undefined ? { dropdownID: id } : undefined,
+            }
         );
 
         return response.data;
@@ -405,15 +438,28 @@ export const fetchDropdown = async (
 export interface ApprovalUsersParams extends PaginationParams {
     userID?: number;
     tenantID?: number;
+    requestID?: number;
+    statusID?: number;
+    catID?: number;
+    categoryID?: number;
+    fromDate?: string;
+    toDate?: string;
+    searchText?: string;
 }
 
 export const fetchApprovalUsers = async (
     params?: ApprovalUsersParams
 ) => {
     try {
+        const queryParams = {
+            ...params,
+            ...(params?.categoryID !== undefined && params?.catID === undefined
+                ? { catID: params.categoryID }
+                : {}),
+        };
         const response = await axiosInstance.get(
             '/api/approvalusers',
-            { params }
+            { params: queryParams }
         );
 
         return response.data;
@@ -427,18 +473,26 @@ export interface RequestFilterParams extends PaginationParams {
     userID?: number;
     requestID?: number;
     statusID?: number;
+    catID?: number;
     categoryID?: number;
     fromDate?: string;
     toDate?: string;
+    searchText?: string;
 }
 
 export const fetchMyRequests = async (
     params?: RequestFilterParams
 ) => {
     try {
+        const queryParams = {
+            ...params,
+            ...(params?.categoryID !== undefined && params?.catID === undefined
+                ? { catID: params.categoryID }
+                : {}),
+        };
         const response = await axiosInstance.get(
             '/api/myrequests',
-            { params }
+            { params: queryParams }
         );
 
         return response.data;

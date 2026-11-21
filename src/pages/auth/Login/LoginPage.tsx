@@ -34,8 +34,8 @@ export default function LoginPage({ setUserRole }: LoginProps) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Helper to authenticate user and redirect to intended destination
-  const authenticateUser = (targetEmail: string, targetRole: UserRole) => {
+  // Helper to authenticate user and redirect to intended destination (optional fallback)
+  const _authenticateUser = (targetEmail: string, targetRole: UserRole) => {
     localStorage.setItem("userRole", targetRole);
     localStorage.setItem("userEmail", targetEmail);
     let targetName = "Demo User";
@@ -48,14 +48,13 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     localStorage.setItem("srm_ap_session", JSON.stringify({ email: targetEmail, role: targetRole, name: targetName }));
     setUserRole(targetRole);
 
-    // If redirected from a deep link/protected route (e.g. from an email "View Request" link),
-    // return directly to that destination instead of the generic dashboard
     const fromState = (location.state as any)?.from;
     const returnPath = fromState ? `${fromState.pathname || ""}${fromState.search || ""}` : null;
     const targetPath = returnPath && returnPath !== "/" ? returnPath : "/home";
 
     navigate(targetPath, { replace: true });
   };
+  void _authenticateUser;
 
 
   

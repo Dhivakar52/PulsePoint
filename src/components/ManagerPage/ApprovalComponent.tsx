@@ -1,9 +1,8 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { UserCheck, Eye } from "lucide-react";
+import { UserCheck, Eye, RefreshCw } from "lucide-react";
 import type Nomination from "@/dataTypes/nomination";
-import { nominationService } from "@/services/nominationService";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableSearch } from "@/common/TableSearch";
@@ -12,7 +11,13 @@ import { ActionMenu } from "@/common/ActionMenu";
 import { DatePicker } from "@/components/ui/date-picker";
 import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
-import { renderStatusBadge } from "@/components/NominationContent/NominationTable";
+import { renderStatusBadge } from "@/components/shared/StatusBadge";
+import {
+  fetchApprovalUsers,
+  fetchDropdown,
+  parseApiResponse,
+  type DropdownItem,
+} from "@/services/servicesApi";
 
 const formatDate = (s?: string | number) => {
   return formatDateDDMMYYYY(s);
@@ -21,36 +26,22 @@ const formatDate = (s?: string | number) => {
 const getDaysLeft = (deadlineStr?: string) => {
   if (!deadlineStr) return 5;
   try {
-    const target = new Date(deadlineStr).getTime();
-    const now = new Date().getTime();
-    return Math.round((target - now) / 864e5);
+    const targetDate = parseDate(deadlineStr);
+    if (!targetDate) return 5;
+    targetDate.setHours(0, 0, 0, 0);
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    return Math.round((targetDate.getTime() - now.getTime()) / 864e5);
   } catch {
     return 5;
   }
 };
 
-const APPROVAL_CATEGORIES = [
-  "Expense Request",
-  "Travel Request",
-  "Process Change",
-  "Creative Approval",
-  "Other",
-];
-
-const STATUS_OPTIONS = [
-  "Pending",
-  "Re-assigned",
-  "Under Modification",
-  "Clarification Required",
-  "Approved",
-  "Rejected",
-  "Withdrawn",
-];
-
 const ApprovalComponent: React.FC = () => {
-  const [nominations, setNominations] = useState<Nomination[]>(() =>
-    nominationService.getNominations()
-  );
+  const [approvalData, setApprovalData] = useState<Nomination[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("awaiting");
@@ -79,22 +70,96 @@ const ApprovalComponent: React.FC = () => {
   const userRole = (localStorage.getItem("userRole") || "user").toLowerCase();
   const userEmail = (localStorage.getItem("userEmail") || "user@srmtech.com").toLowerCase().trim();
 
+  // Load dropdowns dynamically from backend
   useEffect(() => {
-    const handleUpdate = () => {
-      setNominations(nominationService.getNominations());
+    let isMounted = true;
+    const loadDropdowns = async () => {
+      try {
+        const [statusRes, catRes] = await Promise.all([
+          fetchDropdown({ dropDownID: 1 }),
+          fetchDropdown({ dropDownID: 2 }),
+        ]);
+        if (isMounted) {
+          setStatusOptions(parseApiResponse<DropdownItem>(statusRes));
+          setCategoryOptions(parseApiResponse<DropdownItem>(catRes));
+        }
+      } catch (err) {
+        console.error("Failed to load dropdown options:", err);
+      }
     };
+
+    loadDropdowns();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Fetch approval users list from backend API
+  const loadApprovals = useCallback(async () => {
+    try {
+      setIsLoading(true);
+
+      const storedUserID =
+        localStorage.getItem("UserID") ||
+        localStorage.getItem("userID");
+
+      const userID = Number(storedUserID) || 1;
+
+      const response = await fetchApprovalUsers({
+        userID,
+        pageNo: 1,
+        recordCount: 1000,
+      });
+
+      const apiData = parseApiResponse<any>(response);
+
+      const mappedData: Nomination[] = apiData.map((item: any) => ({
+        id: String(item.RequestID ?? ""),
+        number: item.RequestNo || (item.RequestID ? `REQ-${String(item.RequestID).padStart(3, "0")}` : ""),
+        title: item.Title || "",
+        type: item.RequestCategory || "",
+        category: item.RequestCategory || "",
+        status: item.RequestStatus || "",
+        statusId: item.StatusID,
+        categoryId: item.RequestCategoryID,
+        createdAt: item.SubmissionDate || "",
+        submittedDate: item.SubmissionDate || "",
+        deadline: item.DeadlineDate || "",
+        deadlineStatus: item.DeadlineStatus || "",
+        approverName: item.AssignedTo || "",
+        assignedEmployee: item.AssignedTo || "",
+        approverEmail: item.AssignedToEmail || "",
+        managerEmail: item.AssignedToEmail || "",
+        requesterName: item.RequesterName || "",
+        nominee: item.RequesterName || "",
+        department: item.Department || "",
+        entity: item.Department || "",
+      }));
+
+      setApprovalData(mappedData);
+    } catch (error) {
+      console.error("Fetch Approval Users Error:", error);
+      toast.error("Unable to fetch approval requests.");
+      setApprovalData([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadApprovals();
+
+    const handleUpdate = () => {
+      loadApprovals();
+    };
+
     window.addEventListener("easyapprove_nominations_updated", handleUpdate);
     window.addEventListener("storage", handleUpdate);
     return () => {
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, []);
-
-  // Filter nominations eligible for approval based on role, assigned approver, and workflow rules
-  const eligibleNominations = useMemo(() => {
-    return nominationService.filterEligibleApprovals(nominations, userEmail, userRole);
-  }, [nominations, userRole, userEmail]);
+  }, [loadApprovals]);
 
   // Filter nominations based on search, status, category, and date range
   const filteredRows = useMemo(() => {
@@ -104,19 +169,19 @@ const ApprovalComponent: React.FC = () => {
     const fromTime = fromD ? fromD.getTime() : 0;
     const toTime = toD ? toD.getTime() + 864e5 - 1 : 0;
 
-    return eligibleNominations.filter((r) => {
+    return approvalData.filter((r) => {
       // 1. Status Filter
       if (statusFilter === "awaiting") {
+        const s = (r.status || "").toLowerCase();
         const active =
-          r.status === "Pending" ||
-          r.status === "In Review" ||
-          r.status === "Under Review" ||
-          (r.status as string) === "Re-assigned" ||
-          (r.status as string) === "Under Modification" ||
-          (r.status as string) === "Clarification Required";
+          s.includes("pending") ||
+          s.includes("review") ||
+          s.includes("re-assign") ||
+          s.includes("modification") ||
+          s.includes("clarif");
         if (!active) return false;
       } else if (statusFilter) {
-        if (r.status.toLowerCase() !== statusFilter.toLowerCase()) return false;
+        if ((r.status || "").toLowerCase() !== statusFilter.toLowerCase()) return false;
       }
 
       // 2. Type / Category Filter
@@ -156,7 +221,7 @@ const ApprovalComponent: React.FC = () => {
 
       return true;
     });
-  }, [eligibleNominations, search, statusFilter, typeFilter, fromDate, toDate]);
+  }, [approvalData, search, statusFilter, typeFilter, fromDate, toDate]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -220,9 +285,9 @@ const ApprovalComponent: React.FC = () => {
         >
           <option value="awaiting">Active Backlog (Awaiting Action)</option>
           <option value="">All Statuses</option>
-          {STATUS_OPTIONS.map((s) => (
-            <option key={s} value={s}>
-              {s}
+          {statusOptions.map((s) => (
+            <option key={s.ID} value={s.Name}>
+              {s.Name}
             </option>
           ))}
         </select>
@@ -239,9 +304,9 @@ const ApprovalComponent: React.FC = () => {
           onChange={(e) => setDraftType(e.target.value)}
         >
           <option value="">All Categories</option>
-          {APPROVAL_CATEGORIES.map((t) => (
-            <option key={t} value={t}>
-              {t}
+          {categoryOptions.map((t) => (
+            <option key={t.ID} value={t.Name}>
+              {t.Name}
             </option>
           ))}
         </select>
@@ -281,15 +346,15 @@ const ApprovalComponent: React.FC = () => {
       "ID": r.number || r.id,
       "Title": r.title,
       "Type": r.type || r.category || "—",
-      "Requester Org": r.department || r.entity || "SRM Tech",
-      "Requested By": r.requesterName || r.nominee || "Demo User",
-      "Approver": r.approverName || r.assignedEmployee || "",
+      "Requester Org": r.department || "",
+      "Requested By": r.requesterName || "",
+      "Approver": r.approverName || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
     }));
-    exportToCsv(exportData, "approval-list.csv");
-    toast.success("Approval list exported to CSV successfully.");
+    exportToCsv(exportData, "approvals-list.csv");
+    toast.success("Approvals exported to CSV successfully.");
   };
 
   // TanStack columns matching exact required column order:
@@ -308,7 +373,7 @@ const ApprovalComponent: React.FC = () => {
               onClick={() => handleOpenDetails(r)}
               title="View complete details"
             >
-              {r.number || r.id}
+              {r.number || ""}
             </button>
           );
         },
@@ -344,43 +409,46 @@ const ApprovalComponent: React.FC = () => {
           const r = row.original;
           return (
             <span className="text-xs text-slate-700 font-medium">
-              {r.department || r.entity || "SRM Tech"}
+              {r.department || ""}
             </span>
           );
         },
       },
       {
-        accessorKey: "requesterName",
+        id: "requestedBy",
         header: "Requested By",
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.requesterName || r.nominee || "Demo User"}
+              {r.requesterName || ""}
             </div>
           );
         },
       },
       {
-        accessorKey: "approverName",
+        id: "approver",
         header: "Approver",
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.approverName || r.assignedEmployee || "Approver"}
+              {r.approverName || ""}
             </div>
           );
         },
       },
       {
-        accessorKey: "createdAt",
+        accessorKey: "submittedDate",
         header: "Submission Date",
-        cell: ({ row }) => (
-          <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
-            {formatDate(row.original.createdAt || row.original.submittedDate)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <span className="text-xs text-slate-600 font-mono">
+              {formatDate(r.createdAt || r.submittedDate)}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "deadline",
@@ -391,10 +459,18 @@ const ApprovalComponent: React.FC = () => {
           const isOverdue = days < 0;
           const isDueSoon = days >= 0 && days <= 2;
           return (
-            <div className="whitespace-nowrap">
-              <div className="font-medium text-slate-700">
-                {formatDate(r.deadline)}
-              </div>
+            <div>
+              <span
+                className={`text-xs font-mono ${
+                  isOverdue
+                    ? "text-rose-600 font-semibold"
+                    : isDueSoon
+                      ? "text-amber-700 font-semibold"
+                      : "text-slate-600"
+                }`}
+              >
+                {r.deadline || "—"}
+              </span>
               {isOverdue && (
                 <div className="mt-1">
                   <span className="chip chip-danger !text-[11px]">
@@ -457,9 +533,9 @@ const ApprovalComponent: React.FC = () => {
 
   return (
     <div className="p-3.5 sm:p-5 md:p-6 space-y-5">
-      {/* Main Card with Table and Filter Header matching reference screenshot */}
+      {/* Main Card with Table and Filter Header */}
       <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-        {/* Top Header matching reference screenshot */}
+        {/* Top Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
           {/* Left: Icon Badge + Title + Subtitle */}
           <div className="flex items-center gap-3">
@@ -467,9 +543,20 @@ const ApprovalComponent: React.FC = () => {
               <UserCheck className="w-5 h-5 text-blue-600" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                Approval List
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                  Approval List
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => loadApprovals()}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                  title="Refresh approval list"
+                  aria-label="Refresh approval list"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-blue-600" : ""}`} />
+                </button>
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Review and manage workflow governance records
               </p>
@@ -511,7 +598,11 @@ const ApprovalComponent: React.FC = () => {
         <DataTable
           columns={columns}
           data={currentRows}
-          emptyMessage="No requests match the selected filters."
+          emptyMessage={
+            isLoading
+              ? "Loading approval requests from server..."
+              : "No requests match the selected filters."
+          }
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"

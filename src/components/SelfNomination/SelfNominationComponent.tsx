@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Paperclip,
@@ -7,10 +7,6 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import {
-  GROUPS,
-  approversByGroup,
-  APPROVAL_TYPES,
-  BUDGET_OPTIONS,
   type BudgetOption,
   formatINR,
   getMinDeadlineDate,
@@ -20,6 +16,13 @@ import type { SupportingDocument, NominationType, Nomination } from '@/dataTypes
 import { toast } from '@/components/ui/sonner';
 import { DatePicker } from '@/components/ui/date-picker';
 import { StatusBadge } from '@/components/shared/StatusBadge';
+import {
+  fetchGroups,
+  fetchUsersCC,
+  fetchDropdown,
+  parseApiResponse,
+  type DropdownItem,
+} from '@/services/servicesApi';
 
 export default function SelfNominationComponent() {
   const { id } = useParams<{ id?: string }>();
@@ -76,6 +79,52 @@ export default function SelfNominationComponent() {
   // Validation Errors & Submitting state
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Dynamic dropdown lists from backend APIs
+  const [groupsList, setGroupsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
+  const [usersCCList, setUsersCCList] = useState<Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>>([]);
+  const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
+  const [budgetOptions, setBudgetOptions] = useState<DropdownItem[]>([]);
+
+  // Load dropdown data from backend APIs on mount
+  useEffect(() => {
+    let isMounted = true;
+    const loadDropdownData = async () => {
+      try {
+        const [groupsRes, usersRes, catRes, budgetRes] = await Promise.all([
+          fetchGroups(),
+          fetchUsersCC(),
+          fetchDropdown({ dropDownID: 2 }),
+          fetchDropdown({ dropDownID: 3 }),
+        ]);
+        if (isMounted) {
+          const parsedGroups = parseApiResponse<{ TenantID: number; TenantName: string }>(groupsRes);
+          const parsedUsers = parseApiResponse<{ UserID: number; UserName: string; Email: string; TenantName: string }>(usersRes);
+          const parsedCats = parseApiResponse<DropdownItem>(catRes);
+          const parsedBudgets = parseApiResponse<DropdownItem>(budgetRes);
+
+          if (parsedGroups.length > 0) setGroupsList(parsedGroups);
+          if (parsedUsers.length > 0) setUsersCCList(parsedUsers);
+          if (parsedCats.length > 0) setCategoryOptions(parsedCats);
+          if (parsedBudgets.length > 0) setBudgetOptions(parsedBudgets);
+        }
+      } catch (err) {
+        console.error("Failed to load nomination form dropdowns:", err);
+      }
+    };
+    loadDropdownData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Filter approvers/users based on selected group (Dependent Dropdown logic)
+  const filteredUsers = useMemo(() => {
+    if (!group) return usersCCList;
+    return usersCCList.filter(
+      (u) => (u.TenantName || "").toLowerCase() === group.toLowerCase()
+    );
+  }, [group, usersCCList]);
 
   // Load existing request data if in edit mode (via URL params :id)
   useEffect(() => {
@@ -153,10 +202,19 @@ export default function SelfNominationComponent() {
     setErrors({});
   }, [id, navigate]);
 
-  // Group change handler
+  // Group change handler (Dependent dropdown logic)
   const handleGroupChange = (selectedGroup: string) => {
     setGroup(selectedGroup);
     if (errors.group) setErrors((prev) => ({ ...prev, group: '' }));
+
+    // Auto-suggest first approver from the selected group if available
+    const matchingUsers = usersCCList.filter(
+      (u) => (u.TenantName || "").toLowerCase() === selectedGroup.toLowerCase()
+    );
+    if (matchingUsers.length > 0) {
+      setToInput(matchingUsers[0].Email);
+      if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
+    }
   };
 
   // CC handlers
@@ -324,16 +382,14 @@ export default function SelfNominationComponent() {
       if (namePart && namePart !== finalApproverEmail) {
         finalApproverName = namePart;
       } else {
-        const allMembers = Object.values(approversByGroup).flat();
-        const matched = allMembers.find((m) => m.email.toLowerCase() === finalApproverEmail.toLowerCase());
-        finalApproverName = matched ? matched.name : finalApproverEmail.split('@')[0].replace(/[._]/g, ' ');
+        const matched = usersCCList.find((m) => m.Email.toLowerCase() === finalApproverEmail.toLowerCase());
+        finalApproverName = matched ? matched.UserName : finalApproverEmail.split('@')[0].replace(/[._]/g, ' ');
       }
     } else {
-      const allMembers = Object.values(approversByGroup).flat();
-      const matched = allMembers.find((m) => m.name.toLowerCase() === trimmedTo.toLowerCase());
+      const matched = usersCCList.find((m) => m.UserName.toLowerCase() === trimmedTo.toLowerCase());
       if (matched) {
-        finalApproverEmail = matched.email;
-        finalApproverName = matched.name;
+        finalApproverEmail = matched.Email;
+        finalApproverName = matched.UserName;
       }
     }
 
@@ -543,9 +599,9 @@ export default function SelfNominationComponent() {
                   }`}
               >
                 <option value="">Select Group</option>
-                {GROUPS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
+                {groupsList.map((g) => (
+                  <option key={g.TenantID} value={g.TenantName}>
+                    {g.TenantName}
                   </option>
                 ))}
               </select>
@@ -560,6 +616,7 @@ export default function SelfNominationComponent() {
               <input
                 id="f-to"
                 type="text"
+                list="to-suggestions"
                 value={toInput}
                 onChange={(e) => {
                   setToInput(e.target.value);
@@ -571,6 +628,13 @@ export default function SelfNominationComponent() {
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               />
+              <datalist id="to-suggestions">
+                {filteredUsers.map((m) => (
+                  <option key={`to-${m.UserID}-${m.Email}`} value={m.Email}>
+                    {m.UserName} ({m.TenantName})
+                  </option>
+                ))}
+              </datalist>
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
           </div>
@@ -616,13 +680,11 @@ export default function SelfNominationComponent() {
                 className="flex-1 min-w-[200px] text-xs outline-none bg-transparent py-1 px-1 text-slate-800 placeholder:text-slate-400"
               />
               <datalist id="cc-suggestions">
-                {Object.entries(approversByGroup).flatMap(([grpName, members]) =>
-                  members.map((m) => (
-                    <option key={`${grpName}-${m.email}`} value={m.email}>
-                      {m.name} ({grpName})
-                    </option>
-                  ))
-                )}
+                {(filteredUsers.length > 0 ? filteredUsers : usersCCList).map((m) => (
+                  <option key={`cc-${m.UserID}-${m.Email}`} value={m.Email}>
+                    {m.UserName} ({m.TenantName})
+                  </option>
+                ))}
               </datalist>
             </div>
           </div>
@@ -736,11 +798,15 @@ export default function SelfNominationComponent() {
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               >
-                {APPROVAL_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
+                {categoryOptions.length === 0 ? (
+                  <option value={approvalType}>{approvalType}</option>
+                ) : (
+                  categoryOptions.map((t) => (
+                    <option key={t.ID} value={t.Name}>
+                      {t.Name}
+                    </option>
+                  ))
+                )}
               </select>
               {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
             </div>
@@ -796,11 +862,15 @@ export default function SelfNominationComponent() {
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               >
-                {BUDGET_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
+                {budgetOptions.length === 0 ? (
+                  <option value={budgeted}>{budgeted}</option>
+                ) : (
+                  budgetOptions.map((opt) => (
+                    <option key={opt.ID} value={opt.Name}>
+                      {opt.Name}
+                    </option>
+                  ))
+                )}
               </select>
               {errors.budgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.budgeted}</p>}
             </div>
