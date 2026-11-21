@@ -15,8 +15,10 @@ import { renderStatusBadge } from "@/components/shared/StatusBadge";
 import {
   fetchApprovalUsers,
   fetchDropdown,
+  mapRequestListItem,
   parseApiResponse,
   type DropdownItem,
+  type RequestListItem,
 } from "@/services/servicesApi";
 
 const formatDate = (s?: string | number) => {
@@ -24,17 +26,12 @@ const formatDate = (s?: string | number) => {
 };
 
 const getDaysLeft = (deadlineStr?: string) => {
-  if (!deadlineStr) return 5;
-  try {
-    const targetDate = parseDate(deadlineStr);
-    if (!targetDate) return 5;
-    targetDate.setHours(0, 0, 0, 0);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    return Math.round((targetDate.getTime() - now.getTime()) / 864e5);
-  } catch {
-    return 5;
-  }
+  const targetDate = parseDate(deadlineStr);
+  if (!targetDate) return null;
+  targetDate.setHours(0, 0, 0, 0);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return Math.round((targetDate.getTime() - now.getTime()) / 864e5);
 };
 
 const ApprovalComponent: React.FC = () => {
@@ -57,18 +54,15 @@ const ApprovalComponent: React.FC = () => {
   const [pageSize, setPageSize] = useState(10);
   const navigate = useNavigate();
 
-  const handleOpenDetails = (r: Nomination) => {
+  const handleOpenDetails = useCallback((r: Nomination) => {
     try {
       sessionStorage.setItem(
         "ea_nav_source",
         JSON.stringify({ page: "approvals", label: "Approval List", url: "/approvals" })
       );
     } catch {}
-    navigate(`/approvals/${r.number || r.id}`);
-  };
-
-  const userRole = (localStorage.getItem("userRole") || "user").toLowerCase();
-  const userEmail = (localStorage.getItem("userEmail") || "user@srmtech.com").toLowerCase().trim();
+    navigate(`/approvals/${r.id || r.RequestID}`);
+  }, [navigate]);
 
   // Load dropdowns dynamically from backend
   useEffect(() => {
@@ -103,7 +97,10 @@ const ApprovalComponent: React.FC = () => {
         localStorage.getItem("UserID") ||
         localStorage.getItem("userID");
 
-      const userID = Number(storedUserID) || 1;
+      const userID = Number(storedUserID);
+      if (!Number.isInteger(userID) || userID <= 0) {
+        throw new Error("Missing or invalid logged-in user ID.");
+      }
 
       const response = await fetchApprovalUsers({
         userID,
@@ -111,30 +108,8 @@ const ApprovalComponent: React.FC = () => {
         recordCount: 1000,
       });
 
-      const apiData = parseApiResponse<any>(response);
-
-      const mappedData: Nomination[] = apiData.map((item: any) => ({
-        id: String(item.RequestID ?? ""),
-        number: item.RequestNo || (item.RequestID ? `REQ-${String(item.RequestID).padStart(3, "0")}` : ""),
-        title: item.Title || "",
-        type: item.RequestCategory || "",
-        category: item.RequestCategory || "",
-        status: item.RequestStatus || "",
-        statusId: item.StatusID,
-        categoryId: item.RequestCategoryID,
-        createdAt: item.SubmissionDate || "",
-        submittedDate: item.SubmissionDate || "",
-        deadline: item.DeadlineDate || "",
-        deadlineStatus: item.DeadlineStatus || "",
-        approverName: item.AssignedTo || "",
-        assignedEmployee: item.AssignedTo || "",
-        approverEmail: item.AssignedToEmail || "",
-        managerEmail: item.AssignedToEmail || "",
-        requesterName: item.RequesterName || "",
-        nominee: item.RequesterName || "",
-        department: item.Department || "",
-        entity: item.Department || "",
-      }));
+      const apiData = parseApiResponse<RequestListItem>(response);
+      const mappedData: Nomination[] = apiData.map(mapRequestListItem);
 
       setApprovalData(mappedData);
     } catch (error) {
@@ -343,9 +318,9 @@ const ApprovalComponent: React.FC = () => {
 
   const handleExport = () => {
     const exportData = filteredRows.map((r) => ({
-      "ID": r.number || r.id,
+      "ID": r.number || "",
       "Title": r.title,
-      "Type": r.type || r.category || "—",
+      "Type": r.type || r.category || "",
       "Requester Org": r.department || "",
       "Requested By": r.requesterName || "",
       "Approver": r.approverName || "",
@@ -397,7 +372,7 @@ const ApprovalComponent: React.FC = () => {
           const r = row.original;
           return (
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-              {r.type || r.category || "—"}
+              {r.type || r.category || ""}
             </span>
           );
         },
@@ -456,8 +431,8 @@ const ApprovalComponent: React.FC = () => {
         cell: ({ row }) => {
           const r = row.original;
           const days = getDaysLeft(r.deadline);
-          const isOverdue = days < 0;
-          const isDueSoon = days >= 0 && days <= 2;
+          const isOverdue = days !== null && days < 0;
+          const isDueSoon = days !== null && days >= 0 && days <= 2;
           return (
             <div>
               <span
@@ -469,7 +444,7 @@ const ApprovalComponent: React.FC = () => {
                       : "text-slate-600"
                 }`}
               >
-                {r.deadline || "—"}
+                {r.deadline || ""}
               </span>
               {isOverdue && (
                 <div className="mt-1">
@@ -498,7 +473,7 @@ const ApprovalComponent: React.FC = () => {
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }) => renderStatusBadge(row.original),
+        cell: ({ row }) => row.original.status ? renderStatusBadge(row.original) : null,
       },
       {
         id: "actions",
@@ -522,8 +497,7 @@ const ApprovalComponent: React.FC = () => {
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasActiveFilters, activeFilterCount, userRole, userEmail]
+    [handleOpenDetails]
   );
 
   // Paginated slice for the table

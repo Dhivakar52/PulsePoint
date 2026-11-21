@@ -17,14 +17,14 @@ import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import {
   fetchMyRequests,
   fetchDropdown,
+  mapRequestListItem,
   parseApiResponse,
   type DropdownItem,
+  type RequestListItem,
 } from "@/services/servicesApi";
 
 interface NominationTableProps {
-  nominations?: Nomination[];
   activeTab?: string;
-  totalCountInTab?: number;
 }
 
 const formatDate = (s?: string | number) => {
@@ -32,30 +32,18 @@ const formatDate = (s?: string | number) => {
 };
 
 const getDaysLeft = (deadlineStr?: string) => {
-  if (!deadlineStr) return 5;
+  const targetDate = parseDate(deadlineStr);
+  if (!targetDate) return null;
 
-  try {
-    const targetDate = parseDate(deadlineStr);
-    if (!targetDate) return 5;
+  targetDate.setHours(0, 0, 0, 0);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
 
-    targetDate.setHours(0, 0, 0, 0);
-
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-
-    return Math.round(
-      (targetDate.getTime() - now.getTime()) / 864e5
-    );
-  } catch {
-    return 5;
-  }
+  return Math.round((targetDate.getTime() - now.getTime()) / 864e5);
 };
 
 
-const NominationTable: React.FC<NominationTableProps> = ({
-  nominations: _initialNominations,
-  activeTab,
-}) => {
+const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -147,7 +135,13 @@ const NominationTable: React.FC<NominationTableProps> = ({
         localStorage.getItem("UserID") ||
         localStorage.getItem("userID");
 
-      const userID = Number(storedUserID) || 1;
+      if (!storedUserID) {
+        throw new Error("Missing logged-in user ID.");
+      }
+      const userID = Number(storedUserID);
+      if (!Number.isInteger(userID) || userID <= 0) {
+        throw new Error("Missing or invalid logged-in user ID.");
+      }
 
       const response = await fetchMyRequests({
         userID,
@@ -155,30 +149,8 @@ const NominationTable: React.FC<NominationTableProps> = ({
         recordCount: 1000,
       });
 
-      const apiData = parseApiResponse<any>(response);
-
-      const mappedData: Nomination[] = apiData.map((item: any) => ({
-        id: String(item.RequestID ?? ""),
-        number: item.RequestNo || (item.RequestID ? `REQ-${String(item.RequestID).padStart(3, "0")}` : ""),
-        title: item.Title || "",
-        type: item.RequestCategory || "",
-        category: item.RequestCategory || "",
-        status: item.RequestStatus || "",
-        statusId: item.StatusID,
-        categoryId: item.RequestCategoryID,
-        createdAt: item.SubmissionDate || "",
-        submittedDate: item.SubmissionDate || "",
-        deadline: item.DeadlineDate || "",
-        deadlineStatus: item.DeadlineStatus || "",
-        approverName: item.AssignedTo || "",
-        assignedEmployee: item.AssignedTo || "",
-        approverEmail: item.AssignedToEmail || "",
-        managerEmail: item.AssignedToEmail || "",
-        requesterName: item.RequesterName || "",
-        nominee: item.RequesterName || "",
-        department: item.Department || "",
-        entity: item.Department || "",
-      }));
+      const apiData = parseApiResponse<RequestListItem>(response);
+      const mappedData: Nomination[] = apiData.map(mapRequestListItem);
 
       setRequestData(mappedData);
     } catch (error) {
@@ -239,12 +211,20 @@ const NominationTable: React.FC<NominationTableProps> = ({
       if (!q) return true;
       const num = (r.number || r.id || "").toLowerCase();
       const title = (r.title || "").toLowerCase();
+      const requester = (r.requesterName || r.nominee || "").toLowerCase();
+      const requesterEmail = (r.requesterEmail || r.nomineeEmail || "").toLowerCase();
+      const requesterOrg = (r.department || r.entity || "").toLowerCase();
       const approver = (r.approverName  || "").toLowerCase();
       const approverEmail = (r.approverEmail  || "").toLowerCase();
       return (
         num.includes(q) ||
         title.includes(q) ||
+        requester.includes(q) ||
+        requesterEmail.includes(q) ||
+        requesterOrg.includes(q) ||
         approver.includes(q) ||
+        (r.type || r.category || "").toLowerCase().includes(q) ||
+        (r.status || "").toLowerCase().includes(q) ||
         approverEmail.includes(q)
       );
     });
@@ -367,9 +347,9 @@ const NominationTable: React.FC<NominationTableProps> = ({
 
   const handleExport = () => {
     const exportData = filteredRows.map((r) => ({
-      "ID": r.number || r.id,
+      "ID": r.number || "",
       "Title": r.title,
-      "Type": r.type || r.category || "—",
+      "Type": r.type || r.category || "",
       "Requester Org": r.department  || "",
       "Requested By": r.requesterName  || "",
       "Approver": r.approverName  || "",
@@ -388,7 +368,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
         JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-nominations" })
       );
     } catch {}
-    navigate(`/my-nominations/${r.number || r.id}`);
+    navigate(`/my-nominations/${r.id || r.RequestID}`);
   };
 
   const handleRemindApprover = (r: Nomination) => {
@@ -407,7 +387,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
         JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-nominations" })
       );
     } catch {}
-    navigate(`/modify/${r.number || r.id}`);
+    navigate(`/modify/${r.id || r.RequestID || r.number}`);
   };
 
   const handleWithdrawRequest = (r: Nomination) => {
@@ -475,7 +455,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
           const r = row.original;
           return (
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-              {r.type || r.category || "—"}
+              {r.type || r.category || ""}
             </span>
           );
         },
@@ -531,8 +511,8 @@ const NominationTable: React.FC<NominationTableProps> = ({
         cell: ({ row }) => {
           const r = row.original;
           const days = getDaysLeft(r.deadline);
-          const isOverdue = days < 0;
-          const isDueSoon = days >= 0 && days <= 2;
+          const isOverdue = days !== null && days < 0;
+          const isDueSoon = days !== null && days >= 0 && days <= 2;
           return (
             <div className="whitespace-nowrap">
               <div className="font-medium text-slate-700">
@@ -565,7 +545,7 @@ const NominationTable: React.FC<NominationTableProps> = ({
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }) => renderStatusBadge(row.original),
+        cell: ({ row }) => row.original.status ? renderStatusBadge(row.original) : null,
       },
       {
         id: "actions",

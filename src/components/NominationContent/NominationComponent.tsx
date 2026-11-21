@@ -1,6 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
 import NominationTable from "./NominationTable";
-import { nominationService } from "@/services/nominationService";
 import type Nomination from "@/dataTypes/nomination";
 
 export type TabKey =
@@ -69,43 +67,10 @@ export const TABS: TabDef[] = [
 ];
 
 const NominationComponent = () => {
-  const [nominations, setNominations] = useState<Nomination[]>(() =>
-    nominationService.getNominations()
-  );
-
-  const currentUserEmail = (
-    localStorage.getItem("userEmail") || "user@srmtech.com"
-  )
-    .toLowerCase()
-    .trim();
-
-  useEffect(() => {
-    // Immediately synchronize with latest stored nominations on mount
-    setNominations(nominationService.getNominations());
-
-    const handleUpdate = () => {
-      setNominations(nominationService.getNominations());
-    };
-
-    window.addEventListener("easyapprove_nominations_updated", handleUpdate);
-    window.addEventListener("storage", handleUpdate);
-    return () => {
-      window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
-    };
-  }, []);
-
-  const userRole = (localStorage.getItem("userRole") || "user").toLowerCase();
-
-  // Filter requests authored by the currently logged-in user (Admin views all organization requests)
-  const myRequests = useMemo(() => {
-    return nominationService.filterMyRequests(nominations, currentUserEmail, userRole);
-  }, [nominations, currentUserEmail, userRole]);
-
   return (
     <div className="space-y-5">
       {/* Table Card with Filter Controls matching Reference Screenshot */}
-      <NominationTable nominations={myRequests} />
+      <NominationTable />
     </div>
   );
 };

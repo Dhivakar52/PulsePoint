@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Users, Pencil, UserX, UserCheck } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
@@ -8,17 +8,29 @@ import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { ActionMenu } from "@/common/ActionMenu";
 import { exportToCsv } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
+import {
+  fetchUsers,
+  fetchGroups,
+  fetchRoles,
+  parseApiResponse,
+  type UserParams,
+  type ApiUser,
+} from "@/services/servicesApi";
 
 export interface EnterpriseUser {
   id: string;
+  userId?: number;
   name: string;
   email: string;
   password?: string;
   designation: string;
   vertical: string;
   role: "admin" | "user";
+  roleId?: number;
+  roleName?: string;
   active: boolean;
   altEmail?: string;
+  phoneNo?: string;
 }
 
 const VERTICALS = [
@@ -31,115 +43,16 @@ const VERTICALS = [
 
 const ROLES: ("admin" | "user")[] = ["user", "admin"];
 
-const INITIAL_USERS: EnterpriseUser[] = [
-  {
-    id: "u_user",
-    name: "Demo User",
-    email: "user@srmtech.com",
-    password: "123",
-    designation: "Senior Business Analyst",
-    vertical: "Digital & Enterprise IT",
-    role: "user",
-    active: true,
-  },
-  {
-    id: "u_admin",
-    name: "Demo Admin",
-    email: "admin@srmtech.com",
-    password: "123",
-    designation: "VP & Head of Operations",
-    vertical: "Corporate Functions",
-    role: "admin",
-    active: true,
-  },
-  {
-    id: "u_priya",
-    name: "Priya Nair",
-    email: "priya.nair@srmtech.com",
-    password: "123",
-    designation: "Senior Project Manager",
-    vertical: "Automotive & Mobility",
-    role: "user",
-    active: true,
-  },
-  {
-    id: "u_karthik",
-    name: "Karthik Raman",
-    email: "karthik.raman@srmtech.com",
-    password: "123",
-    designation: "Corporate Finance Controller",
-    vertical: "Corporate Functions",
-    role: "admin",
-    active: true,
-  },
-  {
-    id: "u_rajesh",
-    name: "Dr. Rajesh Varma",
-    email: "rajesh.varma@srmtech.com",
-    password: "123",
-    designation: "Lead Clinical Systems Specialist",
-    vertical: "Healthcare & Life Sciences",
-    role: "user",
-    active: true,
-  },
-  {
-    id: "u_ananya",
-    name: "Ananya Deshmukh",
-    email: "ananya.deshmukh@srmtech.com",
-    password: "123",
-    designation: "Semiconductor Engineering Lead",
-    vertical: "Industrial & Semiconductor",
-    role: "admin",
-    active: true,
-  },
-  {
-    id: "u_vikram",
-    name: "Vikram Seth",
-    email: "vikram.seth@srmtech.com",
-    password: "123",
-    designation: "Senior DevOps & Cloud Architect",
-    vertical: "Digital & Enterprise IT",
-    role: "user",
-    active: true,
-  },
-  {
-    id: "u_meera",
-    name: "Meera Krishnan",
-    email: "meera.krishnan@srmtech.com",
-    password: "123",
-    designation: "Head of Brand & Digital Marketing",
-    vertical: "Corporate Functions",
-    role: "user",
-    active: true,
-  },
-];
-
-const STORAGE_KEY = "easyapprove_enterprise_users";
-
 export const RoleAccessLevels: React.FC = () => {
-  const [users, setUsers] = useState<EnterpriseUser[]>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return INITIAL_USERS;
-  });
+  const [users, setUsers] = useState<EnterpriseUser[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [totalRecords, setTotalRecords] = useState<number>(0);
 
-  const saveUsers = (updated: EnterpriseUser[]) => {
-    setUsers(updated);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
-  };
+  const [tenantsList, setTenantsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
+  const [rolesList, setRolesList] = useState<Array<{ RoleID: number; RoleName: string }>>([]);
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [verticalFilter, setVerticalFilter] = useState("all");
@@ -166,30 +79,135 @@ export const RoleAccessLevels: React.FC = () => {
 
   const sessionEmail = localStorage.getItem("userEmail") || "admin@srmtech.com";
 
-  // Filter Logic
-  const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return users.filter((u) => {
-      if (roleFilter !== "all" && u.role !== roleFilter) return false;
-      if (statusFilter !== "all" && (statusFilter === "active" ? !u.active : u.active)) return false;
-      if (verticalFilter !== "all" && u.vertical !== verticalFilter) return false;
-
-      if (!q) return true;
-      const haystack = `${u.name} ${u.email} ${u.designation} ${u.vertical} ${u.role}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [users, search, roleFilter, statusFilter, verticalFilter]);
-
-  // Reset page when search or filters change
+  // Debounce search input
   useEffect(() => {
-    setCurrentPage(1);
-  }, [search, roleFilter, statusFilter, verticalFilter]);
+    const handler = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setCurrentPage(1);
+    }, 400);
+    return () => clearTimeout(handler);
+  }, [search]);
 
-  // Pagination Slice
-  const paginatedUsers = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredUsers.slice(start, start + pageSize);
-  }, [filteredUsers, currentPage, pageSize]);
+  // Load Tenants & Roles Metadata on mount
+  useEffect(() => {
+    let isMounted = true;
+    const loadMetadata = async () => {
+      try {
+        const [tenantsRes, rolesRes] = await Promise.all([
+          fetchGroups(),
+          fetchRoles(),
+        ]);
+        if (isMounted) {
+          const parsedTenants = parseApiResponse<{ TenantID: number; TenantName: string }>(tenantsRes);
+          const parsedRoles = parseApiResponse<{ RoleID: number; RoleName: string }>(rolesRes);
+          if (parsedTenants.length > 0) setTenantsList(parsedTenants);
+          if (parsedRoles.length > 0) setRolesList(parsedRoles);
+        }
+      } catch (err) {
+        console.error("Failed to load metadata:", err);
+      }
+    };
+    loadMetadata();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Fetch Users from API
+  const loadUsers = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const params: UserParams = {
+        pageNo: currentPage,
+        recordCount: pageSize,
+      };
+
+      if (debouncedSearch) {
+        params.searchText = debouncedSearch;
+      }
+
+      // Role filter
+      if (roleFilter !== "all") {
+        if (roleFilter === "admin" || roleFilter === "1") {
+          params.roleID = 1;
+        } else if (roleFilter === "user" || roleFilter === "2") {
+          params.roleID = 2;
+        } else {
+          const num = Number(roleFilter);
+          if (!isNaN(num)) params.roleID = num;
+        }
+      }
+
+      // Status filter
+      if (statusFilter === "active") {
+        params.userActive = true;
+      } else if (statusFilter === "inactive") {
+        params.userActive = false;
+      } else {
+        // "all" - pass empty string so backend C# bool? userActive binds to null
+        params.userActive = "" as any;
+      }
+
+      // Vertical (Tenant) filter
+      if (verticalFilter !== "all") {
+        const match = tenantsList.find(
+          (t) => String(t.TenantID) === verticalFilter || t.TenantName.toLowerCase() === verticalFilter.toLowerCase()
+        );
+        if (match) {
+          params.tenantID = match.TenantID;
+        } else {
+          const num = Number(verticalFilter);
+          if (!isNaN(num)) params.tenantID = num;
+        }
+      }
+
+      const res = await fetchUsers(params);
+      const parsed = parseApiResponse<ApiUser>(res);
+
+      if (parsed && parsed.length > 0) {
+        setTotalRecords(parsed[0].TotalCount || parsed.length);
+        const mapped: EnterpriseUser[] = parsed.map((u) => {
+          const isActive =
+            typeof u.IsUserActive === "string"
+              ? u.IsUserActive.toLowerCase() === "active"
+              : Boolean(u.IsUserActive);
+
+          const isAdm =
+            (u.RoleName && u.RoleName.toLowerCase() === "admin") ||
+            Number(u.RoleID) === 1;
+
+          return {
+            id: String(u.UserID),
+            userId: u.UserID,
+            name: u.UserName || u.Email,
+            email: u.Email,
+            designation: u.Designation || "—",
+            vertical: u.TenantName || "—",
+            role: isAdm ? "admin" : "user",
+            roleId: u.RoleID,
+            roleName: u.RoleName,
+            active: isActive,
+            phoneNo: u.PhoneNo || undefined,
+          };
+        });
+        setUsers(mapped);
+      } else {
+        setUsers([]);
+        setTotalRecords(0);
+      }
+    } catch (err) {
+      console.error("Failed to fetch users:", err);
+      toast.error("Failed to load users from server.");
+      setUsers([]);
+      setTotalRecords(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, verticalFilter, tenantsList]);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
 
   // Active filter check
   const hasActiveFilters =
@@ -240,8 +258,18 @@ export const RoleAccessLevels: React.FC = () => {
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
           <option value="all">All Roles</option>
-          <option value="admin">Admin</option>
-          <option value="user">User</option>
+          {rolesList.length > 0
+            ? rolesList.map((r) => (
+                <option key={r.RoleID} value={String(r.RoleID)}>
+                  {r.RoleName}
+                </option>
+              ))
+            : (
+                <>
+                  <option value="admin">Admin</option>
+                  <option value="user">User</option>
+                </>
+              )}
         </select>
       </div>
 
@@ -270,11 +298,17 @@ export const RoleAccessLevels: React.FC = () => {
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
           <option value="all">All Verticals</option>
-          {VERTICALS.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
+          {tenantsList.length > 0
+            ? tenantsList.map((t) => (
+                <option key={t.TenantID} value={String(t.TenantID)}>
+                  {t.TenantName}
+                </option>
+              ))
+            : VERTICALS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
         </select>
       </div>
     </div>
@@ -307,7 +341,7 @@ export const RoleAccessLevels: React.FC = () => {
       }
     }
     const updated = users.map((u) => (u.id === user.id ? { ...u, active: newActive } : u));
-    saveUsers(updated);
+    setUsers(updated);
     toast.success(`User ${user.name} ${newActive ? "activated" : "deactivated"}.`);
   };
 
@@ -399,7 +433,7 @@ export const RoleAccessLevels: React.FC = () => {
         }
         return u;
       });
-      saveUsers(updated);
+      setUsers(updated);
       toast.success(`User ${editingUser.name} successfully updated.`);
     } else {
       const newUser: EnterpriseUser = {
@@ -412,7 +446,7 @@ export const RoleAccessLevels: React.FC = () => {
         role: formRole,
         active,
       };
-      saveUsers([...users, newUser]);
+      setUsers([newUser, ...users]);
       toast.success(`User ${name} created.`);
     }
 
@@ -420,7 +454,7 @@ export const RoleAccessLevels: React.FC = () => {
   };
 
   const handleExportUsers = () => {
-    const exportData = filteredUsers.map((u) => ({
+    const exportData = users.map((u) => ({
       "Full Name": u.name,
       "Official Email": u.email,
       "Designation": u.designation,
@@ -603,7 +637,8 @@ export const RoleAccessLevels: React.FC = () => {
         {/* Reusable Data Table with contained horizontal scroll and aligned cells */}
         <DataTable
           columns={columns}
-          data={paginatedUsers}
+          data={users}
+          isLoading={isLoading}
           emptyMessage="No users match your search query."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
@@ -613,14 +648,17 @@ export const RoleAccessLevels: React.FC = () => {
         />
 
         {/* Reusable Shared Pagination */}
-        {filteredUsers.length > 0 && (
+        {totalRecords > 0 && (
           <div className="p-4 border-t border-slate-100 bg-white">
             <Pagination
               currentPage={currentPage}
               pageSize={pageSize}
-              totalRecords={filteredUsers.length}
+              totalRecords={totalRecords}
               onPageChange={setCurrentPage}
-              onPageSizeChange={setPageSize}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
               pageSizeOptions={[10, 25, 50, 100]}
             />
           </div>
@@ -733,11 +771,17 @@ export const RoleAccessLevels: React.FC = () => {
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
                   required
                 >
-                  {VERTICALS.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
+                  {tenantsList.length > 0
+                    ? tenantsList.map((t) => (
+                        <option key={t.TenantID} value={t.TenantName}>
+                          {t.TenantName}
+                        </option>
+                      ))
+                    : VERTICALS.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
                 </select>
               </div>
 
