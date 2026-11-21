@@ -18,6 +18,7 @@ export function initializeApiConfig(apiUrl: string): void {
 }
 
 const excludedApis: string[] = [
+    '/api/login',
     '/api/generateotp',
     '/api/validateotp',
 ];

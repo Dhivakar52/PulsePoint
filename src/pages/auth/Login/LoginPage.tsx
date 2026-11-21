@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import srmLogo from "../../../assets/images/srm_login_logo.png";
 import loginBg from "../../../assets/images/login_left_img.png";
-import { USER_ROLES, type UserRole } from "../../../dataTypes/roles";
+import { USER_ROLES, normalizeRole, type UserRole } from "../../../dataTypes/roles";
 import { toast } from "sonner";
 import { Eye, EyeOff, Mail } from "lucide-react";
 // import { emailService } from "@/services/emailService";
@@ -117,36 +117,38 @@ const handleOtpSubmit = async (
       otp: otp.trim(),
     });
 
-    if (!response.token || !response.user) {
+    const token = response.token || (response as any).Token || (response as any).accessToken;
+    const user = response.user || (response as any).User;
+
+    if (!token || !user) {
       toast.error(response.message || "OTP validation failed");
       return;
     }
 
-    const user = response.user;
-
     let role: UserRole;
 
-    if (Number(user.roleId) === 1) {
+    if (Number(user.roleId) === 1 || String(user.roleName || "").toLowerCase() === "admin") {
       role = USER_ROLES.ADMIN;
-    } else if (Number(user.roleId) === 2) {
+    } else if (Number(user.roleId) === 2 || String(user.roleName || "").toLowerCase() === "user") {
       role = USER_ROLES.USER;
     } else {
-      toast.error("Your account role is not configured");
-      return;
+      role = normalizeRole(user.roleName);
     }
 
-    // Store JWT and user details
-    localStorage.setItem("authToken", response.token);
-    localStorage.setItem("accessToken", response.token);
+    const refreshToken = response.refreshtoken || (response as any).refreshToken || (response as any).RefreshToken;
 
-    if (response.refreshtoken) {
-      localStorage.setItem("refreshToken", response.refreshtoken);
+    // Store JWT and user details
+    localStorage.setItem("authToken", token);
+    localStorage.setItem("accessToken", token);
+
+    if (refreshToken) {
+      localStorage.setItem("refreshToken", refreshToken);
     }
 
     localStorage.setItem("userRole", role);
     localStorage.setItem("userEmail", user.email);
-    localStorage.setItem("userName", user.fullName || user.userName);
-    localStorage.setItem("UserID", user.userId);
+    localStorage.setItem("userName", user.fullName || user.userName || user.email);
+    localStorage.setItem("UserID", String(user.userId));
     localStorage.setItem("RoleID", String(user.roleId));
 
     localStorage.setItem(
@@ -154,7 +156,7 @@ const handleOtpSubmit = async (
       JSON.stringify({
         userId: user.userId,
         email: user.email,
-        name: user.fullName || user.userName,
+        name: user.fullName || user.userName || user.email,
         role: role,
         roleId: user.roleId,
       })

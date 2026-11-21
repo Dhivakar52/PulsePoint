@@ -1,5 +1,6 @@
 
 import axiosInstance from './axiosService';
+import type Nomination from '@/dataTypes/nomination';
 
 export interface ApiResponse<T = unknown> {
     success?: boolean;
@@ -79,7 +80,9 @@ export interface OtpLoginResponse {
     email: string;
     roleId: number;
     roleName: string;
+    [key: string]: unknown;
   };
+  [key: string]: unknown;
 }
 // Step 1: Validate credentials and generate OTP
 export const loginUser = async (
@@ -97,9 +100,18 @@ export const loginUser = async (
 export const validateOtp = async (
   data: ValidateOtpRequest
 ): Promise<OtpLoginResponse> => {
+  const email = (data.email || (data as any).Email || "").trim();
+  const otp = (data.otp || (data as any).OTP || "").trim();
+
   const response = await axiosInstance.post(
     "/api/validateotp",
-    data
+    { email, otp },
+    {
+      params: {
+        email,
+        otp,
+      },
+    }
   );
 
   return response.data;
@@ -232,13 +244,33 @@ export const deleteRole = async (
     }
 };
 
+export interface ApiUser {
+    TotalCount?: number;
+    UserID: number;
+    UserName: string;
+    Email: string;
+    Designation?: string | null;
+    TenantName?: string | null;
+    PhoneNo?: string | null;
+    EmployeeCode?: string | null;
+    RoleID?: number;
+    RoleName?: string;
+    IsUserActive?: string | boolean | number;
+    [key: string]: unknown;
+}
+
 export interface UserParams extends PaginationParams {
     userID?: number;
     UserID?: number;
     roleID?: number;
     RoleID?: number;
-    isUserActive?: boolean;
+    userActive?: boolean | null | string;
+    isUserActive?: boolean | null | string;
     tenantID?: number;
+    TenantID?: number;
+    searchText?: string;
+    pageNo?: number;
+    recordCount?: number;
     email?: string;
 }
 
@@ -262,9 +294,22 @@ export const fetchUsers = async (
     params?: UserParams
 ) => {
     try {
+        const queryParams: Record<string, unknown> = {};
+
+        if (params) {
+            if (params.userID !== undefined && params.userID !== null) queryParams.userID = params.userID;
+            if (params.roleID !== undefined && params.roleID !== null) queryParams.roleID = params.roleID;
+            if (params.userActive !== undefined) queryParams.userActive = params.userActive;
+            else if (params.isUserActive !== undefined) queryParams.userActive = params.isUserActive;
+            if (params.tenantID !== undefined && params.tenantID !== null) queryParams.tenantID = params.tenantID;
+            if (params.searchText && params.searchText.trim() !== '') queryParams.searchText = params.searchText.trim();
+            if (params.pageNo !== undefined && params.pageNo !== null) queryParams.pageNo = params.pageNo;
+            if (params.recordCount !== undefined && params.recordCount !== null) queryParams.recordCount = params.recordCount;
+        }
+
         const response = await axiosInstance.get(
             '/api/users',
-            { params }
+            { params: queryParams }
         );
 
         return response.data;
@@ -406,8 +451,70 @@ export function parseApiResponse<T = any>(data: unknown): T[] {
         if (Array.isArray(obj.result)) return obj.result as T[];
         if (Array.isArray(obj.Result)) return obj.Result as T[];
         if (Array.isArray(obj.items)) return obj.items as T[];
+        if (
+            'UserID' in obj ||
+            'userID' in obj ||
+            'TenantID' in obj ||
+            'tenantID' in obj ||
+            'ID' in obj ||
+            'id' in obj
+        ) {
+            return [obj as T];
+        }
     }
     return [];
+}
+
+export interface RequestListItem {
+    TotalCount?: number;
+    RequestID?: number | string;
+    RequestNo?: string | null;
+    Title?: string;
+    RequestCategoryID?: number;
+    RequestCategory?: string;
+    Requester?: string;
+    RequesterName?: string;
+    RequesterEmail?: string;
+    RequesterOrg?: string;
+    Department?: string;
+    RequestStatus?: string;
+    StatusID?: number;
+    SubmissionDate?: string;
+    DeadlineDate?: string;
+    DeadlineStatus?: string | null;
+    AssignedTo?: string;
+    AssignedToEmail?: string;
+}
+
+export function mapRequestListItem(item: RequestListItem): Nomination {
+    const requestId = item.RequestID === undefined ? '' : String(item.RequestID);
+    const requesterName = item.Requester || item.RequesterName || '';
+    const requesterOrg = item.RequesterOrg || item.Department || '';
+
+    return {
+        id: requestId,
+        RequestID: typeof item.RequestID === 'number' ? item.RequestID : Number(requestId) || undefined,
+        number: item.RequestNo?.trim() || '',
+        title: item.Title || '',
+        type: item.RequestCategory || '',
+        category: item.RequestCategory || '',
+        status: (item.RequestStatus || '') as Nomination['status'],
+        StatusID: item.StatusID,
+        RequestCategoryID: item.RequestCategoryID,
+        createdAt: item.SubmissionDate || '',
+        submittedDate: item.SubmissionDate || '',
+        deadline: item.DeadlineDate || '',
+        DeadlineStatus: item.DeadlineStatus || '',
+        approverName: item.AssignedTo || '',
+        assignedEmployee: item.AssignedTo || '',
+        approverEmail: item.AssignedToEmail || '',
+        managerEmail: item.AssignedToEmail || '',
+        requesterName,
+        requesterEmail: item.RequesterEmail || '',
+        nominee: requesterName,
+        department: requesterOrg,
+        entity: requesterOrg,
+    };
 }
 
 export interface DropdownParams {
@@ -503,33 +610,45 @@ export const fetchMyRequests = async (
 };
 
 export interface RequestModel {
-    requestID?: number;
-    userID?: number;
-    categoryID?: number;
-    title?: string;
-    description?: string;
-    amount?: number;
-    deadline?: string;
-    createdBy?: number;
-    updatedBy?: number;
+    RequestID?: number;
+    RequestedBy: number;
+    AssignedTo: number;
+    RequestCategoryID: number;
+    Title?: string;
+    RequestDetails?: string;
+    Description?: string;
+    RequestReason?: string;
+    ExpectedAmount?: number;
+    BudgetedID?: number;
+    AllocatedAmount?: number;
+    ExtraExpenseReason?: string;
+    DeadlineDate?: string;
+    CreatedBy?: number;
+    UpdatedBy?: number;
     [key: string]: unknown;
 }
 
 export interface RequestCCModel {
-    requestCCID?: number;
-    requestID?: number;
-    userID?: number;
-    email?: string;
+    RequestCCID?: number;
+    RequestID?: number;
+    CCUserID: number;
+    CreatedBy?: number;
+    UpdatedBy?: number;
     [key: string]: unknown;
 }
 
 export interface AttachmentModel {
-    attachmentID?: number;
-    requestID?: number;
-    fileName?: string;
-    filePath?: string;
-    fileType?: string;
-    fileSize?: number;
+    AttachmentID?: number;
+    RequestID?: number;
+    AttachmentTypeID?: number;
+    UploadTypeID?: number;
+    OriginalAttachmentName?: string;
+    AttachmentFileType?: string;
+    AttachmentSize?: string;
+    AttachmentNameGUID?: string;
+    AttachmentPath?: string;
+    CreatedBy?: number;
+    UpdatedBy?: number;
     [key: string]: unknown;
 }
 
@@ -567,13 +686,12 @@ export const saveRequest = async (
             Request: data.Request,
             RequestCC: data.RequestCC || [],
             Attachments: data.Attachments || [],
-            RecordType: data.RecordType ?? 1,
         };
 
         console.log('Save Request Payload:', payload);
 
         const response = await axiosInstance.post(
-            '/api/requests',
+            '/api/saverequests',
             payload
         );
 
@@ -592,11 +710,8 @@ export const updateRequest = async (
 ) => {
     try {
         const response = await axiosInstance.put(
-            `/api/requests/${requestId}`,
-            {
-                ...data,
-                RecordType: data.RecordType ?? 2,
-            }
+            `/api/updaterequests/${requestId}`,
+            data
         );
 
         return response.data;
@@ -678,7 +793,7 @@ export const fetchGroups = async (
 ) => {
     try {
         const response = await axiosInstance.get(
-            '/api/groups',
+            '/api/tenant',
             { params }
         );
 
@@ -688,6 +803,8 @@ export const fetchGroups = async (
         throw error;
     }
 };
+
+export const fetchTenants = fetchGroups;
 
 export const fetchDashboard = async (
     userID?: number
@@ -790,6 +907,7 @@ const servicesApi = {
     fetchDropdown,
     fetchApprovalUsers,
     fetchGroups,
+    fetchTenants,
 
     fetchMyRequests,
     fetchRequests,

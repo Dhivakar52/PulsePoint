@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { nominationService } from "../services/nominationService";
-import { fetchGroups, fetchUsersCC, parseApiResponse } from "@/services/servicesApi";
+import { fetchGroups, fetchRequests, fetchUsersCC, parseApiResponse } from "@/services/servicesApi";
 import type { Nomination, RequestComment, SupportingDocument } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -66,6 +66,143 @@ interface RequestDetailsPageProps {
   mode?: "my-requests" | "approvals";
 }
 
+type RequestApiRecord = Record<string, unknown>;
+
+const getApiValue = (record: RequestApiRecord, ...keys: string[]): unknown => {
+  const wantedKeys = new Set(keys.map((key) => key.toLowerCase()));
+  const match = Object.entries(record).find(([key, value]) => (
+    wantedKeys.has(key.toLowerCase()) && value !== undefined && value !== null
+  ));
+  return match?.[1];
+};
+
+const getApiArray = (record: RequestApiRecord, ...keys: string[]): unknown[] => {
+  const value = getApiValue(record, ...keys);
+  return Array.isArray(value) ? value : [];
+};
+
+function mapRequestDetails(response: unknown, requestId: number): Nomination | null {
+  let parsed = response;
+
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (typeof parsed === "string") {
+      parsed = JSON.parse(parsed);
+      continue;
+    }
+    if (Array.isArray(parsed)) {
+      parsed = parsed[0];
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+
+    const record = parsed as RequestApiRecord;
+    const wrapper = getApiValue(record, "data", "result");
+    if (wrapper !== undefined && wrapper !== parsed) {
+      parsed = wrapper;
+      continue;
+    }
+    break;
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const root = parsed as RequestApiRecord;
+  const request = getApiValue(root, "Request");
+  const hasNestedRequest = Object.keys(root).some((key) => key.toLowerCase() === "request");
+  if (hasNestedRequest && (!request || typeof request !== "object" || Array.isArray(request))) {
+    return null;
+  }
+  const requestRecord =
+    request && typeof request === "object" && !Array.isArray(request)
+      ? request as RequestApiRecord
+      : root;
+  if (Object.keys(requestRecord).length === 0) return null;
+
+  const getValue = (...keys: string[]) =>
+    getApiValue(requestRecord, ...keys) ?? getApiValue(root, ...keys);
+  const requesterName = String(getValue("Requester", "RequesterName", "RequestedByName") ?? "");
+  const requesterEmail = String(getValue("RequesterEmail", "RequestedByEmail") ?? "");
+  const requesterOrg = String(getValue("RequesterOrg", "Department", "TenantName", "Entity") ?? "");
+  const category = String(getValue("RequestCategory", "RequestCategoryName", "Category") ?? "");
+  const assignedTo = String(getValue("AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
+  const assignedToEmail = String(getValue("AssignedToEmail", "ApproverEmail") ?? "");
+  const attachmentRecords = getApiArray(
+    root,
+    "SupportingDocuments",
+    "Attachments",
+    "RequestAttachments",
+  );
+  const attachments = attachmentRecords
+    .filter((item): item is RequestApiRecord => Boolean(item && typeof item === "object"))
+    .map((item, index) => {
+      const size = getApiValue(item, "AttachmentSize", "Size");
+      return {
+        id: String(getApiValue(item, "AttachmentID", "attachmentID", "ID") ?? `attachment-${index}`),
+        name: String(getApiValue(item, "OriginalAttachmentName", "AttachmentName", "Name") ?? ""),
+        size: Number(String(size ?? "").replace(/[^0-9.]/g, "")) * 1024 || 0,
+        type: String(getApiValue(item, "AttachmentFileType", "Type") ?? ""),
+        url: String(getApiValue(item, "AttachmentPath", "Path", "Url") ?? ""),
+      };
+    });
+
+  const rawAmount = getValue("ExpectedAmount", "Amount");
+  const rawAllocatedAmount = getValue("AllocatedAmount", "AmountBudgeted", "BudgetAllocated");
+  const rawVersion = Number(getValue("Version", "VersionNo"));
+  const ccRecords = getApiArray(root, "CCDetails", "RequestCC", "RequestCc");
+  const ccEmail = ccRecords
+    .map((item) => item && typeof item === "object"
+      ? String(getApiValue(item as RequestApiRecord, "Email", "CCEmail") ?? "")
+      : "")
+    .filter(Boolean)
+    .join(", ");
+
+  return {
+    id: String(requestId),
+    RequestID: requestId,
+    number: String(getValue("RequestNo", "RequestNumber") ?? ""),
+    title: String(getValue("Title") ?? ""),
+    category,
+    type: category,
+    status: String(getValue("RequestStatus", "Status") ?? "") as Nomination["status"],
+    amount: rawAmount as number | string | undefined,
+    amountBudgeted: rawAllocatedAmount as number | string | undefined,
+    budgetAllocated: rawAllocatedAmount as number | string | undefined,
+    budgeted: String(getValue("BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
+    isBudgeted: String(getValue("BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
+    details: String(getValue("RequestDetails", "Details") ?? ""),
+    description: String(getValue("Description") ?? ""),
+    promisedDeliverable: String(getValue("PromisedDeliverable", "ExpectedDeliverable") ?? ""),
+    expectedDeliverable: String(getValue("ExpectedDeliverable", "PromisedDeliverable") ?? ""),
+    reason: String(getValue("RequestReason", "Reason") ?? ""),
+    businessCase: String(getValue("BusinessCase") ?? ""),
+    extraReason: String(getValue("ExtraExpenseReason", "ReasonForExtraExpense") ?? ""),
+    reasonForExtraExpense: String(getValue("ExtraExpenseReason", "ReasonForExtraExpense") ?? ""),
+    deadline: String(getValue("DeadlineDate", "Deadline") ?? ""),
+    department: requesterOrg,
+    entity: requesterOrg,
+    requesterName,
+    nominee: requesterName,
+    requesterEmail,
+    nomineeEmail: requesterEmail,
+    originalSubmitter: requesterEmail,
+    approverName: assignedTo,
+    approverEmail: assignedToEmail,
+    managerEmail: assignedToEmail,
+    ccEmail,
+    createdAt: String(getValue("SubmissionDate", "CreatedAt") ?? ""),
+    submittedDate: String(getValue("SubmissionDate", "SubmittedDate") ?? ""),
+    submittedAt: String(getValue("SubmissionDate", "SubmittedAt") ?? ""),
+    updatedAt: String(getValue("UpdatedAt", "ModifiedDate") ?? ""),
+    version: rawVersion > 0 ? rawVersion : undefined,
+    attachments,
+    supportingDocuments: attachments,
+    timeline: getApiArray(root, "Timeline", "RequestTimeline") as Nomination["timeline"],
+    comments: getApiArray(root, "Comments", "RequestComments") as Nomination["comments"],
+    approvalRef: String(getValue("ApprovalRef", "ApprovalReference") ?? ""),
+    withdrawReason: String(getValue("WithdrawReason", "WithdrawalReason") ?? ""),
+    RequestCategoryID: Number(getValue("RequestCategoryID", "CategoryID")) || undefined,
+  };
+}
+
 const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -73,6 +210,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   const [req, setReq] = useState<Nomination | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const isMountedRef = useRef(false);
 
   // Active modals (OTP modal removed)
   const [modalType, setModalType] = useState<
@@ -143,15 +281,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [withdrawError, setWithdrawError] = useState<string>("");
 
   // Current user info
-  const currentUserEmail = (localStorage.getItem("userEmail") || "user@srmtech.com").toLowerCase().trim();
-  const currentUserRole = (localStorage.getItem("userRole") || "user").toLowerCase().trim();
+  const currentUserEmail = (localStorage.getItem("userEmail") || "").toLowerCase().trim();
+  const currentUserRole = (localStorage.getItem("userRole") || "").toLowerCase().trim();
   const currentUserName =
-    localStorage.getItem("userName") ||
-    (currentUserRole === "admin"
-      ? "Demo Admin"
-      : currentUserRole === "approver"
-        ? "Demo Approver"
-        : "Demo User");
+    localStorage.getItem("userName") || "";
 
   // Version Selection State
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
@@ -323,18 +456,48 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     location.pathname.startsWith("/approvals") ||
     (mode !== "my-requests" && !location.pathname.startsWith("/my-nominations") && navSource.page === "approvals");
 
-  const loadData = () => {
-    if (!id) return;
-    const item = nominationService.getNominationById(id);
-    if (item) {
-      setReq(item);
-    } else {
+  const loadData = useCallback(async () => {
+    if (isMountedRef.current) {
+      setLoading(true);
       setReq(null);
     }
-    setLoading(false);
-  };
+
+    const requestId = Number(id);
+    const userId = Number(localStorage.getItem("UserID") || localStorage.getItem("userID"));
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      console.error("Invalid request ID.");
+      if (isMountedRef.current) {
+        setLoading(false);
+        toast.error("Invalid request ID.");
+      }
+      return;
+    }
+    if (!Number.isInteger(userId) || userId <= 0) {
+      console.error("Missing or invalid logged-in user ID.");
+      if (isMountedRef.current) {
+        setLoading(false);
+        toast.error("Missing or invalid logged-in user ID.");
+      }
+      return;
+    }
+
+    try {
+      const response = await fetchRequests({ userID: userId, requestID: requestId });
+      const item = mapRequestDetails(response, requestId);
+      if (isMountedRef.current) setReq(item);
+    } catch (error) {
+      console.error("Failed to fetch request details:", error);
+      if (isMountedRef.current) {
+        setReq(null);
+        toast.error("Unable to fetch request details.");
+      }
+    } finally {
+      if (isMountedRef.current) setLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
+    isMountedRef.current = true;
     // Determine back button navigation source
     try {
       const stored = sessionStorage.getItem("ea_nav_source");
@@ -377,14 +540,17 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       // default is approvals
     }
 
-    loadData();
+    void loadData();
 
-    const handleUpdate = () => loadData();
+    const handleUpdate = () => {
+      void loadData();
+    };
     window.addEventListener("easyapprove_nominations_updated", handleUpdate);
     return () => {
+      isMountedRef.current = false;
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
     };
-  }, [id, mode, location.pathname]);
+  }, [id, mode, location.pathname, loadData]);
 
   if (loading) {
     return (
@@ -454,14 +620,15 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Status flags for the selected version
   const currentStatus = effectiveItem.status || req.status;
+  const normalizedStatus = String(currentStatus || "").toLowerCase().trim();
   const isPending =
-    currentStatus === "Pending" ||
-    currentStatus === "In Review" ||
-    currentStatus === "Under Review" ||
-    currentStatus === "PENDING APPROVAL";
-  const isClarify = currentStatus === "Clarification Required";
-  const isUnderMod = currentStatus === "Under Modification";
-  const isWithdrawn = currentStatus === "Withdrawn";
+    normalizedStatus.includes("pending") ||
+    normalizedStatus.includes("review");
+  const isClarify = normalizedStatus.includes("clarif");
+  const isUnderMod =
+    normalizedStatus.includes("modification") ||
+    normalizedStatus.includes("modify");
+  const isWithdrawn = normalizedStatus.includes("withdraw");
 
   // Clarification events from timeline
   const clarifyEvents = (effectiveItem.timeline || []).filter(
@@ -534,7 +701,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       setClarifyComments("");
       setClarifyError("");
       setClarifyFiles([]);
-      toast.warning(`Clarification requested from ${req.nominee || "requester"}.`);
+      toast.warning(`Clarification requested from ${req.nominee || "—"}.`);
       loadData();
     } else {
       setClarifyError(res.error || "Failed to submit clarification.");
@@ -623,8 +790,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Reopen for modify
   const handleStartModify = () => {
-    nominationService.wfStartModify(req.id);
-    navigate(`/modify/${req.number || req.id}`);
+    navigate(`/modify/${req.RequestID || req.id}`);
   };
 
   return (
@@ -833,7 +999,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <>
                     <button
                       type="button"
-                      onClick={() => navigate(`/modify/${req.number || req.id}`)}
+                      onClick={() => navigate(`/modify/${req.RequestID || req.id}`)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
                     >
                       <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
@@ -985,7 +1151,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             </div>
             <div className="mt-1 text-slate-200 bg-slate-800/80 p-2 rounded border border-slate-600/60 leading-relaxed">
               <span className="font-bold text-white">Mandatory Withdrawal Reason:</span> "
-              {effectiveItem.withdrawReason || req.withdrawReason || "No reason provided."}"
+              {effectiveItem.withdrawReason || req.withdrawReason || "—"}"
             </div>
           </div>
         )}
@@ -1023,7 +1189,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   Promised / Expected Deliverable
                 </span>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable || "Completed project deliverables, audit sign-off, and implementation report."}
+                  {effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable || "—"}
                   {prevVersionData && (prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable) &&
                     (prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable) !== (effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable) && (
                       <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
@@ -1044,7 +1210,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   Operational &amp; Commercial Justification
                 </span>
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200/80 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                  {effectiveItem.reason || effectiveItem.businessCase || "Operational requirements compliant with departmental guidelines."}
+                  {effectiveItem.reason || effectiveItem.businessCase || "—"}
                   {prevVersionData && (prevVersionData.reason || prevVersionData.businessCase) &&
                     (prevVersionData.reason || prevVersionData.businessCase) !== (effectiveItem.reason || effectiveItem.businessCase) && (
                       <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
@@ -1616,12 +1782,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
                     <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {effectiveItem.nominee || effectiveItem.assignedEmployee || "Employee Requester"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
-                        {effectiveItem.department || "Enterprise"}
+                      {effectiveItem.nominee || effectiveItem.assignedEmployee || "—"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                        {effectiveItem.department || "—"}
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
-                      {effectiveItem.nomineeEmail || effectiveItem.originalSubmitter || "employee@srmtech.com"}
+                      {effectiveItem.nomineeEmail || effectiveItem.originalSubmitter || "—"}
                     </p>
 
                   </div>
@@ -1636,14 +1802,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
                 <div className="flex items-start gap-2.5">
                   <div className="w-6 h-6 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
-                    {getInitials(effectiveItem.approverName || "Approver")}
+                    {getInitials(effectiveItem.approverName)}
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
                     <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {effectiveItem.approverName || "Dr. Priya Nair"}
+                      {effectiveItem.approverName || "—"}
                     </h3>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
-                      {effectiveItem.approverEmail || "priya.nair.hospital@example.com"}
+                      {effectiveItem.approverEmail || "—"}
                     </p>
                   </div>
 
@@ -1651,7 +1817,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <div className="text-[11px] pt-1.5 border-t border-slate-200/60">
                   <span className="text-slate-500 block">CC Notification Email</span>
                   <span className="font-mono text-slate-700 truncate block">
-                    {effectiveItem.ccEmail || "admin.governance@srmtech.com"}
+                    {effectiveItem.ccEmail || "—"}
                   </span>
                 </div>
               </div>
@@ -1941,7 +2107,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
             <form onSubmit={handleClarifySubmit} className="p-5 space-y-4 flex-1 overflow-y-auto flex flex-col">
               {/* <p className="text-xs text-slate-500 shrink-0">
-                The proposal will be routed back to <b>{req.nominee || "requester"}</b> with status{" "}
+                The proposal will be routed back to <b>{req.nominee || "—"}</b> with status{" "}
                 <b className="text-amber-700">CLARIFICATION REQUIRED</b>. Approver review pauses until resubmitted.
               </p> */}
 
@@ -2249,7 +2415,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
             <div className="p-5 space-y-4">
               <p className="text-xs text-slate-700 leading-relaxed">
-                Dispatch an immediate deadline alert to <b>{req.approverName || "Dr. Priya Nair"}</b> for request{" "}
+                Dispatch an immediate deadline alert to                 <b>{req.approverName || "—"}</b> for request{" "}
                 <span className="font-mono font-bold">{req.number || req.id}</span>?
               </p>
 

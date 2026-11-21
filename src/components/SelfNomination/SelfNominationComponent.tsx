@@ -16,12 +16,17 @@ import type { SupportingDocument, NominationType, Nomination } from '@/dataTypes
 import { toast } from '@/components/ui/sonner';
 import { DatePicker } from '@/components/ui/date-picker';
 import { StatusBadge } from '@/components/shared/StatusBadge';
+import { formatToISO, parseDate } from '@/lib/utils';
 import {
-  fetchGroups,
+  fetchTenants,
   fetchUsersCC,
   fetchDropdown,
+  fetchRequests,
+  saveRequest,
+  updateRequest,
   parseApiResponse,
   type DropdownItem,
+  type SaveRequestModel,
 } from '@/services/servicesApi';
 
 export default function SelfNominationComponent() {
@@ -45,10 +50,13 @@ export default function SelfNominationComponent() {
   // Form State: 11 Fields
   // 1. Group
   const [group, setGroup] = useState('');
+  const [groupName, setGroupName] = useState('');
   // 2. To (Recipient Text Input)
   const [toInput, setToInput] = useState('');
+  const [toUserID, setToUserID] = useState(0);
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
   const [customCcInput, setCustomCcInput] = useState('');
   // 4. Request Title
   const [title, setTitle] = useState('');
@@ -60,10 +68,12 @@ export default function SelfNominationComponent() {
   const [reason, setReason] = useState('');
   // 7. Request Category
   const [approvalType, setApprovalType] = useState('Expense Request');
+  const [categoryID, setCategoryID] = useState(0);
   // 8. Expected Amount
   const [amount, setAmount] = useState<string>('');
   // 9. Is This Budgeted in FY Allocation?
   const [budgeted, setBudgeted] = useState<BudgetOption>('Yes');
+  const [budgetedID, setBudgetedID] = useState(0);
   // 10. Amount Budgeted (INR)
   const [amountBudgeted, setAmountBudgeted] = useState<string>('');
   // Reason for Extra Expense
@@ -85,26 +95,25 @@ export default function SelfNominationComponent() {
   const [usersCCList, setUsersCCList] = useState<Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>>([]);
   const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
   const [budgetOptions, setBudgetOptions] = useState<DropdownItem[]>([]);
+  const [toSearchText, setToSearchText] = useState('');
+  const [ccSearchText, setCcSearchText] = useState('');
 
   // Load dropdown data from backend APIs on mount
   useEffect(() => {
     let isMounted = true;
     const loadDropdownData = async () => {
       try {
-        const [groupsRes, usersRes, catRes, budgetRes] = await Promise.all([
-          fetchGroups(),
-          fetchUsersCC(),
+        const [groupsRes, catRes, budgetRes] = await Promise.all([
+          fetchTenants(),
           fetchDropdown({ dropDownID: 2 }),
           fetchDropdown({ dropDownID: 3 }),
         ]);
         if (isMounted) {
           const parsedGroups = parseApiResponse<{ TenantID: number; TenantName: string }>(groupsRes);
-          const parsedUsers = parseApiResponse<{ UserID: number; UserName: string; Email: string; TenantName: string }>(usersRes);
           const parsedCats = parseApiResponse<DropdownItem>(catRes);
           const parsedBudgets = parseApiResponse<DropdownItem>(budgetRes);
 
           if (parsedGroups.length > 0) setGroupsList(parsedGroups);
-          if (parsedUsers.length > 0) setUsersCCList(parsedUsers);
           if (parsedCats.length > 0) setCategoryOptions(parsedCats);
           if (parsedBudgets.length > 0) setBudgetOptions(parsedBudgets);
         }
@@ -118,13 +127,74 @@ export default function SelfNominationComponent() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!groupName) return;
+    const matched = groupsList.find(
+      (tenant) => tenant.TenantName.toLowerCase() === groupName.toLowerCase()
+    );
+    if (matched) setGroup(String(matched.TenantID));
+  }, [groupsList, groupName]);
+
+  useEffect(() => {
+    const matched = categoryOptions.find(
+      (option) => option.Name.toLowerCase() === approvalType.toLowerCase()
+    );
+    setCategoryID(matched?.ID || 0);
+  }, [categoryOptions, approvalType]);
+
+  useEffect(() => {
+    const matched = budgetOptions.find(
+      (option) => option.Name.toLowerCase() === budgeted.toLowerCase()
+    );
+    setBudgetedID(matched?.ID || 0);
+  }, [budgetOptions, budgeted]);
+
+  useEffect(() => {
+    const searchText = (toSearchText || ccSearchText).trim();
+    if (searchText.length < 3) {
+      setUsersCCList([]);
+      return;
+    }
+
+    let isMounted = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetchUsersCC({
+          searchText,
+          pageNo: 1,
+          recordCount: 100,
+        });
+        if (!isMounted) return;
+        const users = parseApiResponse<Record<string, unknown>>(response).map((user) => {
+          const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+          const directEmail = String(user.Email ?? user.email ?? '').trim();
+          const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
+            || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+            || '';
+          return {
+            UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+            UserName: userName,
+            Email: directEmail || emailFromUserName,
+            TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+          };
+        }).filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+        setUsersCCList(users);
+      } catch (error) {
+        console.error("Failed to search users for To/CC:", error);
+        if (isMounted) setUsersCCList([]);
+      }
+    }, 300);
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timer);
+    };
+  }, [toSearchText, ccSearchText, group]);
+
   // Filter approvers/users based on selected group (Dependent Dropdown logic)
   const filteredUsers = useMemo(() => {
-    if (!group) return usersCCList;
-    return usersCCList.filter(
-      (u) => (u.TenantName || "").toLowerCase() === group.toLowerCase()
-    );
-  }, [group, usersCCList]);
+    return usersCCList;
+  }, [usersCCList]);
 
   // Load existing request data if in edit mode (via URL params :id)
   useEffect(() => {
@@ -132,9 +202,12 @@ export default function SelfNominationComponent() {
       // Clean create mode
       setEditReq(null);
       setGroup('');
+      setGroupName('');
       setToInput('');
+      setToUserID(0);
       setDeadline(getMinDeadlineDate(2));
       setCcEmails([]);
+      setCcUsers([]);
       setCustomCcInput('');
       setTitle('');
       setDetails('');
@@ -150,85 +223,300 @@ export default function SelfNominationComponent() {
       return;
     }
 
-    const found = nominationService.getNominationById(id);
-    if (!found) {
-      toast.error(`Request ${id} not found.`);
+    let isMounted = true;
+    const requestId = Number(id);
+    const userId = Number(localStorage.getItem('UserID') || localStorage.getItem('userID'));
+
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      toast.error('Invalid request ID.');
+      navigate('/my-nominations');
+      return;
+    }
+    if (!Number.isInteger(userId) || userId <= 0) {
+      toast.error('Missing or invalid logged-in user ID.');
       navigate('/my-nominations');
       return;
     }
 
-    const statusLower = (found.status || '').toLowerCase();
-    const isCompleted = ['approved', 'rejected', 'withdrawn', 'completed', 'cancelled'].includes(statusLower);
-    if (isCompleted) {
-      toast.error(`Request ${found.number || id} is already ${found.status} and cannot be modified.`);
-      navigate(`/my-nominations/${found.number || found.id}`);
-      return;
-    }
+    const loadRequest = async () => {
+      try {
+        const response = await fetchRequests({ userID: userId, requestID: requestId });
+        if (!isMounted) return;
 
-    setEditReq(found);
-    const initialGroup = found.entity || found.department || '';
-    setGroup(initialGroup);
-    const initialTo = found.approverEmail || found.managerEmail || found.approverName || '';
-    setToInput(initialTo);
-    setDeadline(found.deadline || getMinDeadlineDate(2));
+        let parsed: unknown = response;
+        if (typeof parsed === 'string') {
+          parsed = JSON.parse(parsed);
+        }
+        if (Array.isArray(parsed)) parsed = parsed[0];
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error('Invalid request response.');
+        }
 
-    // CC emails
-    const existingCc = found.referrals && found.referrals.length > 0
-      ? found.referrals
-      : (found.ccEmail ? found.ccEmail.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
-    setCcEmails(existingCc);
+        let root = parsed as Record<string, unknown>;
+        for (const key of ['data', 'Data', 'result', 'Result']) {
+          if (root[key] && typeof root[key] === 'object') {
+            root = root[key] as Record<string, unknown>;
+            break;
+          }
+        }
 
-    setTitle(found.title || '');
-    setDetails(found.details || found.description || '');
-    setPromisedDeliverable(found.promisedDeliverable || found.expectedDeliverable || '');
-    setReason(found.reason || '');
-    setApprovalType(found.type || found.category || 'Expense Request');
-    setAmount(found.amount !== undefined && found.amount !== null ? String(found.amount) : '');
-    const rawBudgeted = found.budgeted || found.isBudgeted || 'Yes';
-    const isBudgetValue: BudgetOption =
-      rawBudgeted === 'Partially' || rawBudgeted === 'No' || rawBudgeted === 'Yes'
-        ? rawBudgeted
-        : rawBudgeted === 'No'
-          ? 'No'
-          : 'Yes';
-    setBudgeted(isBudgetValue);
-    setAmountBudgeted(
-      found.amountBudgeted !== undefined && found.amountBudgeted !== null
-        ? String(found.amountBudgeted)
-        : (found.budgetAllocated !== undefined && found.budgetAllocated !== null ? String(found.budgetAllocated) : '')
-    );
-    setExtraReason(found.reasonForExtraExpense || found.extraReason || '');
-    setFiles(found.attachments || found.supportingDocuments || []);
-    setErrors({});
+        const requestRecord =
+          root.Request && typeof root.Request === 'object'
+            ? root.Request as Record<string, unknown>
+            : (root.request && typeof root.request === 'object'
+              ? root.request as Record<string, unknown>
+              : root);
+
+        const getValue = (...keys: string[]) => {
+          for (const key of keys) {
+            if (requestRecord[key] !== undefined && requestRecord[key] !== null) {
+              return requestRecord[key];
+            }
+            if (root[key] !== undefined && root[key] !== null) {
+              return root[key];
+            }
+          }
+          return undefined;
+        };
+
+        const requestCategoryId = Number(getValue('RequestCategoryID', 'CategoryID') ?? 0);
+        const budgetedId = Number(getValue('BudgetedID') ?? 0);
+        const reassignmentResponse =
+          (root.RessignmentDetails || root.ReassignmentDetails || root.RessignmentDetails || []) as unknown[];
+        const reassignmentItems = Array.isArray(reassignmentResponse) ? reassignmentResponse : [];
+        const reassignmentAssignedToId = reassignmentItems
+          .map((item) => {
+            if (!item || typeof item !== 'object') return 0;
+            const reassignment = item as Record<string, unknown>;
+            return Number(reassignment.AssignedToID ?? reassignment.assignedToID ?? 0);
+          })
+          .find((value) => value > 0) ?? 0;
+        const assignedToId =
+          reassignmentAssignedToId ||
+          Number(getValue('AssignedToID', 'AssignedUserID') ?? 0);
+        const title = String(getValue('Title') ?? '');
+        const details = String(getValue('RequestDetails', 'Details') ?? '');
+        const description = String(getValue('Description') ?? '');
+        const promised = String(getValue('PromisedDeliverable', 'ExpectedDeliverable') ?? description);
+        const reason = String(getValue('RequestReason', 'Reason') ?? '');
+        const amount = getValue('ExpectedAmount', 'Amount');
+        const allocated = getValue('AllocatedAmount', 'AmountBudgeted', 'BudgetAllocated');
+        const extraReason = String(getValue('ExtraExpenseReason', 'ReasonForExtraExpense') ?? '');
+        const deadline = String(getValue('DeadlineDate', 'Deadline') ?? '');
+        const categoryName = String(getValue('RequestCategory', 'Category', 'RequestCategoryName') ?? '');
+        const budgetName = String(getValue('BudgetedStatus', 'BudgetedName', 'BudgetStatus') ?? '');
+        const tenantName = String(getValue('TenantName', 'Department', 'Entity', 'RequesterOrg') ?? '');
+        const assignedName = String(getValue('AssignedTo', 'AssignedToName', 'AssignedToUserName', 'ApproverName') ?? '');
+        const assignedEmail = String(getValue('AssignedToEmail', 'ApproverEmail') ?? '');
+
+        setEditReq({
+          id: String(requestId),
+          number: String(getValue('RequestNo') ?? ''),
+          title,
+          category: categoryName,
+          type: categoryName,
+          status: String(getValue('RequestStatus', 'Status') ?? 'Pending') as Nomination['status'],
+          amount: Number(amount ?? 0),
+          amountBudgeted: Number(allocated ?? 0),
+          budgetAllocated: Number(allocated ?? 0),
+          budgeted: budgetName,
+          isBudgeted: budgetName,
+          details,
+          promisedDeliverable: promised,
+          reason,
+          extraReason,
+          reasonForExtraExpense: extraReason,
+          deadline,
+          department: tenantName,
+          entity: tenantName,
+          approverName: assignedName,
+          approverEmail: assignedEmail,
+          managerEmail: assignedEmail,
+          RequestID: requestId,
+          RequestCategoryID: requestCategoryId,
+        });
+
+        setGroupName(tenantName);
+        setToInput(assignedEmail || assignedName);
+        setToUserID(assignedToId);
+        if (assignedEmail) {
+          try {
+            const assignedResponse = await fetchUsersCC({
+              searchText: assignedEmail,
+              pageNo: 1,
+              recordCount: 100,
+            });
+            const assignedUsers = parseApiResponse<Record<string, unknown>>(assignedResponse)
+              .map((user) => {
+                const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+                const emailFromName =
+                  userName.match(/<([^>]+)>/)?.[1]
+                  || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+                  || '';
+                return {
+                  UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+                  Email: String(user.Email ?? user.email ?? emailFromName).trim(),
+                  TenantName: String(user.TenantName ?? user.tenantName ?? '').trim(),
+                };
+              })
+              .filter((user) => user.UserID > 0);
+            const exactAssigned = assignedUsers.find(
+              (user) => user.Email.toLowerCase() === assignedEmail.toLowerCase()
+            ) ?? assignedUsers[0];
+            if (exactAssigned) {
+              setToUserID(exactAssigned.UserID);
+              if (exactAssigned.TenantName) {
+                setGroupName(exactAssigned.TenantName);
+                const tenant = groupsList.find(
+                  (item) => item.TenantName.toLowerCase() === exactAssigned.TenantName.toLowerCase()
+                );
+                if (tenant) setGroup(String(tenant.TenantID));
+                else {
+                  try {
+                    const tenantsResponse = await fetchTenants();
+                    const tenants = parseApiResponse<{ TenantID: number; TenantName: string }>(tenantsResponse);
+                    const matchedTenant = tenants.find(
+                      (item) => item.TenantName.toLowerCase() === exactAssigned.TenantName.toLowerCase()
+                    );
+                    if (matchedTenant) setGroup(String(matchedTenant.TenantID));
+                  } catch (error) {
+                    console.error('Failed to resolve assigned tenant:', error);
+                  }
+                }
+              }
+            }
+          } catch (error) {
+            console.error('Failed to resolve assigned user ID:', error);
+          }
+        }
+        if (deadline) {
+          const parsedDeadline = parseDate(deadline);
+          setDeadline(parsedDeadline ? formatToISO(parsedDeadline) : getMinDeadlineDate(2));
+        } else {
+          setDeadline(getMinDeadlineDate(2));
+        }
+        setTitle(title);
+        setDetails(details);
+        setPromisedDeliverable(promised);
+        setReason(reason);
+        setAmount(amount === undefined || amount === null ? '' : String(amount));
+        setAmountBudgeted(allocated === undefined || allocated === null ? '' : String(allocated));
+        setExtraReason(extraReason);
+        setCategoryID(requestCategoryId);
+        if (categoryName) setApprovalType(categoryName);
+        setBudgetedID(budgetedId);
+        if (budgetName) setBudgeted(budgetName as BudgetOption);
+
+        const ccResponse =
+          (root.CCDetails || root.ccDetails || root.RequestCC || root.requestCC || root.RequestCc || []) as unknown[];
+        const ccItems = Array.isArray(ccResponse) ? ccResponse : [];
+        const ccEmailValues = ccItems
+          .map((item) => {
+            if (!item || typeof item !== 'object') return null;
+            const cc = item as Record<string, unknown>;
+            const email = String(cc.Email ?? cc.email ?? cc.CCEmail ?? cc.ccEmail ?? '').trim();
+            const userName = String(cc.UserName ?? cc.userName ?? cc.CCName ?? cc.ccName ?? '').trim();
+            const emailMatch = userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ?? '';
+            return { email: email || emailMatch, userId: Number(cc.CCUserID ?? cc.UserID ?? cc.userID ?? 0) };
+          })
+          .filter((item): item is { email: string; userId: number } => Boolean(item?.email));
+
+        setCcEmails(ccEmailValues.map((item) => item.email));
+        setCcUsers(ccEmailValues.map((item) => ({ Email: item.email, UserID: item.userId })));
+
+        const attachmentResponse =
+          (root.SupportingDocuments || root.supportingDocuments || root.Attachments || root.attachments || []) as unknown[];
+        const attachmentItems = Array.isArray(attachmentResponse) ? attachmentResponse : [];
+        setFiles(attachmentItems
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item, index) => ({
+            id: String(item.AttachmentID ?? item.attachmentID ?? `attachment-${index}`),
+            name: String(item.OriginalAttachmentName ?? item.AttachmentName ?? item.Name ?? 'Attachment'),
+            size: Number(String(item.AttachmentSize ?? '0').replace(/[^0-9.]/g, '') || 0) * 1024,
+            type: String(item.AttachmentFileType ?? ''),
+            url: String(item.AttachmentPath ?? item.Path ?? ''),
+          })));
+        setErrors({});
+      } catch (error) {
+        console.error('Failed to load request for modify:', error);
+        toast.error(error instanceof Error ? error.message : 'Unable to load request.');
+        navigate('/my-nominations');
+      }
+    };
+
+    loadRequest();
+    return () => {
+      isMounted = false;
+    };
   }, [id, navigate]);
 
   // Group change handler (Dependent dropdown logic)
   const handleGroupChange = (selectedGroup: string) => {
-    setGroup(selectedGroup);
-    if (errors.group) setErrors((prev) => ({ ...prev, group: '' }));
-
-    // Auto-suggest first approver from the selected group if available
-    const matchingUsers = usersCCList.filter(
-      (u) => (u.TenantName || "").toLowerCase() === selectedGroup.toLowerCase()
+    const selectedTenant = groupsList.find(
+      (tenant) => String(tenant.TenantID) === selectedGroup
     );
-    if (matchingUsers.length > 0) {
-      setToInput(matchingUsers[0].Email);
-      if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
-    }
+    setGroup(selectedGroup);
+    setGroupName(selectedTenant?.TenantName || '');
+    if (errors.group) setErrors((prev) => ({ ...prev, group: '' }));
   };
 
   // CC handlers
-  const addCustomCc = (valueToAdd?: string) => {
+  const addCustomCc = async (valueToAdd?: string) => {
     const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim().toLowerCase();
     if (!raw) return;
 
     const parts = raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
     const newValidEmails: string[] = [];
+    const newValidUserIDs: number[] = [];
 
     for (const part of parts) {
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(part)) {
+        let matchedUser = usersCCList.find(
+          (user) => user.Email.toLowerCase() === part
+        );
+        if (!matchedUser) {
+          try {
+            const response = await fetchUsersCC({
+              searchText: part,
+              pageNo: 1,
+              recordCount: 100,
+            });
+            const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
+              .map((user) => {
+                const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+                const directEmail = String(user.Email ?? user.email ?? '').trim();
+                const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
+                  || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+                  || '';
+                return {
+                  UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+                  UserName: userName,
+                  Email: directEmail || emailFromUserName,
+                  TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+                };
+              })
+              .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+            matchedUser = fetchedUsers.find(
+              (user) => user.Email.toLowerCase() === part
+            );
+            if (fetchedUsers.length > 0) {
+              setUsersCCList((prev) => {
+                const merged = [...prev];
+                fetchedUsers.forEach((user) => {
+                  if (!merged.some((existing) => existing.UserID === user.UserID)) {
+                    merged.push(user);
+                  }
+                });
+                return merged;
+              });
+            }
+          } catch (error) {
+            console.error("Failed to fetch exact CC email:", error);
+          }
+        }
         if (!ccEmails.includes(part) && !newValidEmails.includes(part)) {
           newValidEmails.push(part);
+          newValidUserIDs.push(matchedUser?.UserID || 0);
         }
       } else {
         toast.error(`"${part}" is not a valid email address.`);
@@ -237,12 +525,22 @@ export default function SelfNominationComponent() {
 
     if (newValidEmails.length > 0) {
       setCcEmails((prev) => [...prev, ...newValidEmails]);
+      setCcUsers((prev) => [
+        ...prev,
+        ...newValidEmails.map((email, index) => ({
+          Email: email,
+          UserID: newValidUserIDs[index] || 0,
+        })),
+      ]);
     }
     setCustomCcInput('');
   };
 
   const removeCcEmail = (emailToRemove: string) => {
     setCcEmails(ccEmails.filter((e) => e !== emailToRemove));
+    setCcUsers((prev) =>
+      prev.filter((user) => user.Email.toLowerCase() !== emailToRemove.toLowerCase())
+    );
   };
 
   // Budget change handler
@@ -305,21 +603,27 @@ export default function SelfNominationComponent() {
   };
 
   // Form Validation & Submit
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: Record<string, string> = {};
+    const isModifyRequest = Boolean(id);
 
-    if (!group) newErrors.group = 'Select a Group.';
+    if (!group && !isModifyRequest) newErrors.group = 'Select a Group.';
     if (!toInput.trim()) newErrors.to = 'Enter recipient email or details.';
+    if (!toUserID && !isModifyRequest) {
+      newErrors.to = 'Select a valid recipient from the To search results.';
+    }
     if (!title.trim()) newErrors.title = 'Enter a request title.';
     if (!details.trim()) newErrors.details = 'Provide details of request.';
     if (!promisedDeliverable.trim()) newErrors.promisedDeliverable = 'Promised / Expected Deliverable is required.';
     if (!reason.trim()) newErrors.reason = 'Explain the reason for requirement.';
     if (!approvalType) newErrors.approvalType = 'Select a request category.';
+    if (!categoryID) newErrors.approvalType = 'Select a valid request category.';
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
       newErrors.amount = 'Enter a valid expected amount in INR.';
     }
     if (!budgeted) newErrors.budgeted = 'Select whether this item is budgeted.';
+    if (!budgetedID) newErrors.budgeted = 'Select a valid budget status.';
     if (isBudgetedOption) {
       if (!amountBudgeted || isNaN(Number(amountBudgeted)) || Number(amountBudgeted) < 0) {
         newErrors.amountBudgeted = 'Enter the amount budgeted in INR.';
@@ -339,10 +643,12 @@ export default function SelfNominationComponent() {
     if (!deadline) {
       newErrors.deadline = 'Select a deadline date.';
     } else {
-      const selected = new Date(deadline);
+      const selected = parseDate(deadline);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      if (selected < today) {
+      if (!selected) {
+        newErrors.deadline = 'Select a valid deadline date.';
+      } else if (selected < today) {
         newErrors.deadline = 'Deadline cannot be in the past.';
       }
     }
@@ -399,14 +705,97 @@ export default function SelfNominationComponent() {
       isBudgetedOption && parsedAllocatedBudget < (Number(amount) || 0)
         ? extraReason.trim()
         : '';
+    const effectiveGroupName = groupName || groupsList.find(
+      (tenant) => String(tenant.TenantID) === group
+    )?.TenantName || '';
 
     try {
+      const storedUserID = Number(
+        localStorage.getItem('UserID') || localStorage.getItem('userID')
+      );
+      if (!Number.isInteger(storedUserID) || storedUserID <= 0) {
+        throw new Error('Missing or invalid logged-in user ID.');
+      }
+
+      const apiRequestID = isModifyRequest
+        ? Number(id)
+        : undefined;
+      if (isModifyRequest && (!Number.isInteger(apiRequestID) || (apiRequestID as number) <= 0)) {
+        throw new Error('Invalid request ID for update.');
+      }
+
+      const apiAttachments = files.map((file) => ({
+        OriginalAttachmentName: file.name,
+        AttachmentFileType: (file.name.split('.').pop() || file.type || 'file').toUpperCase(),
+        AttachmentSize: `${Math.max(1, Math.round(file.size / 1024))}KB`,
+        AttachmentNameGUID: /^\d+$/.test(file.id || '')
+          ? file.url?.split('/').pop()?.split('.')[0] || file.id
+          : (file.id || `${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`),
+        AttachmentPath: `/Uploads/${apiRequestID || 'NewRequest'}/${encodeURIComponent(
+          file.name
+        ).replace(/%20/g, '_')}`,
+        CreatedBy: storedUserID,
+        ...(apiRequestID
+          ? {
+              AttachmentID: /^\d+$/.test(file.id || '') ? Number(file.id) : 0,
+              RequestID: apiRequestID,
+              UpdatedBy: storedUserID,
+            }
+          : {}),
+      }));
+
+      const apiPayload: SaveRequestModel = {
+        Request: {
+          ...(apiRequestID ? { RequestID: apiRequestID } : {}),
+          RequestedBy: storedUserID,
+          AssignedTo: toUserID,
+          RequestCategoryID: categoryID,
+          Title: title.trim(),
+          RequestDetails: details.trim(),
+          Description: promisedDeliverable.trim(),
+          RequestReason: reason.trim(),
+          ExpectedAmount: Number(amount),
+          BudgetedID: budgetedID,
+          AllocatedAmount: parsedAllocatedBudget,
+          ExtraExpenseReason: finalExtraReason,
+          DeadlineDate: effectiveDeadline,
+          CreatedBy: storedUserID,
+          UpdatedBy: storedUserID,
+        },
+        RequestCC: ccEmails
+          .map((email) => {
+            const ccUser =
+              ccUsers.find((user) => user.Email.toLowerCase() === email.toLowerCase()) ||
+              usersCCList.find((user) => user.Email.toLowerCase() === email.toLowerCase());
+            return ccUser ? ccUser.UserID : 0;
+          })
+          .filter((ccUserID) => ccUserID > 0)
+          .map((ccUserID) => ({
+            ...(apiRequestID ? { RequestID: apiRequestID } : {}),
+            CCUserID: ccUserID,
+            CreatedBy: storedUserID,
+            UpdatedBy: storedUserID,
+          })),
+        Attachments: apiAttachments,
+      };
+
+      console.log('Save Request API Payload:', apiPayload);
+
+      const apiResult = isModifyRequest
+        ? await updateRequest(apiRequestID as number, apiPayload)
+        : await saveRequest(apiPayload);
+      console.log('Save Request API Response:', apiResult);
+
+      if (typeof apiResult === 'number' && apiResult <= 0) {
+        throw new Error('The server could not save the request.');
+      }
+
       if (isEditMode && editReq) {
         // Edit Mode: Resubmit existing request and increment version
         const changes: Partial<Nomination> = {
           title: title.trim(),
-          department: group,
-          entity: group,
+          department: effectiveGroupName,
+          entity: effectiveGroupName,
           category: approvalType,
           nominationType: (approvalType.includes('Travel') ? 'Travel Expenses' : 'Project') as NominationType,
           type: approvalType,
@@ -454,8 +843,8 @@ export default function SelfNominationComponent() {
           title: title.trim(),
           nominee: currentUserName,
           nomineeEmail: currentUserEmail,
-          department: group,
-          entity: group,
+          department: effectiveGroupName,
+          entity: effectiveGroupName,
           category: approvalType,
           nominationType: (approvalType.includes('Travel') ? 'Travel Expenses' : 'Project') as NominationType,
           type: approvalType,
@@ -493,7 +882,7 @@ export default function SelfNominationComponent() {
           travelDetails: approvalType.includes('Travel')
             ? {
               purpose: title,
-              destination: group,
+              destination: effectiveGroupName,
               departureDate: effectiveDeadline,
               returnDate: effectiveDeadline,
               travelMode: 'Official Flight / Transport',
@@ -504,7 +893,7 @@ export default function SelfNominationComponent() {
           projectDetails: !approvalType.includes('Travel')
             ? {
               projectName: title,
-              domain: group,
+              domain: effectiveGroupName,
               projectRole: 'Lead Proposer',
               duration: 'Project Lifecycle',
               impact: reason,
@@ -582,7 +971,7 @@ export default function SelfNominationComponent() {
               <StatusBadge status={editReq.status} className="font-bold text-xs py-1 px-3" />
             )}
           </div>
-          {/* Row 1: 1. Group & 2. To */}
+          {/* 1. Group & To */}
           <div className="grid gap-4 sm:grid-cols-2">
             {/* 1. Group */}
             <div>
@@ -600,7 +989,7 @@ export default function SelfNominationComponent() {
               >
                 <option value="">Select Group</option>
                 {groupsList.map((g) => (
-                  <option key={g.TenantID} value={g.TenantName}>
+                  <option key={g.TenantID} value={String(g.TenantID)}>
                     {g.TenantName}
                   </option>
                 ))}
@@ -620,6 +1009,12 @@ export default function SelfNominationComponent() {
                 value={toInput}
                 onChange={(e) => {
                   setToInput(e.target.value);
+                  const matchedUser = usersCCList.find(
+                    (user) => user.Email.toLowerCase() === e.target.value.trim().toLowerCase()
+                  );
+                  setToUserID(matchedUser?.UserID || 0);
+                  setToSearchText(e.target.value);
+                  setCcSearchText('');
                   if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
                 }}
                 placeholder="e.g. karthik.subramanian@srmtech.com"
@@ -637,6 +1032,7 @@ export default function SelfNominationComponent() {
               </datalist>
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
+
           </div>
 
           {/* Row 2: 3. Cc */}
@@ -666,15 +1062,26 @@ export default function SelfNominationComponent() {
                 type="email"
                 list="cc-suggestions"
                 value={customCcInput}
-                onChange={(e) => setCustomCcInput(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setCustomCcInput(value);
+                  setCcSearchText(value);
+                  setToSearchText('');
+                  const exactUser = usersCCList.find(
+                    (user) => user.Email.toLowerCase() === value.trim().toLowerCase()
+                  );
+                  if (exactUser) {
+                    void addCustomCc(value);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ',') {
                     e.preventDefault();
-                    addCustomCc();
+                    void addCustomCc();
                   }
                 }}
                 onBlur={() => {
-                  if (customCcInput.trim()) addCustomCc();
+                  if (customCcInput.trim()) void addCustomCc();
                 }}
                 placeholder={ccEmails.length === 0 ? 'Type email and press Enter...' : 'Add more...'}
                 className="flex-1 min-w-[200px] text-xs outline-none bg-transparent py-1 px-1 text-slate-800 placeholder:text-slate-400"
@@ -689,7 +1096,9 @@ export default function SelfNominationComponent() {
             </div>
           </div>
 
-          {/* Row 3: 4. Request Title */}
+          {/* 3. Request Title & Request Category */}
+          <div className="grid gap-4 sm:grid-cols-2">
+          {/* Request Title */}
           <div>
             <label htmlFor="f-title" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Request Title <span className="text-rose-500">*</span>
@@ -711,7 +1120,43 @@ export default function SelfNominationComponent() {
             {errors.title && <p className="text-[11px] text-rose-600 mt-1">{errors.title}</p>}
           </div>
 
-          {/* Row 4: 5. Details of Request */}
+          {/* Request Category */}
+          <div>
+            <label htmlFor="f-type" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Request Category <span className="text-rose-500">*</span>
+            </label>
+            <select
+              id="f-type"
+              value={approvalType}
+              onChange={(e) => {
+                setApprovalType(e.target.value);
+                setCategoryID(
+                  categoryOptions.find((option) => option.Name === e.target.value)?.ID || 0
+                );
+                if (errors.approvalType) setErrors((prev) => ({ ...prev, approvalType: '' }));
+              }}
+              className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.approvalType
+                ? 'border-rose-400 focus:ring-rose-200'
+                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                }`}
+            >
+              {categoryOptions.length === 0 ? (
+                <option value={approvalType}>{approvalType}</option>
+              ) : (
+                categoryOptions.map((t) => (
+                  <option key={t.ID} value={t.Name}>
+                    {t.Name}
+                  </option>
+                ))
+              )}
+            </select>
+            {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
+          </div>
+          </div>
+
+          {/* 6. Details of Request & Promised / Expected Deliverable */}
+          <div className="grid gap-4 sm:grid-cols-2">
+          {/* Details of Request */}
           <div>
             <label htmlFor="f-details" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Details of Request <span className="text-rose-500">*</span>
@@ -756,99 +1201,12 @@ export default function SelfNominationComponent() {
               <p className="text-[11px] text-rose-600 mt-1">{errors.promisedDeliverable}</p>
             )}
           </div>
-
-          {/* Row 5: 6. Request Reason */}
-          <div>
-            <label htmlFor="f-reason" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Request Reason <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              id="f-reason"
-              rows={3}
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                if (errors.reason) setErrors((prev) => ({ ...prev, reason: '' }));
-              }}
-              placeholder="Enter a Request Reason"
-              className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.reason
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            />
-            {errors.reason && <p className="text-[11px] text-rose-600 mt-1">{errors.reason}</p>}
           </div>
 
-          {/* Row 6: 7. Request Category & 8. Expected Amount */}
+          {/* 4. Budget & Deadline */}
           <div className="grid gap-4 sm:grid-cols-2">
-            {/* 7. Request Category */}
-            <div>
-              <label htmlFor="f-type" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Request Category <span className="text-rose-500">*</span>
-              </label>
-              <select
-                id="f-type"
-                value={approvalType}
-                onChange={(e) => {
-                  setApprovalType(e.target.value);
-                  if (errors.approvalType) setErrors((prev) => ({ ...prev, approvalType: '' }));
-                }}
-                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.approvalType
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                  }`}
-              >
-                {categoryOptions.length === 0 ? (
-                  <option value={approvalType}>{approvalType}</option>
-                ) : (
-                  categoryOptions.map((t) => (
-                    <option key={t.ID} value={t.Name}>
-                      {t.Name}
-                    </option>
-                  ))
-                )}
-              </select>
-              {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
-            </div>
-
-            {/* 8. Expected Amount */}
-            <div>
-              <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Expected Amount <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  id="f-amount"
-                  type="number"
-                  min="0"
-                  step="any"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => {
-                    setAmount(e.target.value);
-                    if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
-                  }}
-                  placeholder="0.00"
-                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amount
-                    ? 'border-rose-400 focus:ring-rose-200'
-                    : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                    }`}
-                />
-              </div>
-              <div className="flex items-center justify-between mt-1">
-                {amount && !isNaN(Number(amount)) && (
-                  <span className="font-mono text-xs font-bold text-emerald-700">
-                    {formatINR(amount)}
-                  </span>
-                )}
-                {errors.amount && <p className="text-[11px] text-rose-600">{errors.amount}</p>}
-              </div>
-            </div>
-          </div>
-
-          {/* Row 7: 9. Is This Budgeted in FY Allocation? & 10. Amount Budgeted (INR) */}
-          <div className={isBudgetedOption ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
-            {/* 9. Is This Budgeted in FY Allocation? — Yes/Partially/No selection */}
+          <div>
+            {/* Is This Budgeted in FY Allocation? */}
             <div>
               <label htmlFor="f-budgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Is This Budgeted in FY Allocation? <span className="text-rose-500">*</span>
@@ -856,7 +1214,12 @@ export default function SelfNominationComponent() {
               <select
                 id="f-budgeted"
                 value={budgeted}
-                onChange={(e) => handleBudgetedChange(e.target.value as BudgetOption)}
+                onChange={(e) => {
+                  handleBudgetedChange(e.target.value as BudgetOption);
+                  setBudgetedID(
+                    budgetOptions.find((option) => option.Name === e.target.value)?.ID || 0
+                  );
+                }}
                 className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.budgeted
                   ? 'border-rose-400 focus:ring-rose-200'
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
@@ -875,42 +1238,79 @@ export default function SelfNominationComponent() {
               {errors.budgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.budgeted}</p>}
             </div>
 
-            {/* 10. Amount Budgeted (INR) — Displayed only when user selects YES or PARTIALLY */}
-            {isBudgetedOption && (
+          </div>
+          <div>
+              <label htmlFor="f-deadline" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Deadline <span className="text-rose-500">*</span>
+              </label>
+              <DatePicker
+                id="f-deadline"
+                value={deadline}
+                minDate={getMinDeadlineDate(0)}
+                onChange={(val) => {
+                  setDeadline(val);
+                  if (errors.deadline) setErrors((prev) => ({ ...prev, deadline: '' }));
+                }}
+                placeholder="DD-MM-YYYY"
+                className={errors.deadline ? 'border-rose-400 focus:ring-rose-200' : ''}
+              />
+              {errors.deadline && <p className="text-[11px] text-rose-600 mt-1">{errors.deadline}</p>}
+          </div>
+          </div>
+
+          {/* 5. Expected Amount & Amount Budgeted */}
+          <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="f-amountBudgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Amount Budgeted (INR) <span className="text-rose-500">*</span>
+                <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Expected Amount <span className="text-rose-500">*</span>
                 </label>
                 <input
-                  id="f-amountBudgeted"
+                  id="f-amount"
                   type="number"
                   min="0"
                   step="any"
-                  value={amountBudgeted}
+                  inputMode="decimal"
+                  value={amount}
                   onChange={(e) => {
-                    setAmountBudgeted(e.target.value);
-                    if (errors.amountBudgeted) setErrors((prev) => ({ ...prev, amountBudgeted: '' }));
-                    if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
+                    setAmount(e.target.value);
+                    if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
                   }}
                   placeholder="0.00"
-                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amountBudgeted
+                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amount
                     ? 'border-rose-400 focus:ring-rose-200'
                     : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                     }`}
                 />
-                <div className="flex items-center justify-between mt-1">
-                  <p className="text-[11px] text-slate-400">
-                    Enter the approved departmental budget cap.
-                  </p>
-                  {amountBudgeted && !isNaN(Number(amountBudgeted)) && (
-                    <span className="font-mono text-xs font-semibold text-slate-600">
-                      {formatINR(amountBudgeted)}
-                    </span>
-                  )}
-                </div>
-                {errors.amountBudgeted && <p className="text-[11px] text-rose-600">{errors.amountBudgeted}</p>}
+                {amount && !isNaN(Number(amount)) && (
+                  <p className="font-mono text-xs font-bold text-emerald-700 mt-1">{formatINR(amount)}</p>
+                )}
+                {errors.amount && <p className="text-[11px] text-rose-600 mt-1">{errors.amount}</p>}
               </div>
-            )}
+              {isBudgetedOption && (
+                <div>
+                  <label htmlFor="f-amountBudgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Amount Budgeted (INR) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="f-amountBudgeted"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={amountBudgeted}
+                    onChange={(e) => {
+                      setAmountBudgeted(e.target.value);
+                      if (errors.amountBudgeted) setErrors((prev) => ({ ...prev, amountBudgeted: '' }));
+                      if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
+                    }}
+                    placeholder="0.00"
+                    className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amountBudgeted
+                      ? 'border-rose-400 focus:ring-rose-200'
+                      : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                      }`}
+                  />
+                  {errors.amountBudgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.amountBudgeted}</p>}
+                </div>
+              )}
           </div>
 
           {/* Conditional Field: Reason for Extra Expense — Displayed when Amount Budgeted < Expected Amount */}
@@ -942,33 +1342,29 @@ export default function SelfNominationComponent() {
             </div>
           )}
 
-          {/* Row 8: Deadline */}
+          {/* 7. Request Reason & Supporting Files */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="f-deadline" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Deadline <span className="text-rose-500">*</span>
-              </label>
-              <DatePicker
-                id="f-deadline"
-                value={deadline}
-                minDate={getMinDeadlineDate(0)}
-                onChange={(val) => {
-                  setDeadline(val);
-                  if (errors.deadline) setErrors((prev) => ({ ...prev, deadline: '' }));
-                }}
-                placeholder="DD-MM-YYYY"
-                className={errors.deadline ? 'border-rose-400 focus:ring-rose-200' : ''}
-              />
-              <div className="flex items-center justify-between mt-1">
-                <p className="text-[11px] text-slate-400">
-                  Select target completion date (must be today or in the future).
-                </p>
-              </div>
-              {errors.deadline && <p className="text-[11px] text-rose-600 mt-1">{errors.deadline}</p>}
-            </div>
+          <div>
+            <label htmlFor="f-reason" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Request Reason <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              id="f-reason"
+              rows={3}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (errors.reason) setErrors((prev) => ({ ...prev, reason: '' }));
+              }}
+              placeholder="Enter a Request Reason"
+              className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.reason
+                ? 'border-rose-400 focus:ring-rose-200'
+                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                }`}
+            />
+            {errors.reason && <p className="text-[11px] text-rose-600 mt-1">{errors.reason}</p>}
           </div>
 
-          {/* Row 9: 11. Supporting Files */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               Supporting Files <span className="text-slate-400 font-normal text-xs ml-1">Optional, up to 4 files</span>
@@ -1036,6 +1432,7 @@ export default function SelfNominationComponent() {
               </div>
             )}
 
+          </div>
           </div>
 
           {/* Action Buttons */}

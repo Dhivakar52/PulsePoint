@@ -12,27 +12,33 @@ import {
   ChevronRight,
   AlertTriangle,
   Send,
+  Search,
 } from 'lucide-react';
 import { nominationService } from '@/services/nominationService';
+import {
+  fetchApprovalUsers,
+  fetchDashboard,
+  fetchMyRequests,
+  mapRequestListItem,
+  parseApiResponse,
+  type RequestListItem,
+} from '@/services/servicesApi';
 import type Nomination from '@/dataTypes/nomination';
-import type { UserRole } from '@/dataTypes/roles';
 import { DataTable } from '@/common/Datatable';
+import { Pagination } from '@/common/Pagination';
 import { ActionMenu } from '@/common/ActionMenu';
 import { formatDateDDMMYYYY, parseDate } from '@/lib/utils';
 import { renderStatusBadge } from '@/components/shared/StatusBadge';
 import { toast } from '@/components/ui/sonner';
 
 const getDaysLeft = (deadlineStr?: string) => {
-  if (!deadlineStr) return 5;
-  try {
-    const target = new Date(deadlineStr);
-    target.setHours(0, 0, 0, 0);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    return Math.round((target.getTime() - now.getTime()) / 864e5);
-  } catch {
-    return 5;
-  }
+  if (!deadlineStr) return null;
+  const target = parseDate(deadlineStr);
+  if (!target) return null;
+  target.setHours(0, 0, 0, 0);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return Math.round((target.getTime() - now.getTime()) / 864e5);
 };
 
 const categorizeStatus = (
@@ -49,224 +55,301 @@ const categorizeStatus = (
   return 'other';
 };
 
+type DashboardMetric =
+  | 'totalCount'
+  | 'pendingCount'
+  | 'approvedCount'
+  | 'rejectedCount'
+  | 'clarificationCount'
+  | 'withdrawnCount'
+  | 'modificationCount'
+  | 'otherCount';
+
+type DashboardStats = Partial<Record<DashboardMetric, number>>;
+
+const metricAliases: Record<DashboardMetric, string[]> = {
+  totalCount: ['totalCount', 'totalRequests', 'totalRequest', 'totalRequestCount', 'TotalCount'],
+  pendingCount: ['pendingCount', 'pendingRequests', 'pendingRequestCount'],
+  approvedCount: ['approvedCount', 'approvedRequests', 'approvedRequestCount'],
+  rejectedCount: ['rejectedCount', 'rejectedRequests', 'rejectedRequestCount'],
+  clarificationCount: ['clarificationCount', 'clarificationRequests', 'clarificationRequestCount'],
+  withdrawnCount: ['withdrawnCount', 'withdrawnRequests', 'withdrawnRequestCount'],
+  modificationCount: ['modificationCount', 'modificationRequests', 'underModificationCount'],
+  otherCount: ['otherCount', 'otherRequests', 'otherRequestCount'],
+};
+
+const normalizeKey = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const getNumericValue = (
+  record: Record<string, unknown>,
+  aliases: string[]
+): number | undefined => {
+  const normalizedRecord = new Map(
+    Object.entries(record).map(([key, value]) => [normalizeKey(key), value])
+  );
+
+  for (const alias of aliases) {
+    const value = normalizedRecord.get(normalizeKey(alias));
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+
+  return undefined;
+};
+
+const getTextValue = (
+  record: Record<string, unknown>,
+  aliases: string[]
+): string | undefined => {
+  const normalizedRecord = new Map(
+    Object.entries(record).map(([key, value]) => [normalizeKey(key), value])
+  );
+
+  for (const alias of aliases) {
+    const value = normalizedRecord.get(normalizeKey(alias));
+    if (typeof value === 'string' && value.trim() !== '') return value;
+  }
+
+  return undefined;
+};
+
+const getDashboardRecords = (data: unknown): Record<string, unknown>[] => {
+  let payload = data;
+  while (typeof payload === 'string') {
+    const trimmed = payload.trim();
+    if (trimmed === '' || trimmed === '-1' || trimmed === 'null') return [];
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch (error) {
+      console.error('Unable to parse dashboard API response:', error);
+      return [];
+    }
+  }
+
+  if (Array.isArray(payload)) {
+    return payload.filter(
+      (item): item is Record<string, unknown> =>
+        typeof item === 'object' && item !== null && !Array.isArray(item)
+    );
+  }
+
+  if (typeof payload !== 'object' || payload === null) return [];
+
+  const record = payload as Record<string, unknown>;
+  const wrapper = Object.entries(record).find(
+    ([key, value]) =>
+      ['data', 'result', 'items'].includes(normalizeKey(key)) &&
+      (Array.isArray(value) || (typeof value === 'object' && value !== null) || typeof value === 'string')
+  );
+  if (wrapper) return getDashboardRecords(wrapper[1]);
+
+  return [record];
+};
+
+const getDashboardStats = (data: unknown): DashboardStats => {
+  const records = getDashboardRecords(data);
+  const stats: DashboardStats = {};
+  const groupedStatusRecords =
+    records.length > 0 &&
+    records.every((record) => {
+      const hasStatus = Boolean(getTextValue(record, ['RequestStatus', 'Status', 'StatusName']));
+      const hasCount =
+        getNumericValue(record, ['StatusCount', 'RequestCount', 'Count', 'TotalCount']) !== undefined;
+      const hasRequestId = Object.keys(record).some(
+        (key) => normalizeKey(key) === 'requestid'
+      );
+      return hasStatus && hasCount && !hasRequestId;
+    });
+
+  for (const metric of Object.keys(metricAliases) as DashboardMetric[]) {
+    if (metric === 'totalCount' && groupedStatusRecords) continue;
+    for (const record of records) {
+      const value = getNumericValue(record, metricAliases[metric]);
+      if (value !== undefined) {
+        stats[metric] = value;
+        break;
+      }
+    }
+  }
+
+  const statusCounts: DashboardStats = {};
+  let hasStatusCounts = false;
+  for (const record of records) {
+    const status = getTextValue(record, ['RequestStatus', 'Status', 'StatusName']);
+    const count = getNumericValue(
+      record,
+      groupedStatusRecords
+        ? ['StatusCount', 'RequestCount', 'Count', 'TotalCount']
+        : ['StatusCount', 'RequestCount', 'Count']
+    );
+    if (!status || count === undefined) continue;
+
+    hasStatusCounts = true;
+    const metric = `${categorizeStatus(status)}Count` as DashboardMetric;
+    statusCounts[metric] = (statusCounts[metric] || 0) + count;
+  }
+
+  if (!hasStatusCounts) {
+    for (const record of records) {
+      const status = getTextValue(record, ['RequestStatus', 'Status', 'StatusName']);
+      if (!status) continue;
+      const metric = `${categorizeStatus(status)}Count` as DashboardMetric;
+      statusCounts[metric] = (statusCounts[metric] || 0) + 1;
+    }
+  }
+
+  for (const metric of Object.keys(statusCounts) as DashboardMetric[]) {
+    stats[metric] ??= statusCounts[metric];
+  }
+
+  const hasRequestStatuses = records.some((record) =>
+    Boolean(getTextValue(record, ['RequestStatus', 'Status', 'StatusName']))
+  );
+  if (hasRequestStatuses) {
+    for (const metric of [
+      'pendingCount',
+      'approvedCount',
+      'rejectedCount',
+      'clarificationCount',
+      'withdrawnCount',
+      'modificationCount',
+      'otherCount',
+    ] as const) {
+      stats[metric] ??= 0;
+    }
+  }
+
+  if (stats.totalCount === undefined) {
+    stats.totalCount = hasStatusCounts
+      ? Object.values(statusCounts).reduce((total, count) => total + (count || 0), 0)
+      : hasRequestStatuses
+        ? Object.values(statusCounts).reduce((total, count) => total + (count || 0), 0)
+        : undefined;
+  }
+
+  return stats;
+};
+
 export const DashboardComponent: React.FC = () => {
   const navigate = useNavigate();
-  const [nominations, setNominations] = useState<Nomination[]>(() =>
-    nominationService.getNominations()
-  );
-
-  // Pagination for Overdue Requests Table (5 records per page)
-  const [overduePage] = useState(1);
-  const overduePageSize = 5;
-
-  // Pagination and search for My Requests Table (5 records per page)
-  const [myRequestsPage] = useState(1);
-  const [myRequestsSearch] = useState('');
-  const myRequestsPageSize = 5;
-
-  const [userRole, setUserRole] = useState<UserRole>(() =>
-    ((localStorage.getItem('userRole') || 'user').toLowerCase() as UserRole)
-  );
-  const [userEmail, setUserEmail] = useState<string>(() =>
-    (localStorage.getItem('userEmail') || 'user@srmtech.com').toLowerCase().trim()
-  );
+  const [approvalRequests, setApprovalRequests] = useState<Nomination[]>([]);
+  const [myRequestRecords, setMyRequestRecords] = useState<Nomination[]>([]);
+  const [dashboardStats, setDashboardStats] = useState<DashboardStats>({});
+  const [approvalSearch, setApprovalSearch] = useState('');
+  const [myRequestsSearch, setMyRequestsSearch] = useState('');
+  const [approvalPage, setApprovalPage] = useState(1);
+  const [myRequestsPage, setMyRequestsPage] = useState(1);
+  const [approvalPageSize, setApprovalPageSize] = useState(5);
+  const [myRequestsPageSize, setMyRequestsPageSize] = useState(5);
 
   useEffect(() => {
-    // Immediately synchronize with latest stored nominations on mount
-    setNominations(nominationService.getNominations());
+    const userID = Number(localStorage.getItem('UserID') || localStorage.getItem('userID'));
+    if (!Number.isInteger(userID) || userID <= 0) {
+      console.error('Unable to fetch dashboard data: invalid UserID.');
+      toast.error('Unable to fetch dashboard data for the current user.');
+      return;
+    }
 
-    const handleUpdate = () => {
-      setNominations(nominationService.getNominations());
-      setUserRole(((localStorage.getItem('userRole') || 'user').toLowerCase() as UserRole));
-      setUserEmail((localStorage.getItem('userEmail') || 'user@srmtech.com').toLowerCase().trim());
+    let isMounted = true;
+    const loadDashboardData = async () => {
+      const [dashboardResult, approvalResult, myRequestsResult] = await Promise.allSettled([
+        fetchDashboard(userID),
+        fetchApprovalUsers({ userID, pageNo: 1, recordCount: 1000 }),
+        fetchMyRequests({ userID, pageNo: 1, recordCount: 1000 }),
+      ]);
+      if (!isMounted) return;
+
+      let approvalRecords: RequestListItem[] = [];
+      let myRequestItems: RequestListItem[] = [];
+
+      if (approvalResult.status === 'fulfilled') {
+        approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
+        setApprovalRequests(approvalRecords.map(mapRequestListItem));
+      } else {
+        console.error('Fetch Approval Users Error:', approvalResult.reason);
+        toast.error('Unable to fetch approval requests.');
+        setApprovalRequests([]);
+      }
+
+      if (myRequestsResult.status === 'fulfilled') {
+        myRequestItems = parseApiResponse<RequestListItem>(myRequestsResult.value);
+        setMyRequestRecords(myRequestItems.map(mapRequestListItem));
+      } else {
+        console.error('Fetch My Requests Error:', myRequestsResult.reason);
+        toast.error('Unable to fetch my requests.');
+        setMyRequestRecords([]);
+      }
+
+      let stats: DashboardStats = {};
+      if (dashboardResult.status === 'fulfilled') {
+        stats = getDashboardStats(dashboardResult.value);
+      } else {
+        console.error('Fetch Dashboard Error:', dashboardResult.reason);
+        toast.error('Unable to fetch dashboard summary.');
+      }
+      if (Object.keys(stats).length === 0) {
+        stats = getDashboardStats(approvalRecords.length > 0 ? approvalRecords : myRequestItems);
+      }
+      if (Object.keys(stats).length === 0) {
+        console.warn('Dashboard API responses did not contain summary metrics.');
+      }
+      setDashboardStats(stats);
     };
 
-    window.addEventListener('easyapprove_nominations_updated', handleUpdate);
-    window.addEventListener('storage', handleUpdate);
-    window.addEventListener('focus', handleUpdate);
+    void loadDashboardData();
     return () => {
-      window.removeEventListener('easyapprove_nominations_updated', handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
-      window.removeEventListener('focus', handleUpdate);
+      isMounted = false;
     };
   }, []);
 
-  // Filter nominations according to authenticated user role
-  const roleNominations = useMemo(() => {
-    return nominationService.getRoleScopedNominations(nominations, userEmail, userRole);
-  }, [nominations, userRole, userEmail]);
-
-  // Current date for deadline calculations
-  const now = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }, []);
-
-  // -------------------------------------------------------------
-  // Table 1: Overdue Requests
-  // - Displays overdue requests only (no upcoming deadlines or non-overdue requests).
-  // - Pending requests whose deadlines have passed (daysLeft < 0).
-  // - Excludes approved, rejected, cancelled, and other completed requests.
-  // - Sorted by oldest deadline first (most overdue first: -5, -3, -2, -1).
-  // - 5 records per page, with pagination enabled.
-  // - Add button removed.
-  // -------------------------------------------------------------
-  const overdueRequests = useMemo(() => {
-    return roleNominations
-      .filter((n) => {
-        if (!n.deadline) return false;
-        const st = (n.status || '').toLowerCase().trim();
-        // Exclude completed, approved, rejected, cancelled, and withdrawn requests
-        if (
-          st === 'approved' ||
-          st === 'rejected' ||
-          st === 'completed' ||
-          st === 'cancelled' ||
-          st.includes('withdraw')
-        ) {
-          return false;
-        }
-        const d = parseDate(n.deadline);
-        if (!d) return false;
-        const diffMs = d.getTime() - now.getTime();
-        const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        return daysLeft < 0; // Overdue requests only!
-      })
-      .map((n) => {
-        const d = parseDate(n.deadline);
-        const diffMs = d ? d.getTime() - now.getTime() : 0;
-        const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        return { ...n, daysLeft };
-      })
-      .sort((a, b) => a.daysLeft - b.daysLeft); // Oldest deadline first
-  }, [roleNominations, now]);
-
-  const paginatedOverdueRequests = useMemo(() => {
-    const start = (overduePage - 1) * overduePageSize;
-    return overdueRequests.slice(start, start + overduePageSize);
-  }, [overdueRequests, overduePage, overduePageSize]);
-
-  // -------------------------------------------------------------
-  // Table 2: My Requests (Overdue Requests Only)
-  // - Displays overdue requests only in this table.
-  // - Maximum of 5 records per page with pagination enabled.
-  // - Displays only requests created by the logged-in user.
-  // - Includes only pending requests whose deadlines have already passed.
-  // - Excludes approved, rejected, withdrawn, cancelled, and other completed requests.
-  // - Sorted by oldest overdue deadline first.
-  // - Displays "No overdue requests." if no matching records exist.
-  // -------------------------------------------------------------
-  const myRequests = useMemo(() => {
-    // 1. Filter only requests created by the logged-in user
-    const userCreated = nominationService.filterMyRequests(nominations, userEmail, userRole);
-
-    // 2. Filter for overdue pending requests only
-    return userCreated
-      .filter((n) => {
-        if (!n.deadline) return false;
-        const st = (n.status || '').toLowerCase().trim();
-        // Exclude approved, rejected, withdrawn, cancelled, and other completed requests
-        if (
-          st === 'approved' ||
-          st === 'rejected' ||
-          st === 'completed' ||
-          st === 'cancelled' ||
-          st.includes('withdraw')
-        ) {
-          return false;
-        }
-
-        const d = parseDate(n.deadline);
-        if (!d) return false;
-        const diffMs = d.getTime() - now.getTime();
-        const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        return daysLeft < 0; // Overdue requests only!
-      })
-      .map((n) => {
-        const d = parseDate(n.deadline);
-        const diffMs = d ? d.getTime() - now.getTime() : 0;
-        const daysLeft = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        return { ...n, daysLeft };
-      })
-      .sort((a, b) => a.daysLeft - b.daysLeft); // Oldest overdue deadline first
-  }, [nominations, userEmail, now]);
+  const filteredApprovalRequests = useMemo(() => {
+    const query = approvalSearch.trim().toLowerCase();
+    if (!query) return approvalRequests;
+    return approvalRequests.filter((request) =>
+      [
+        request.number,
+        request.id,
+        request.title,
+        request.type,
+        request.requesterName,
+        request.department,
+        request.approverName,
+        request.status,
+      ].some((value) => value?.toLowerCase().includes(query))
+    );
+  }, [approvalRequests, approvalSearch]);
 
   const filteredMyRequests = useMemo(() => {
     const q = myRequestsSearch.trim().toLowerCase();
-    if (!q) return myRequests;
-    return myRequests.filter(
-      (r) =>
-        (r.title && r.title.toLowerCase().includes(q)) ||
-        (r.number && r.number.toLowerCase().includes(q)) ||
-        (r.id && r.id.toLowerCase().includes(q)) ||
-        (r.approverName && r.approverName.toLowerCase().includes(q)) ||
-        (r.type && r.type.toLowerCase().includes(q)) ||
-        (r.department && r.department.toLowerCase().includes(q))
+    if (!q) return myRequestRecords;
+    return myRequestRecords.filter((request) =>
+      [
+        request.title,
+        request.number,
+        request.id,
+        request.approverName,
+        request.type,
+        request.department,
+        request.status,
+      ].some((value) => value?.toLowerCase().includes(q))
     );
-  }, [myRequests, myRequestsSearch]);
+  }, [myRequestRecords, myRequestsSearch]);
+
+  useEffect(() => setApprovalPage(1), [approvalSearch]);
+  useEffect(() => setMyRequestsPage(1), [myRequestsSearch]);
+
+  const paginatedApprovalRequests = useMemo(() => {
+    const start = (approvalPage - 1) * approvalPageSize;
+    return filteredApprovalRequests.slice(start, start + approvalPageSize);
+  }, [filteredApprovalRequests, approvalPage, approvalPageSize]);
 
   const paginatedMyRequests = useMemo(() => {
     const start = (myRequestsPage - 1) * myRequestsPageSize;
     return filteredMyRequests.slice(start, start + myRequestsPageSize);
   }, [filteredMyRequests, myRequestsPage, myRequestsPageSize]);
-
-  // Overall Statistics for Dashboard Metric Cards
-  const totalCount = (roleNominations || []).length;
-  const {
-    pendingCount,
-    approvedCount,
-    rejectedCount,
-    clarificationCount,
-    withdrawnCount,
-    modificationCount,
-    otherCount,
-  } = useMemo(() => {
-    let pending = 0;
-    let approved = 0;
-    let rejected = 0;
-    let clarification = 0;
-    let withdrawn = 0;
-    let modification = 0;
-    let other = 0;
-
-    for (const n of roleNominations || []) {
-      const cat = categorizeStatus(n.status);
-      switch (cat) {
-        case 'pending':
-          pending++;
-          break;
-        case 'approved':
-          approved++;
-          break;
-        case 'rejected':
-          rejected++;
-          break;
-        case 'clarification':
-          clarification++;
-          break;
-        case 'withdrawn':
-          withdrawn++;
-          break;
-        case 'modification':
-          modification++;
-          break;
-        default:
-          other++;
-          break;
-      }
-    }
-
-    return {
-      pendingCount: pending,
-      approvedCount: approved,
-      rejectedCount: rejected,
-      clarificationCount: clarification,
-      withdrawnCount: withdrawn,
-      modificationCount: modification,
-      otherCount: other,
-    };
-  }, [roleNominations]);
 
   const handleOpenDetails = (r: Nomination) => {
     try {
@@ -281,11 +364,12 @@ export const DashboardComponent: React.FC = () => {
   };
 
   const handleRemindApprover = (r: Nomination) => {
-    nominationService.wfRemind(r.id);
-    toast.success(
-      `Reminder sent to ${r.approverName || r.assignedEmployee || 'Approver'
-      } for request ${r.number || r.id}.`
-    );
+    const result = nominationService.wfRemind(r.id);
+    if (result.success) {
+      toast.success(`Reminder sent for request ${r.number || r.id}.`);
+    } else {
+      toast.error(result.error || 'Unable to send reminder.');
+    }
   };
 
   const handleModifyRequest = (r: Nomination) => {
@@ -308,7 +392,6 @@ export const DashboardComponent: React.FC = () => {
     );
     if (res.success) {
       toast.warning(`Request ${r.number || r.id} has been withdrawn.`);
-      setNominations(nominationService.getNominations());
     } else {
       toast.error(res.error || 'Withdrawal failed.');
     }
@@ -330,7 +413,7 @@ export const DashboardComponent: React.FC = () => {
               onClick={() => handleOpenDetails(r)}
               title="View complete details"
             >
-              {r.number || r.id}
+              {r.number || ''}
             </button>
           );
         },
@@ -351,7 +434,7 @@ export const DashboardComponent: React.FC = () => {
           const r = row.original;
           return (
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-              {r.type || r.category || '—'}
+              {r.type || r.category || ''}
             </span>
           );
         },
@@ -363,7 +446,7 @@ export const DashboardComponent: React.FC = () => {
           const r = row.original;
           return (
             <span className="text-xs text-slate-700 font-medium">
-              {r.department || r.entity || 'SRM Tech'}
+              {r.department || r.entity || ''}
             </span>
           );
         },
@@ -375,7 +458,7 @@ export const DashboardComponent: React.FC = () => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.requesterName || r.nominee || 'Demo User'}
+              {r.requesterName || r.nominee || ''}
             </div>
           );
         },
@@ -387,7 +470,7 @@ export const DashboardComponent: React.FC = () => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.approverName || r.assignedEmployee || 'Approver'}
+              {r.approverName || r.assignedEmployee || ''}
             </div>
           );
         },
@@ -407,8 +490,8 @@ export const DashboardComponent: React.FC = () => {
         cell: ({ row }) => {
           const r = row.original;
           const days = getDaysLeft(r.deadline);
-          const isOverdue = days < 0;
-          const isDueSoon = days >= 0 && days <= 3;
+          const isOverdue = days !== null && days < 0;
+          const isDueSoon = days !== null && days >= 0 && days <= 3;
           return (
             <div className="whitespace-nowrap">
               <div className="font-medium text-slate-700">{formatDateDDMMYYYY(r.deadline)}</div>
@@ -435,7 +518,7 @@ export const DashboardComponent: React.FC = () => {
       {
         accessorKey: 'status',
         header: 'Status',
-        cell: ({ row }) => renderStatusBadge(row.original),
+        cell: ({ row }) => row.original.status ? renderStatusBadge(row.original) : null,
       },
       {
         id: 'actions',
@@ -504,7 +587,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{totalCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.totalCount ?? '—'}</span>
           </div>
         </div>
 
@@ -517,7 +600,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{pendingCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.pendingCount ?? '—'}</span>
           </div>
         </div>
 
@@ -530,7 +613,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{approvedCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.approvedCount ?? '—'}</span>
           </div>
         </div>
 
@@ -543,7 +626,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{rejectedCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.rejectedCount ?? '—'}</span>
           </div>
         </div>
 
@@ -556,7 +639,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{clarificationCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.clarificationCount ?? '—'}</span>
           </div>
         </div>
 
@@ -569,12 +652,12 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
           <div className="mt-3">
-            <span className="text-3xl font-bold font-mono text-slate-900">{withdrawnCount}</span>
+            <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.withdrawnCount ?? '—'}</span>
           </div>
         </div>
 
         {/* Card 7: Under Modification (when applicable) */}
-        {modificationCount > 0 && (
+        {(dashboardStats.modificationCount ?? 0) > 0 && (
           <div className="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">Under Modification</span>
@@ -583,13 +666,13 @@ export const DashboardComponent: React.FC = () => {
               </div>
             </div>
             <div className="mt-3">
-              <span className="text-3xl font-bold font-mono text-slate-900">{modificationCount}</span>
+              <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.modificationCount}</span>
             </div>
           </div>
         )}
 
         {/* Card 8: Other Statuses (when applicable) */}
-        {otherCount > 0 && (
+        {(dashboardStats.otherCount ?? 0) > 0 && (
           <div className="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-xs hover:shadow-md transition">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">Other</span>
@@ -598,7 +681,7 @@ export const DashboardComponent: React.FC = () => {
               </div>
             </div>
             <div className="mt-3">
-              <span className="text-3xl font-bold font-mono text-slate-900">{otherCount}</span>
+              <span className="text-3xl font-bold font-mono text-slate-900">{dashboardStats.otherCount}</span>
             </div>
           </div>
         )}
@@ -615,7 +698,7 @@ export const DashboardComponent: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <h2 className="text-base font-bold text-slate-900">Approval Requests</h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                  {overdueRequests.length} Overdue
+                  {filteredApprovalRequests.length} Requests
                 </span>
               </div>
               {/* <p className="text-xs text-slate-500 mt-0.5">
@@ -624,13 +707,23 @@ export const DashboardComponent: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
+              <input
+                type="search"
+                value={approvalSearch}
+                onChange={(event) => setApprovalSearch(event.target.value)}
+                placeholder="Search approval requests"
+                className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 w-44 sm:w-56 transition"
+              />
+            </div>
             <button
               type="button"
-              onClick={() => navigate(userRole === 'approver' ? '/approvals' : '/my-nominations')}
+              onClick={() => navigate('/approvals')}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center gap-1 cursor-pointer"
             >
-              <span>{userRole === 'approver' ? 'View All Approvals' : 'View All Requests'}</span>
+              <span>View All Approvals</span>
               <ChevronRight size={14} />
             </button>
           </div>
@@ -638,8 +731,8 @@ export const DashboardComponent: React.FC = () => {
 
         <DataTable
           columns={columns}
-          data={paginatedOverdueRequests}
-          emptyMessage="No overdue requests."
+          data={paginatedApprovalRequests}
+          emptyMessage="No approval requests found."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
@@ -647,12 +740,16 @@ export const DashboardComponent: React.FC = () => {
           rowClassName="hover:bg-slate-50/80 transition"
         />
 
-        {/* <Pagination
-          currentPage={overduePage}
-          pageSize={overduePageSize}
-          totalRecords={overdueRequests.length}
-          onPageChange={setOverduePage}
-        /> */}
+        <div className="px-6 pb-4">
+          <Pagination
+            currentPage={approvalPage}
+            pageSize={approvalPageSize}
+            totalRecords={filteredApprovalRequests.length}
+            onPageChange={setApprovalPage}
+            onPageSizeChange={setApprovalPageSize}
+            pageSizeOptions={[5, 10, 25, 50]}
+          />
+        </div>
       </div>
 
 
@@ -666,7 +763,7 @@ export const DashboardComponent: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <h2 className="text-base font-bold text-slate-900">My Requests</h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                  {myRequests.length} Overdue
+                  {filteredMyRequests.length} Requests
                 </span>
               </div>
               {/* <p className="text-xs text-slate-500 mt-0.5">
@@ -676,19 +773,16 @@ export const DashboardComponent: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {/* <div className="relative">
+            <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
               <input
-                type="text"
+                type="search"
                 value={myRequestsSearch}
-                onChange={(e) => {
-                  setMyRequestsSearch(e.target.value);
-                  setMyRequestsPage(1);
-                }}
+                onChange={(event) => setMyRequestsSearch(event.target.value)}
                 placeholder="Search my requests..."
                 className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 w-44 sm:w-56 transition"
               />
-            </div> */}
+            </div>
             <button
               type="button"
               onClick={() => navigate('/my-nominations')}
@@ -703,7 +797,7 @@ export const DashboardComponent: React.FC = () => {
         <DataTable
           columns={columns}
           data={paginatedMyRequests}
-          emptyMessage="No overdue requests."
+          emptyMessage="No requests found."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
@@ -711,12 +805,16 @@ export const DashboardComponent: React.FC = () => {
           rowClassName="hover:bg-slate-50/80 transition"
         />
 
-        {/* <Pagination
-          currentPage={myRequestsPage}
-          pageSize={myRequestsPageSize}
-          totalRecords={filteredMyRequests.length}
-          onPageChange={setMyRequestsPage}
-        /> */}
+        <div className="px-6 pb-4">
+          <Pagination
+            currentPage={myRequestsPage}
+            pageSize={myRequestsPageSize}
+            totalRecords={filteredMyRequests.length}
+            onPageChange={setMyRequestsPage}
+            onPageSizeChange={setMyRequestsPageSize}
+            pageSizeOptions={[5, 10, 25, 50]}
+          />
+        </div>
       </div>
     </div>
   );
