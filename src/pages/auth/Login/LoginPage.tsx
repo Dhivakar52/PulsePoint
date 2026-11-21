@@ -5,7 +5,7 @@ import srmLogo from "../../../assets/images/srm_login_logo.png";
 import loginBg from "../../../assets/images/login_left_img.png";
 import { USER_ROLES, normalizeRole, type UserRole } from "../../../dataTypes/roles";
 import { toast } from "sonner";
-import { Eye, EyeOff, Mail } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 // import { emailService } from "@/services/emailService";
 // import { OTP_EMAIL_CONFIG } from "@/templates/email/otpEmailTemplate";
 import { OtpEmailPreviewModal } from "@/components/auth/OtpEmailPreviewModal";
@@ -406,7 +406,7 @@ const handleResendOtp = async () => {
                   <p className="text-xs text-slate-500">Enter the verification code to continue</p>
                 </div>
                 {/* Mail Icon at top of OTP area */}
-                <button
+                {/* <button
                   type="button"
                   onClick={() => setIsEmailPreviewOpen(true)}
                   className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-600 hover:text-emerald-700 shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
@@ -415,7 +415,7 @@ const handleResendOtp = async () => {
                 >
                   <Mail className="w-4 h-4 text-emerald-600" />
                   <span className="hidden sm:inline text-xs font-semibold">Email Preview</span>
-                </button>
+                </button> */}
               </div>
 
               {/* Email Notification Notice with Dynamic Expiry and Security Advisory */}
