@@ -1195,6 +1195,67 @@ export const fetchDashboard = async (
     }
 };
 
+export interface NotificationLogParams extends PaginationParams {
+    notificationID?: number;
+    isUnRead: boolean;
+}
+
+const resolveNotificationUserID = (userID?: string | number): number => {
+    const candidate = userID ?? useAuthStore.getState().userId;
+    const parsed = Number(candidate);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+        throw new Error('Valid UserID is required to call /api/notificationlog/{userid}.');
+    }
+    return parsed;
+};
+
+export const fetchNotificationLog = async (
+    userID: string | number | undefined,
+    params: NotificationLogParams
+) => {
+    const id = resolveNotificationUserID(userID);
+    const query = new URLSearchParams({ IsUnRead: String(params.isUnRead) });
+    if (params.notificationID !== undefined) {
+        query.set('NotificationID', String(params.notificationID));
+    }
+    if (params.pageNo !== undefined) {
+        query.set('pageNo', String(params.pageNo));
+    }
+    if (params.recordCount !== undefined) {
+        query.set('recordCount', String(params.recordCount));
+    }
+    if (params.searchText !== undefined) {
+        query.set('searchText', params.searchText);
+    }
+
+    try {
+        const response = await axiosInstance.get(
+            `/api/notificationlog/${id}?${query.toString()}`
+        );
+        return response.data;
+    } catch (error) {
+        console.error('Fetch Notification Log Error:', error);
+        throw error;
+    }
+};
+
+export const saveNotificationRead = async (
+    userID: string | number | undefined,
+    notificationIDs: number[]
+) => {
+    const id = resolveNotificationUserID(userID);
+    try {
+        const response = await axiosInstance.post(
+            `/api/notification/${id}`,
+            notificationIDs.map((notificationID) => ({ NotificationID: notificationID }))
+        );
+        return response.data;
+    } catch (error) {
+        console.error('Save Notification Read Error:', error);
+        throw error;
+    }
+};
+
 export interface AuditLogParams extends PaginationParams {
     auditLogID?: number;
 }
@@ -1287,6 +1348,9 @@ const servicesApi = {
     updateRequestAction,
 
     fetchDashboard,
+
+    fetchNotificationLog,
+    saveNotificationRead,
 
     fetchAuditLog,
     saveAuditLog,

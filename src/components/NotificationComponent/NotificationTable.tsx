@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Bell, Check, Eye } from "lucide-react";
-import { nominationService } from "@/services/nominationService";
+import { Bell, Check, CheckCheck, Eye } from "lucide-react";
+import { fetchNotificationLog, saveNotificationRead } from "@/services/servicesApi";
 import type { SystemNotification } from "@/mocks/notifications.mock";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -11,6 +11,74 @@ import { ActionMenu } from "@/common/ActionMenu";
 import { toast } from "@/components/ui/sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getStatusConfig } from "@/config/status.config";
+import { useAuthStore } from "@/store/useAuthStore";
+
+type NotificationApiRecord = Record<string, unknown>;
+
+const getNotificationValue = (record: NotificationApiRecord, ...keys: string[]): unknown => {
+  const wanted = new Set(keys.map((key) => key.toLowerCase()));
+  return Object.entries(record).find(([key, value]) =>
+    wanted.has(key.toLowerCase()) && value !== undefined && value !== null
+  )?.[1];
+};
+
+const getNotificationRecords = (data: unknown): NotificationApiRecord[] => {
+  let value = data;
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value) as unknown;
+        continue;
+      } catch {
+        return [];
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.filter(
+        (item): item is NotificationApiRecord =>
+          typeof item === "object" && item !== null && !Array.isArray(item)
+      );
+    }
+    if (!value || typeof value !== "object") return [];
+
+    const record = value as NotificationApiRecord;
+    const wrapperKey = Object.keys(record).find((key) =>
+      ["notificationlog", "data", "result", "items"].includes(key.toLowerCase())
+    );
+    if (wrapperKey) {
+      value = record[wrapperKey];
+      continue;
+    }
+    return getNotificationValue(record, "NotificationID") !== undefined ? [record] : [];
+  }
+  return [];
+};
+
+const mapNotification = (record: NotificationApiRecord): SystemNotification | null => {
+  const notificationID = Number(getNotificationValue(record, "NotificationID"));
+  if (!Number.isInteger(notificationID) || notificationID <= 0) return null;
+
+  const title = String(getNotificationValue(record, "Title") ?? "Notification");
+  const isRead = String(getNotificationValue(record, "IsRead") ?? "").toLowerCase();
+  const requestID = getNotificationValue(record, "RequestID");
+  return {
+    id: String(notificationID),
+    title,
+    type: title,
+    message: String(getNotificationValue(record, "NotificationContent") ?? ""),
+    time: String(getNotificationValue(record, "TimeAgo", "CreatedAt") ?? ""),
+    read: isRead === "yes" || isRead === "true" || isRead === "1",
+    requestId: requestID === undefined ? undefined : String(requestID),
+  };
+};
+
+const isSuccessfulReadResponse = (response: unknown): boolean => {
+  if (typeof response === "number") return Number.isInteger(response) && response > 0;
+  if (typeof response === "string" && /^\d+$/.test(response.trim())) {
+    return Number(response) > 0;
+  }
+  return false;
+};
 
 interface TruncatedNotificationMessageProps {
   message: string;
@@ -87,28 +155,54 @@ const TruncatedNotificationMessage: React.FC<TruncatedNotificationMessageProps> 
 
 export const NotificationTable: React.FC = () => {
   const navigate = useNavigate();
-  const [notifications, setNotifications] = useState<SystemNotification[]>(() =>
-    nominationService.getNotifications()
-  );
+  const userID = useAuthStore((state) => state.userId);
+  const [notifications, setNotifications] = useState<SystemNotification[]>([]);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [search, setSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refreshNotifications = () => {
-    setNotifications(nominationService.getNotifications());
-  };
-
   useEffect(() => {
-    refreshNotifications();
-    const timer = setTimeout(() => setIsLoading(false), 300);
-    window.addEventListener("easyapprove_notifications_updated", refreshNotifications);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("easyapprove_notifications_updated", refreshNotifications);
+    let cancelled = false;
+    const loadNotifications = async () => {
+      setIsLoading(true);
+      if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
+        setNotifications([]);
+        setIsLoading(false);
+        toast.error("Unable to load notifications: logged-in user ID is missing.");
+        return;
+      }
+
+      try {
+        const response = await fetchNotificationLog(userID, {
+          isUnRead: filter === "all",
+        });
+        const notificationsByID = new Map<string, SystemNotification>();
+        getNotificationRecords(response).forEach((record) => {
+          const notification = mapNotification(record);
+          if (notification?.id) notificationsByID.set(notification.id, notification);
+        });
+        const loadedNotifications = [...notificationsByID.values()]
+          .sort((a, b) => Number(b.id) - Number(a.id));
+
+        if (!cancelled) setNotifications(loadedNotifications);
+      } catch (error) {
+        console.error("Fetch Notifications Error:", error);
+        if (!cancelled) {
+          setNotifications([]);
+          toast.error("Unable to load notifications.");
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
     };
-  }, []);
+
+    void loadNotifications();
+    return () => {
+      cancelled = true;
+    };
+  }, [filter, userID]);
 
   // Reset to page 1 whenever filter or search changes
   const handleFilterChange = (newFilter: "all" | "unread") => {
@@ -118,10 +212,51 @@ export const NotificationTable: React.FC = () => {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const handleMarkAsRead = (id?: string) => {
-    if (!id) return;
-    nominationService.markNotificationRead(id);
-    toast.success("Notification marked as read.");
+  const handleMarkAsRead = async (id?: string) => {
+    const notificationID = Number(id);
+    if (!Number.isInteger(notificationID) || notificationID <= 0) return;
+
+    try {
+      const result = await saveNotificationRead(userID ?? undefined, [notificationID]);
+      if (!isSuccessfulReadResponse(result)) {
+        throw new Error("The notification could not be marked as read.");
+      }
+      setNotifications((current) => filter === "unread"
+        ? current.filter((notification) => notification.id !== id)
+        : current.map((notification) => notification.id === id
+          ? { ...notification, read: true }
+          : notification)
+      );
+      window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
+      toast.success("Notification marked as read.");
+    } catch (error) {
+      console.error("Mark Notification Read Error:", error);
+      toast.error(error instanceof Error ? error.message : "The notification could not be marked as read.");
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    const notificationIDs = notifications
+      .filter((notification) => !notification.read)
+      .map((notification) => Number(notification.id))
+      .filter((notificationID) => Number.isInteger(notificationID) && notificationID > 0);
+    if (notificationIDs.length === 0) return;
+
+    try {
+      const result = await saveNotificationRead(userID ?? undefined, notificationIDs);
+      if (!isSuccessfulReadResponse(result)) {
+        throw new Error("Notifications could not be marked as read.");
+      }
+      setNotifications((current) => filter === "unread"
+        ? []
+        : current.map((notification) => ({ ...notification, read: true }))
+      );
+      window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
+      toast.success("All notifications marked as read.");
+    } catch (error) {
+      console.error("Mark All Notifications Read Error:", error);
+      toast.error(error instanceof Error ? error.message : "Notifications could not be marked as read.");
+    }
   };
 
   const handleViewDetails = (notif: SystemNotification) => {
@@ -325,17 +460,28 @@ export const NotificationTable: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Search */}
-          <div className="w-full sm:w-64 md:w-72">
-            <TableSearch
-              value={search}
-              onChange={(val) => {
-                setSearch(val);
-                setCurrentPage(1);
-              }}
-              placeholder="Search notifications..."
-              allowClear
-            />
+          {/* Right: Read action and search */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <button
+              type="button"
+              onClick={handleMarkAllAsRead}
+              disabled={unreadCount === 0}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <CheckCheck className="w-4 h-4 text-blue-600" />
+              <span>Mark All as Read</span>
+            </button>
+            <div className="w-full sm:w-64 md:w-72">
+              <TableSearch
+                value={search}
+                onChange={(val) => {
+                  setSearch(val);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search notifications..."
+                allowClear
+              />
+            </div>
           </div>
         </div>
 
