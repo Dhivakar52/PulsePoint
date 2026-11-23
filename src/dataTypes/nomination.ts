@@ -63,6 +63,8 @@ export interface TimelineEvent {
   at: string | number;
   note?: string;
   status?: string;
+  actionTypeId?: number;
+  requestLogId?: number;
 }
 
 export interface ClarificationRecord {
@@ -89,12 +91,12 @@ export interface DecisionRecord {
 
 export interface ReassignmentItem {
   at: string | number;
-  oldNumber: string;
-  newNumber: string;
+  oldNumber?: string;
+  newNumber?: string;
   fromName: string;
-  fromEmail: string;
+  fromEmail?: string;
   toName: string;
-  toEmail: string;
+  toEmail?: string;
   toGroup?: string;
   reason: string;
   deadline?: string;
@@ -187,13 +189,16 @@ export interface Nomination {
   deadline?: string;
   budgetAllocated?: number | string;
   amountBudgeted?: number | string;
+  allocatedAmount?: number | string;
   isBudgeted?: string;
   budgeted?: string;
+  budgetedID?: number;
   extraReason?: string;
   reasonForExtraExpense?: string;
   approverName?: string;
   approverEmail?: string;
   requesterName?: string;
+  requesterDesignation?: string;
   requesterEmail?: string;
   createdAt?: string | number;
   updatedAt?: string | number;
@@ -226,11 +231,19 @@ export interface Nomination {
   RequestCategory?: string;
   RequestStatus?: string;
   StatusID?: number;
+  StatusByID?: number;
+  StatusBy?: string;
+  StatusReason?: string;
+  StatusAt?: string;
   SubmissionDate?: string;
   DeadlineDate?: string;
   DeadlineStatus?: string;
+  TenantID?: number;
   AssignedTo?: string;
+  AssignedToID?: number;
   AssignedToEmail?: string;
+  NoofReassigned?: number;
+  BudgetValue?: string;
   TotalCount?: number;
 }
 

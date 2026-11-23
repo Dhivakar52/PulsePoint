@@ -32,6 +32,39 @@ function fmtINR(val: unknown): string {
   return "₹ " + num.toLocaleString("en-IN");
 }
 
+function isRequestActionSuccess(response: unknown): boolean {
+  let value = response;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (typeof value === "number") return Number.isInteger(value) && value >= 1;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (/^-?\d+$/.test(trimmed)) return Number(trimmed) >= 1;
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          value = JSON.parse(trimmed) as unknown;
+          continue;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+    if (Array.isArray(value)) {
+      value = value[0];
+      continue;
+    }
+    if (!value || typeof value !== "object") return false;
+
+    const record = value as Record<string, unknown>;
+    const resultKey = Object.keys(record).find((key) =>
+      ["result", "data"].includes(key.toLowerCase())
+    );
+    if (!resultKey) return false;
+    value = record[resultKey];
+  }
+  return false;
+}
+
 // Format date helper
 function fmtDate(val: unknown): string {
   if (!val) return "—";
@@ -42,6 +75,9 @@ function fmtDate(val: unknown): string {
 // Format date-time helper
 function fmtDateTime(val: unknown): string {
   if (!val) return "—";
+  if (typeof val === "string" && /^\d{1,2}-\d{1,2}-\d{4}\s+\d{1,2}:\d{2}\s+[AP]M$/i.test(val.trim())) {
+    return val.trim();
+  }
   try {
     const d = parseDate(val as string | number | Date);
     if (!d) return String(val);
@@ -152,7 +188,14 @@ const getApiValue = (record: RequestApiRecord, ...keys: string[]): unknown => {
 };
 
 const getApiArray = (record: RequestApiRecord, ...keys: string[]): unknown[] => {
-  const value = getApiValue(record, ...keys);
+  let value = getApiValue(record, ...keys);
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return [];
+    }
+  }
   return Array.isArray(value) ? value : [];
 };
 
@@ -194,12 +237,47 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
 
   const getValue = (...keys: string[]) =>
     getApiValue(requestRecord, ...keys) ?? getApiValue(root, ...keys);
-  const requesterName = String(getValue("Requester", "RequesterName", "RequestedByName") ?? "");
+  const actualRequestId = Number(getValue("RequestID")) || requestId;
+  const requesterName = String(getValue("RequesterName", "Requester", "RequestedByName") ?? "");
   const requesterEmail = String(getValue("RequesterEmail", "RequestedByEmail") ?? "");
+  const requesterDesignation = String(getValue("RequesterDesignation", "Designation") ?? "");
   const requesterOrg = String(getValue("RequesterOrg", "Department", "TenantName", "Entity") ?? "");
   const category = String(getValue("RequestCategory", "RequestCategoryName", "Category") ?? "");
   const assignedTo = String(getValue("AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
   const assignedToEmail = String(getValue("AssignedToEmail", "ApproverEmail") ?? "");
+  const requestLog = getApiArray(root, "RequestLog").filter(
+    (item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item)
+  );
+  const timeline = requestLog.length > 0
+    ? requestLog.map((item) => ({
+      action: String(getApiValue(item, "ActionName") ?? "Request updated"),
+      by: String(getApiValue(item, "ActionBy") ?? "—"),
+      at: String(getApiValue(item, "ActionAt") ?? ""),
+      status: String(getApiValue(item, "ActionName") ?? ""),
+      actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
+      requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
+    }))
+    : getApiArray(root, "Timeline", "RequestTimeline") as Nomination["timeline"];
+  const clarificationRecords = getApiArray(root, "ClarificationComments")
+    .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
+    .map((item) => ({
+      by: String(getApiValue(item, "ClarifyCommentedBy") ?? "—"),
+      text: String(getApiValue(item, "ClarificationDetails") ?? ""),
+      at: String(getApiValue(item, "ClarifyCommentedAt") ?? ""),
+    }))
+    .filter((item) => item.text.trim() !== "");
+  const reassignmentRecords = getApiArray(root, "RessignmentDetails", "ReassignmentDetails")
+    .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
+    .map((item) => ({
+      at: String(getApiValue(item, "AssignedAt") ?? ""),
+      fromName: String(getApiValue(item, "AssignedBy") ?? "—"),
+      fromEmail: String(getApiValue(item, "AssignedByEmail") ?? ""),
+      toName: String(getApiValue(item, "AssignedTo") ?? "—"),
+      toEmail: String(getApiValue(item, "AssignedToEmail") ?? ""),
+      oldNumber: String(getApiValue(item, "OldRequestNo") ?? ""),
+      newNumber: String(getApiValue(item, "NewRequestNo") ?? ""),
+      reason: String(getApiValue(item, "ReassignedReason", "StatusReason") ?? ""),
+    }));
   const attachmentRecords = getApiArray(
     root,
     "SupportingDocuments",
@@ -232,8 +310,8 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     .join(", ");
 
   return {
-    id: String(requestId),
-    RequestID: requestId,
+    id: String(actualRequestId),
+    RequestID: actualRequestId,
     number: String(getValue("RequestNo", "RequestNumber") ?? ""),
     title: String(getValue("Title") ?? ""),
     category,
@@ -242,12 +320,14 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     amount: rawAmount as number | string | undefined,
     amountBudgeted: rawAllocatedAmount as number | string | undefined,
     budgetAllocated: rawAllocatedAmount as number | string | undefined,
-    budgeted: String(getValue("BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
-    isBudgeted: String(getValue("BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
+    allocatedAmount: rawAllocatedAmount as number | string | undefined,
+    budgeted: String(getValue("BudgetValue", "BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
+    isBudgeted: String(getValue("BudgetValue", "BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
+    budgetedID: Number(getValue("BudgetedID")) || undefined,
     details: String(getValue("RequestDetails", "Details") ?? ""),
     description: String(getValue("Description") ?? ""),
-    promisedDeliverable: String(getValue("PromisedDeliverable", "ExpectedDeliverable") ?? ""),
-    expectedDeliverable: String(getValue("ExpectedDeliverable", "PromisedDeliverable") ?? ""),
+    promisedDeliverable: String(getValue("Description", "PromisedDeliverable", "ExpectedDeliverable") ?? ""),
+    expectedDeliverable: String(getValue("Description", "ExpectedDeliverable", "PromisedDeliverable") ?? ""),
     reason: String(getValue("RequestReason", "Reason") ?? ""),
     businessCase: String(getValue("BusinessCase") ?? ""),
     extraReason: String(getValue("ExtraExpenseReason", "ReasonForExtraExpense") ?? ""),
@@ -256,6 +336,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     department: requesterOrg,
     entity: requesterOrg,
     requesterName,
+    requesterDesignation,
     nominee: requesterName,
     requesterEmail,
     nomineeEmail: requesterEmail,
@@ -271,11 +352,30 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     version: rawVersion > 0 ? rawVersion : undefined,
     attachments,
     supportingDocuments: attachments,
-    timeline: getApiArray(root, "Timeline", "RequestTimeline") as Nomination["timeline"],
+    timeline,
+    clarifications: clarificationRecords,
+    clarification: clarificationRecords.length > 0
+      ? {
+        by: clarificationRecords[clarificationRecords.length - 1].by,
+        text: clarificationRecords[clarificationRecords.length - 1].text,
+        at: clarificationRecords[clarificationRecords.length - 1].at,
+      }
+      : undefined,
+    reassignments: reassignmentRecords,
     comments: getApiArray(root, "Comments", "RequestComments") as Nomination["comments"],
     approvalRef: String(getValue("ApprovalRef", "ApprovalReference") ?? ""),
     withdrawReason: String(getValue("WithdrawReason", "WithdrawalReason") ?? ""),
     RequestCategoryID: Number(getValue("RequestCategoryID", "CategoryID")) || undefined,
+    StatusID: Number(getValue("StatusID")) || undefined,
+    StatusByID: Number(getValue("StatusByID")) || undefined,
+    StatusBy: String(getValue("StatusBy") ?? ""),
+    StatusReason: String(getValue("StatusReason") ?? ""),
+    StatusAt: String(getValue("StatusAt") ?? ""),
+    TenantID: Number(getValue("TenantID")) || undefined,
+    AssignedToID: Number(getValue("AssignedToID")) || undefined,
+    reassignCount: Number(getValue("NoofReassigned")) || 0,
+    TotalCount: Number(getValue("TotalCount")) || undefined,
+    BudgetValue: getValue("BudgetValue") as string | undefined,
   };
 }
 
@@ -769,12 +869,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const isWithdrawn = normalizedStatus.includes("withdraw");
 
   // Clarification events from timeline
-  const clarifyEvents = (effectiveItem.timeline || []).filter(
-    (ev: { action?: string; by?: string; at?: string | number; note?: string }) =>
-      ev.action === "Clarification Requested" ||
-      ev.action === "Clarification Provided" ||
-      ev.action?.toLowerCase().includes("clarification")
-  );
+  const clarifyEvents = effectiveItem.clarifications?.length
+    ? effectiveItem.clarifications.map((item) => ({
+      by: item.by,
+      at: item.at,
+      note: item.text,
+    }))
+    : (effectiveItem.timeline || []).filter(
+      (ev: { action?: string; by?: string; at?: string | number; note?: string }) =>
+        ev.action === "Clarification Requested" ||
+        ev.action === "Clarification Provided" ||
+        ev.action?.toLowerCase().includes("clarification")
+    );
 
   // Copy ID
   const handleCopyId = () => {
@@ -833,6 +939,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     });
   };
 
+  const getActionRequestId = (): number => {
+    const routeRequestId = Number(id);
+    const requestId = Number(req.RequestID ?? (routeRequestId > 0 ? routeRequestId : req.id));
+    return Number.isInteger(requestId) && requestId > 0 ? requestId : 0;
+  };
+
   // Approve Submit (Direct - No OTP)
   const handleApproveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -841,7 +953,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       return;
     }
     setIsSubmittingApprove(true);
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      setApproveError("Request not found.");
+      setIsSubmittingApprove(false);
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -859,21 +976,21 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: mapSupportingDocsToAttachments(approveFiles, apiRequestId, currentUserId),
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.APPROVE, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.APPROVE, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or approval could not be saved.");
     } catch (err) {
       console.error("Save Approve Action Error:", err);
+      setApproveError(err instanceof Error ? err.message : "Approval could not be saved.");
+      setIsSubmittingApprove(false);
+      return;
     }
 
-    const res = nominationService.wfApprove(req.id, approveRemarks.trim(), currentUserName, approveFiles);
     setIsSubmittingApprove(false);
-    if (res.success) {
-      setModalType(null);
-      setApproveFiles([]);
-      toast.success("Approved");
-      loadData();
-    } else {
-      setApproveError(res.error || "Approval failed.");
-    }
+    setModalType(null);
+    setApproveFiles([]);
+    setApproveError("");
+    toast.success("Approved");
+    loadData();
   };
 
   // Reject Submit
@@ -884,7 +1001,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       return;
     }
     setIsSubmittingReject(true);
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      setRejectError("Request not found.");
+      setIsSubmittingReject(false);
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -902,21 +1024,21 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: mapSupportingDocsToAttachments(rejectFiles, apiRequestId, currentUserId),
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.REJECT, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.REJECT, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or rejection could not be saved.");
     } catch (err) {
       console.error("Save Reject Action Error:", err);
+      setRejectError(err instanceof Error ? err.message : "Rejection could not be saved.");
+      setIsSubmittingReject(false);
+      return;
     }
 
-    const res = nominationService.wfReject(req.id, rejectReason.trim(), rejectFiles, currentUserName);
     setIsSubmittingReject(false);
-    if (res.success) {
-      setModalType(null);
-      setRejectFiles([]);
-      toast.error(`Request ${req.number || req.id} has been rejected.`);
-      loadData();
-    } else {
-      setRejectError(res.error || "Rejection failed.");
-    }
+    setModalType(null);
+    setRejectFiles([]);
+    setRejectError("");
+    toast.success(`Request ${req.number || req.id} has been rejected.`);
+    loadData();
   };
 
   // Clarify Submit (Direct - No OTP)
@@ -927,7 +1049,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       return;
     }
     setIsSubmittingClarify(true);
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      setClarifyError("Request not found.");
+      setIsSubmittingClarify(false);
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -949,24 +1076,23 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: mapSupportingDocsToAttachments(clarifyFiles, apiRequestId, currentUserId),
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.CLARIFICATION, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.CLARIFICATION, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or clarification could not be saved.");
     } catch (err) {
       console.error("Save Clarification Action Error:", err);
+      setClarifyError(err instanceof Error ? err.message : "Clarification could not be saved.");
+      setIsSubmittingClarify(false);
+      return;
     }
 
-    const res = nominationService.wfClarify(req.id, clarifyText.trim(), clarifyComments.trim(), currentUserName, clarifyFiles);
     setIsSubmittingClarify(false);
-    if (res.success) {
-      setModalType(null);
-      setClarifyText("");
-      setClarifyComments("");
-      setClarifyError("");
-      setClarifyFiles([]);
-      toast.warning(`Clarification requested from ${req.nominee || "—"}.`);
-      loadData();
-    } else {
-      setClarifyError(res.error || "Failed to submit clarification.");
-    }
+    setModalType(null);
+    setClarifyText("");
+    setClarifyComments("");
+    setClarifyError("");
+    setClarifyFiles([]);
+    toast.warning(`Clarification requested from ${req.nominee || "—"}.`);
+    loadData();
   };
 
   // Reassign Group Change
@@ -1005,7 +1131,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     setIsSubmittingReassign(true);
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      setReassignErrors({ form: "Request not found." });
+      setIsSubmittingReassign(false);
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
     const match = reassignUsersList.find((a) => a.Email.toLowerCase() === reassignEmail.toLowerCase());
     const assignedToId = match?.UserID ? Number(match.UserID) : 0;
@@ -1025,29 +1156,21 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: mapSupportingDocsToAttachments(reassignFiles, apiRequestId, currentUserId),
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.DELEGATED, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.DELEGATED, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or reassignment could not be saved.");
     } catch (err) {
       console.error("Save Delegated Action Error:", err);
+      setReassignErrors({ form: err instanceof Error ? err.message : "Reassignment could not be saved." });
+      setIsSubmittingReassign(false);
+      return;
     }
 
-    const res = nominationService.wfReassign(req.id, {
-      group: reassignGroup,
-      email: reassignEmail,
-      name: reassignName,
-      deadline: reassignDeadline,
-      reason: reassignReason.trim(),
-      files: reassignFiles,
-    }, currentUserName);
     setIsSubmittingReassign(false);
-
-    if (res.success) {
-      setModalType(null);
-      setReassignFiles([]);
-      toast.success(`Approval delegated to ${reassignName} (Reference: ${res.nomination?.number}).`);
-      loadData();
-    } else {
-      setReassignErrors({ form: res.error || "Reassignment failed." });
-    }
+    setModalType(null);
+    setReassignFiles([]);
+    setReassignErrors({});
+    toast.success(`Approval delegated to ${reassignName}.`);
+    loadData();
   };
 
   // Withdraw Submit
@@ -1057,7 +1180,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       setWithdrawError("Please enter a mandatory withdrawal reason.");
       return;
     }
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      setWithdrawError("Request not found.");
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -1075,24 +1202,27 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: [],
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.WITHDRAW, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.WITHDRAW, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or withdrawal could not be saved.");
     } catch (err) {
       console.error("Save Withdraw Action Error:", err);
+      setWithdrawError(err instanceof Error ? err.message : "Withdrawal could not be saved.");
+      return;
     }
 
-    const res = nominationService.wfWithdraw(req.id, withdrawReason.trim());
-    if (res.success) {
-      setModalType(null);
-      toast.warning(`Request ${req.number || req.id} has been withdrawn.`);
-      loadData();
-    } else {
-      setWithdrawError(res.error || "Withdrawal failed.");
-    }
+    setModalType(null);
+    setWithdrawError("");
+    toast.warning(`Request ${req.number || req.id} has been withdrawn.`);
+    loadData();
   };
 
   // Remind Submit
   const handleRemindSubmit = async () => {
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      toast.error("Request not found.");
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -1112,19 +1242,25 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: [],
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.REMAINDER_INT, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.REMAINDER_INT, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or reminder could not be saved.");
     } catch (err) {
       console.error("Save Remainder Action Error:", err);
+      toast.error(err instanceof Error ? err.message : "Reminder could not be saved.");
+      return;
     }
 
-    nominationService.wfRemind(req.id);
     setModalType(null);
     toast.success(`Reminder recorded for ${req.approverName || "approver"}.`);
   };
 
   // Reopen for modify
   const handleStartModify = async () => {
-    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const apiRequestId = getActionRequestId();
+    if (apiRequestId <= 0) {
+      toast.error("Request not found.");
+      return;
+    }
     const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
 
     try {
@@ -1142,12 +1278,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         attachments: [],
       };
 
-      await saveRequestActions(REQUEST_ACTION_TYPES.UNDER_MODIFICATION, payload);
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.UNDER_MODIFICATION, payload);
+      if (!isRequestActionSuccess(result)) throw new Error("Request not found or modification action could not be saved.");
     } catch (err) {
       console.error("Save Under Modification Action Error:", err);
+      toast.error(err instanceof Error ? err.message : "Modification action could not be saved.");
+      return;
     }
 
-    nominationService.wfStartModify(req.id, currentUserName);
     navigate(`/modify/${req.RequestID || req.id}`);
   };
 
@@ -1780,7 +1918,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <i className="fa-solid fa-arrow-right-arrow-left text-indigo-600"></i> Delegation &amp; Reassignment
                   </h2>
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {effectiveItem.reassignCount || 1} of 2 used
+                    {effectiveItem.reassignCount ?? effectiveItem.reassignments.length} of 2 used
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -1788,16 +1926,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
                       <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
                         <span>{fmtDateTime(r.at)}</span>
-                        <span className="font-bold text-slate-700">
-                          {r.oldNumber} → {r.newNumber}
-                        </span>
+                        {(r.oldNumber || r.newNumber) && (
+                          <span className="font-bold text-slate-700">
+                            {r.oldNumber} → {r.newNumber}
+                          </span>
+                        )}
                       </div>
                       <div className="text-slate-800 font-medium">
                         <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
                         <i className="fa-solid fa-arrow-right text-[10px] text-slate-400 mx-1.5"></i>
                         <span className="text-slate-500">To:</span> <b>{r.toName}</b>
                       </div>
-                      <div className="text-slate-600 mt-1 italic">"{r.reason}"</div>
+                      {r.reason && <div className="text-slate-600 mt-1 italic">"{r.reason}"</div>}
                     </div>
                   ))}
                 </div>
@@ -2136,11 +2276,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     {getInitials(effectiveItem.nominee || effectiveItem.assignedEmployee)}
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
-                    <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {effectiveItem.nominee || effectiveItem.assignedEmployee || "—"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
-                        {effectiveItem.department || "—"}
-                      </span>
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-slate-900 truncate">
+                        {effectiveItem.nominee || effectiveItem.assignedEmployee || "—"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                          {effectiveItem.department || "—"}
+                        </span>
+                      </h3>
+                      {effectiveItem.requesterDesignation && (
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {effectiveItem.requesterDesignation}
+                        </p>
+                      )}
+                    </div>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
                       {effectiveItem.nomineeEmail || effectiveItem.originalSubmitter || "—"}
                     </p>

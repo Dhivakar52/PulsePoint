@@ -6,8 +6,20 @@ import {
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
-import { nominationService } from '../services/nominationService';
+import {
+  fetchApprovalUsers,
+  fetchNotificationLog,
+  parseApiResponse,
+  type RequestListItem,
+} from '../services/servicesApi';
 import { useAuthStore } from '../store/useAuthStore';
+
+type NotificationApiRecord = Record<string, unknown>;
+
+const getApiField = (record: NotificationApiRecord, field: string): unknown => {
+  const entry = Object.entries(record).find(([key]) => key.toLowerCase() === field.toLowerCase());
+  return entry?.[1];
+};
 
 export interface SidebarProps {
   isCollapsed: boolean;
@@ -26,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const userRole = useAuthStore((state) => state.userRole);
   const roleId = useAuthStore((state) => state.roleId);
   const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
+  const userID = useAuthStore((state) => state.userId);
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
   const baseMenu = getFilteredMenu(userRole, roleId);
@@ -35,44 +48,65 @@ export const Sidebar: React.FC<SidebarProps> = ({
     location.pathname.startsWith('/admin-setting') || location.pathname.startsWith('/profile-card')
   );
   const [pendingCount, setPendingCount] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    const updateCounts = () => {
-      try {
-        const noms = nominationService.getNominations();
-        let pending = 0;
-        const cleanEmail = userEmail.toLowerCase().trim();
-        if (userRole === 'admin') {
-          pending = noms.filter((n) => n.status === 'Pending' || n.status === 'In Review').length;
-        } else {
-          pending = noms.filter(
-            (n) =>
-              (n.status === 'Pending' || n.status === 'In Review' || n.status === 'Clarification Required') &&
-              ((n.approverEmail?.toLowerCase() === cleanEmail) ||
-                (n.managerEmail?.toLowerCase() === cleanEmail) ||
-                (cleanEmail.includes('approver') && (n.approverName?.toLowerCase().includes('approver') || n.approverName?.toLowerCase().includes('karthik'))) ||
-                (n.reassignments || []).some((re) => re.toEmail?.toLowerCase().trim() === cleanEmail) ||
-                (n.reassignmentHistory || []).some((rh) => rh.newOwner?.toLowerCase().trim() === cleanEmail))
-          ).length;
-        }
-        setPendingCount(pending);
+    let cancelled = false;
+    const updateCounts = async () => {
+      const currentUserID = Number(userID);
+      if (!Number.isInteger(currentUserID) || currentUserID <= 0) {
+        setPendingCount(0);
+        setUnreadCount(0);
+        return;
+      }
 
-        const notifs = nominationService.getNotifications();
-        setUnreadCount(notifs.length > 0 ? notifs.length : 3);
-      } catch (e) {
-        console.error(e);
+      const [approvalResult, notificationResult] = await Promise.allSettled([
+        fetchApprovalUsers(currentUserID, { pageNo: 1, recordCount: 1000 }),
+        fetchNotificationLog(currentUserID, { isUnRead: false }),
+      ]);
+      if (cancelled) return;
+
+      if (approvalResult.status === 'fulfilled') {
+        const approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
+        const pending = approvalRecords.filter((request) => {
+          const status = String(request.RequestStatus ?? '').toLowerCase();
+          return status.includes('pending') ||
+            status.includes('review') ||
+            status.includes('re-assign') ||
+            status.includes('modification') ||
+            status.includes('clarif');
+        }).length;
+        setPendingCount(pending);
+      } else {
+        console.error('Unable to fetch approval badge count:', approvalResult.reason);
+        setPendingCount(0);
+      }
+
+      if (notificationResult.status === 'fulfilled') {
+        const notificationRecords = parseApiResponse<NotificationApiRecord>(notificationResult.value);
+        const totalCount = Number(getApiField(notificationRecords[0] ?? {}, 'TotalRowCount'));
+        const unreadTotal = Number.isInteger(totalCount) && totalCount >= 0
+          ? totalCount
+          : notificationRecords.filter((record) => {
+            const isRead = String(getApiField(record, 'IsRead') ?? '').toLowerCase();
+            return isRead === 'no' || isRead === 'false' || isRead === '0';
+          }).length;
+        setUnreadCount(unreadTotal);
+      } else {
+        console.error('Unable to fetch unread notification badge count:', notificationResult.reason);
+        setUnreadCount(0);
       }
     };
 
-    updateCounts();
+    void updateCounts();
     window.addEventListener('easyapprove_nominations_updated', updateCounts);
     window.addEventListener('easyapprove_notifications_updated', updateCounts);
     return () => {
+      cancelled = true;
       window.removeEventListener('easyapprove_nominations_updated', updateCounts);
       window.removeEventListener('easyapprove_notifications_updated', updateCounts);
     };
-  }, [userRole, userEmail]);
+  }, [userID]);
 
   const isSearching = search.trim().length > 0;
 
