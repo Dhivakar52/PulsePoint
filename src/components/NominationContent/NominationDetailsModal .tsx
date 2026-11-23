@@ -20,8 +20,8 @@ import {
 import type Nomination from "@/dataTypes/nomination";
 import type { NominationStatus } from "@/dataTypes/nomination";
 import { nominationService } from "@/services/nominationService";
-import type { UserRole } from "@/dataTypes/roles";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { useAuthStore } from "@/store/useAuthStore";
 
 interface NominationDetailsProps {
   isOpen: boolean;
@@ -45,10 +45,10 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
   );
   const [reviewNote, setReviewNote] = useState("");
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const currentRole = useAuthStore((state) => state.userRole) || "user";
 
   if (!nomination) return null;
 
-  const currentRole = (localStorage.getItem("userRole") as UserRole) || "user";
   const canApprove = currentRole === "admin" || currentRole === "user";
 
   const handleUpdateStatus = (newStatus: NominationStatus) => {

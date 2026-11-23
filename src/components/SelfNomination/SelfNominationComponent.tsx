@@ -5,7 +5,9 @@ import {
   X,
   UploadCloud,
   ArrowLeft,
+  Eye,
 } from 'lucide-react';
+import FilePreviewModal from './FilePreviewModal';
 import {
   type BudgetOption,
   formatINR,
@@ -17,6 +19,7 @@ import { toast } from '@/components/ui/sonner';
 import { DatePicker } from '@/components/ui/date-picker';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { formatToISO, parseDate } from '@/lib/utils';
+import { REQUEST_FIELD_IDS } from '@/constants/requestFieldConstants';
 import {
   fetchTenants,
   fetchUsersCC,
@@ -27,11 +30,14 @@ import {
   parseApiResponse,
   type DropdownItem,
   type SaveRequestModel,
+  type ApiTenant,
 } from '@/services/servicesApi';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export default function SelfNominationComponent() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  const authUserId = useAuthStore((state) => state.userId);
 
   const [editReq, setEditReq] = useState<Nomination | null>(null);
   const isEditMode = Boolean(id && editReq);
@@ -41,9 +47,9 @@ export default function SelfNominationComponent() {
     if (window.history.length > 1) {
       navigate(-1);
     } else if (editReq) {
-      navigate(`/my-nominations/${editReq.number || editReq.id}`);
+      navigate(`/my-request/${editReq.number || editReq.id}`);
     } else {
-      navigate('/my-nominations');
+      navigate('/my-request');
     }
   };
 
@@ -68,12 +74,12 @@ export default function SelfNominationComponent() {
   const [reason, setReason] = useState('');
   // 7. Request Category
   const [approvalType, setApprovalType] = useState('Expense Request');
-  const [categoryID, setCategoryID] = useState(0);
+  const [categoryID, setCategoryID] = useState<number>(0);
   // 8. Expected Amount
   const [amount, setAmount] = useState<string>('');
   // 9. Is This Budgeted in FY Allocation?
   const [budgeted, setBudgeted] = useState<BudgetOption>('Yes');
-  const [budgetedID, setBudgetedID] = useState(0);
+  const [budgetedID, setBudgetedID] = useState<number>(0);
   // 10. Amount Budgeted (INR)
   const [amountBudgeted, setAmountBudgeted] = useState<string>('');
   // Reason for Extra Expense
@@ -82,6 +88,7 @@ export default function SelfNominationComponent() {
   const [deadline, setDeadline] = useState(getMinDeadlineDate(2));
   // 11. Supporting Files
   const [files, setFiles] = useState<SupportingDocument[]>([]);
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
 
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -91,8 +98,12 @@ export default function SelfNominationComponent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Dynamic dropdown lists from backend APIs
-  const [groupsList, setGroupsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
+  const [groupsList, setGroupsList] = useState<ApiTenant[]>([]);
+  const [isGroupsLoading, setIsGroupsLoading] = useState(false);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [usersCCList, setUsersCCList] = useState<Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>>([]);
+  const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
+  const [statusID, setStatusID] = useState<number>(0);
   const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
   const [budgetOptions, setBudgetOptions] = useState<DropdownItem[]>([]);
   const [toSearchText, setToSearchText] = useState('');
@@ -102,23 +113,79 @@ export default function SelfNominationComponent() {
   useEffect(() => {
     let isMounted = true;
     const loadDropdownData = async () => {
+      setIsGroupsLoading(true);
+      setGroupsError(null);
       try {
-        const [groupsRes, catRes, budgetRes] = await Promise.all([
-          fetchTenants(),
-          fetchDropdown({ dropDownID: 2 }),
-          fetchDropdown({ dropDownID: 3 }),
+        const [groupsRes, statusRes, catRes, budgetRes] = await Promise.allSettled([
+          fetchTenants({ pageNo: 1, recordCount: 100 }),
+          fetchDropdown(REQUEST_FIELD_IDS.STATUS),
+          fetchDropdown(REQUEST_FIELD_IDS.REQUEST_CATEGORY),
+          fetchDropdown(REQUEST_FIELD_IDS.BUDGETED_STATUS),
         ]);
-        if (isMounted) {
-          const parsedGroups = parseApiResponse<{ TenantID: number; TenantName: string }>(groupsRes);
-          const parsedCats = parseApiResponse<DropdownItem>(catRes);
-          const parsedBudgets = parseApiResponse<DropdownItem>(budgetRes);
+        if (!isMounted) return;
 
-          if (parsedGroups.length > 0) setGroupsList(parsedGroups);
-          if (parsedCats.length > 0) setCategoryOptions(parsedCats);
-          if (parsedBudgets.length > 0) setBudgetOptions(parsedBudgets);
+        if (groupsRes.status === 'fulfilled') {
+          const parsedGroups = parseApiResponse<ApiTenant>(groupsRes.value);
+          setGroupsList(parsedGroups);
+        } else {
+          console.error("Failed to load tenants:", groupsRes.reason);
+          setGroupsError("Unable to load groups.");
+          toast.error("Unable to load groups.");
+        }
+
+        if (statusRes.status === 'fulfilled') {
+          const parsedStatuses = parseApiResponse<DropdownItem>(statusRes.value);
+          if (parsedStatuses.length > 0) {
+            setStatusOptions(parsedStatuses);
+            setStatusID((prev) => {
+              if (prev > 0) return prev;
+              const pendingOpt = parsedStatuses.find(
+                (s) => s.Name.toLowerCase() === 'pending' || s.Name.toLowerCase().includes('pending')
+              ) || parsedStatuses[0];
+              return pendingOpt ? pendingOpt.ID : 0;
+            });
+          }
+        } else {
+          console.error("Failed to load status dropdown:", statusRes.reason);
+        }
+
+        if (catRes.status === 'fulfilled') {
+          const parsedCats = parseApiResponse<DropdownItem>(catRes.value);
+          if (parsedCats.length > 0) {
+            setCategoryOptions(parsedCats);
+            setCategoryID((prev) => {
+              const matched = parsedCats.find(
+                (opt) => (prev > 0 && opt.ID === prev) || opt.Name.toLowerCase() === approvalType.toLowerCase()
+              ) || parsedCats[0];
+              if (matched) setApprovalType(matched.Name);
+              return matched ? matched.ID : prev;
+            });
+          }
+        } else {
+          console.error("Failed to load category dropdown:", catRes.reason);
+        }
+
+        if (budgetRes.status === 'fulfilled') {
+          const parsedBudgets = parseApiResponse<DropdownItem>(budgetRes.value);
+          if (parsedBudgets.length > 0) {
+            setBudgetOptions(parsedBudgets);
+            setBudgetedID((prev) => {
+              const matched = parsedBudgets.find(
+                (opt) => (prev > 0 && opt.ID === prev) || opt.Name.toLowerCase() === budgeted.toLowerCase()
+              ) || parsedBudgets[0];
+              if (matched) setBudgeted(matched.Name as BudgetOption);
+              return matched ? matched.ID : prev;
+            });
+          }
+        } else {
+          console.error("Failed to load budget dropdown:", budgetRes.reason);
         }
       } catch (err) {
         console.error("Failed to load nomination form dropdowns:", err);
+      } finally {
+        if (isMounted) {
+          setIsGroupsLoading(false);
+        }
       }
     };
     loadDropdownData();
@@ -136,17 +203,29 @@ export default function SelfNominationComponent() {
   }, [groupsList, groupName]);
 
   useEffect(() => {
+    if (categoryOptions.length === 0) return;
     const matched = categoryOptions.find(
-      (option) => option.Name.toLowerCase() === approvalType.toLowerCase()
+      (option) =>
+        (categoryID > 0 && option.ID === categoryID) ||
+        option.Name.toLowerCase() === approvalType.toLowerCase()
     );
-    setCategoryID(matched?.ID || 0);
+    if (matched) {
+      setCategoryID(matched.ID);
+      setApprovalType(matched.Name);
+    }
   }, [categoryOptions, approvalType]);
 
   useEffect(() => {
+    if (budgetOptions.length === 0) return;
     const matched = budgetOptions.find(
-      (option) => option.Name.toLowerCase() === budgeted.toLowerCase()
+      (option) =>
+        (budgetedID > 0 && option.ID === budgetedID) ||
+        option.Name.toLowerCase() === budgeted.toLowerCase()
     );
-    setBudgetedID(matched?.ID || 0);
+    if (matched) {
+      setBudgetedID(matched.ID);
+      setBudgeted(matched.Name as BudgetOption);
+    }
   }, [budgetOptions, budgeted]);
 
   useEffect(() => {
@@ -225,22 +304,22 @@ export default function SelfNominationComponent() {
 
     let isMounted = true;
     const requestId = Number(id);
-    const userId = Number(localStorage.getItem('UserID') || localStorage.getItem('userID'));
+    const userId = Number(authUserId || 0);
 
     if (!Number.isInteger(requestId) || requestId <= 0) {
       toast.error('Invalid request ID.');
-      navigate('/my-nominations');
+      navigate('/my-request');
       return;
     }
     if (!Number.isInteger(userId) || userId <= 0) {
       toast.error('Missing or invalid logged-in user ID.');
-      navigate('/my-nominations');
+      navigate('/my-request');
       return;
     }
 
     const loadRequest = async () => {
       try {
-        const response = await fetchRequests({ userID: userId, requestID: requestId });
+        const response = await fetchRequests(userId, requestId);
         if (!isMounted) return;
 
         let parsed: unknown = response;
@@ -406,6 +485,8 @@ export default function SelfNominationComponent() {
         if (categoryName) setApprovalType(categoryName);
         setBudgetedID(budgetedId);
         if (budgetName) setBudgeted(budgetName as BudgetOption);
+        const loadedStatusId = Number(getValue('StatusID', 'Status', 'statusID', 'statusId') ?? 0);
+        if (loadedStatusId > 0) setStatusID(loadedStatusId);
 
         const ccResponse =
           (root.CCDetails || root.ccDetails || root.RequestCC || root.requestCC || root.RequestCc || []) as unknown[];
@@ -440,7 +521,7 @@ export default function SelfNominationComponent() {
       } catch (error) {
         console.error('Failed to load request for modify:', error);
         toast.error(error instanceof Error ? error.message : 'Unable to load request.');
-        navigate('/my-nominations');
+        navigate('/my-request');
       }
     };
 
@@ -448,15 +529,15 @@ export default function SelfNominationComponent() {
     return () => {
       isMounted = false;
     };
-  }, [id, navigate]);
+  }, [id, navigate, authUserId]);
 
   // Group change handler (Dependent dropdown logic)
   const handleGroupChange = (selectedGroup: string) => {
     const selectedTenant = groupsList.find(
-      (tenant) => String(tenant.TenantID) === selectedGroup
+      (tenant) => String(tenant.TenantID) === selectedGroup || tenant.TenantName.toLowerCase() === selectedGroup.toLowerCase()
     );
     setGroup(selectedGroup);
-    setGroupName(selectedTenant?.TenantName || '');
+    setGroupName(selectedTenant?.TenantName || selectedGroup);
     if (errors.group) setErrors((prev) => ({ ...prev, group: '' }));
   };
 
@@ -591,6 +672,7 @@ export default function SelfNominationComponent() {
           type: file.type || 'application/octet-stream',
           uploadedAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           dataUrl: typeof reader.result === 'string' ? reader.result : undefined,
+          rawFile: file,
         };
         setFiles((prev) => [...prev, doc]);
       };
@@ -599,6 +681,9 @@ export default function SelfNominationComponent() {
   };
 
   const removeFile = (docId?: string) => {
+    if (previewDoc && (previewDoc.id === docId || previewDoc.name === docId)) {
+      setPreviewDoc(null);
+    }
     setFiles(files.filter((f) => f.id !== docId && f.name !== docId));
   };
 
@@ -661,11 +746,15 @@ export default function SelfNominationComponent() {
 
     setIsSubmitting(true);
 
+    const storeEmail = useAuthStore.getState().userEmail;
+    const storeRole = useAuthStore.getState().userRole;
+    const storeName = useAuthStore.getState().userName;
+
     const currentUserEmail = (
-      localStorage.getItem('userEmail') || (editReq?.requesterEmail) || 'user@srmtech.com'
+      storeEmail || (editReq?.requesterEmail) || 'user@srmtech.com'
     ).trim();
-    const storedRole = (localStorage.getItem('userRole') || 'user').toLowerCase();
-    let currentUserName = localStorage.getItem('userName') || '';
+    const storedRole = (storeRole || 'user').toLowerCase();
+    let currentUserName = storeName || '';
     if (!currentUserName) {
       if (currentUserEmail.toLowerCase().includes('admin') || storedRole === 'admin') {
         currentUserName = 'Demo Admin';
@@ -711,7 +800,7 @@ export default function SelfNominationComponent() {
 
     try {
       const storedUserID = Number(
-        localStorage.getItem('UserID') || localStorage.getItem('userID')
+        useAuthStore.getState().userId || 0
       );
       if (!Number.isInteger(storedUserID) || storedUserID <= 0) {
         throw new Error('Missing or invalid logged-in user ID.');
@@ -737,10 +826,10 @@ export default function SelfNominationComponent() {
         CreatedBy: storedUserID,
         ...(apiRequestID
           ? {
-              AttachmentID: /^\d+$/.test(file.id || '') ? Number(file.id) : 0,
-              RequestID: apiRequestID,
-              UpdatedBy: storedUserID,
-            }
+            AttachmentID: /^\d+$/.test(file.id || '') ? Number(file.id) : 0,
+            RequestID: apiRequestID,
+            UpdatedBy: storedUserID,
+          }
           : {}),
       }));
 
@@ -749,6 +838,9 @@ export default function SelfNominationComponent() {
           ...(apiRequestID ? { RequestID: apiRequestID } : {}),
           RequestedBy: storedUserID,
           AssignedTo: toUserID,
+          Group: effectiveGroupName,
+          Status: statusID || 1,
+          StatusID: statusID || 1,
           RequestCategoryID: categoryID,
           Title: title.trim(),
           RequestDetails: details.trim(),
@@ -833,7 +925,7 @@ export default function SelfNominationComponent() {
         setIsSubmitting(false);
         if (res.success) {
           toast.success(`Request ${editReq.number || editReq.id} resubmitted for sign-off (v${(editReq.version || 1) + 1}).`);
-          navigate(`/my-nominations/${editReq.number || editReq.id}`);
+          navigate(`/my-request/${editReq.number || editReq.id}`);
         } else {
           toast.error(res.error || 'Failed to update request.');
         }
@@ -904,12 +996,12 @@ export default function SelfNominationComponent() {
 
         setIsSubmitting(false);
         toast.success('Approval request submitted successfully!');
-        navigate('/my-nominations');
+        navigate('/my-request');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsSubmitting(false);
       console.error('Failed to submit approval request:', err);
-      toast.error(err?.message || 'Failed to submit approval request.');
+      toast.error(err instanceof Error ? err.message : 'Failed to submit approval request.');
     }
   };
 
@@ -967,7 +1059,26 @@ export default function SelfNominationComponent() {
                 </p>
               </div>
             </div>
-            {isEditMode && editReq && (
+            {statusOptions.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="f-status" className="text-xs font-semibold text-slate-600">
+                  Status
+                </label>
+                <select
+                  id="f-status"
+                  value={statusID}
+                  onChange={(e) => setStatusID(Number(e.target.value))}
+                  className="text-xs py-1.5 px-3 rounded-lg border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
+                >
+                  {statusOptions.map((s) => (
+                    <option key={s.ID} value={s.ID}>
+                      {s.Name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {isEditMode && editReq && statusOptions.length === 0 && (
               <StatusBadge status={editReq.status} className="font-bold text-xs py-1 px-3" />
             )}
           </div>
@@ -982,12 +1093,19 @@ export default function SelfNominationComponent() {
                 id="f-group"
                 value={group}
                 onChange={(e) => handleGroupChange(e.target.value)}
-                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.group
+                disabled={isGroupsLoading}
+                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.group || groupsError
                   ? 'border-rose-400 focus:ring-rose-200'
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               >
-                <option value="">Select Group</option>
+                <option value="">
+                  {isGroupsLoading
+                    ? 'Loading groups...'
+                    : groupsList.length === 0
+                      ? 'No groups available'
+                      : 'Select Group'}
+                </option>
                 {groupsList.map((g) => (
                   <option key={g.TenantID} value={String(g.TenantID)}>
                     {g.TenantName}
@@ -995,6 +1113,9 @@ export default function SelfNominationComponent() {
                 ))}
               </select>
               {errors.group && <p className="text-[11px] text-rose-600 mt-1">{errors.group}</p>}
+              {!errors.group && groupsError && (
+                <p className="text-[11px] text-rose-600 mt-1">{groupsError}</p>
+              )}
             </div>
 
             {/* 2. To */}
@@ -1098,148 +1219,151 @@ export default function SelfNominationComponent() {
 
           {/* 3. Request Title & Request Category */}
           <div className="grid gap-4 sm:grid-cols-2">
-          {/* Request Title */}
-          <div>
-            <label htmlFor="f-title" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Request Title <span className="text-rose-500">*</span>
-            </label>
-            <input
-              id="f-title"
-              type="text"
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
-              }}
-              placeholder="Enter a Title"
-              className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.title
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            />
-            {errors.title && <p className="text-[11px] text-rose-600 mt-1">{errors.title}</p>}
-          </div>
-
-          {/* Request Category */}
-          <div>
-            <label htmlFor="f-type" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Request Category <span className="text-rose-500">*</span>
-            </label>
-            <select
-              id="f-type"
-              value={approvalType}
-              onChange={(e) => {
-                setApprovalType(e.target.value);
-                setCategoryID(
-                  categoryOptions.find((option) => option.Name === e.target.value)?.ID || 0
-                );
-                if (errors.approvalType) setErrors((prev) => ({ ...prev, approvalType: '' }));
-              }}
-              className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.approvalType
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            >
-              {categoryOptions.length === 0 ? (
-                <option value={approvalType}>{approvalType}</option>
-              ) : (
-                categoryOptions.map((t) => (
-                  <option key={t.ID} value={t.Name}>
-                    {t.Name}
-                  </option>
-                ))
-              )}
-            </select>
-            {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
-          </div>
-          </div>
-
-          {/* 6. Details of Request & Promised / Expected Deliverable */}
-          <div className="grid gap-4 sm:grid-cols-2">
-          {/* Details of Request */}
-          <div>
-            <label htmlFor="f-details" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Details of Request <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              id="f-details"
-              rows={3}
-              value={details}
-              onChange={(e) => {
-                setDetails(e.target.value);
-                if (errors.details) setErrors((prev) => ({ ...prev, details: '' }));
-              }}
-              placeholder="Enter Details of Request"
-              className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.details
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            />
-            {errors.details && <p className="text-[11px] text-rose-600 mt-1">{errors.details}</p>}
-          </div>
-
-          {/* Promised / Expected Deliverable */}
-          <div>
-            <label htmlFor="f-deliverable" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Promised / Expected Deliverable <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              id="f-deliverable"
-              rows={3}
-              value={promisedDeliverable}
-              onChange={(e) => {
-                setPromisedDeliverable(e.target.value);
-                if (errors.promisedDeliverable) setErrors((prev) => ({ ...prev, promisedDeliverable: '' }));
-              }}
-              placeholder="Enter a clear description of the promised / expected deliverable"
-              className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.promisedDeliverable
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            />
-            {errors.promisedDeliverable && (
-              <p className="text-[11px] text-rose-600 mt-1">{errors.promisedDeliverable}</p>
-            )}
-          </div>
-          </div>
-
-          {/* 4. Budget & Deadline */}
-          <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            {/* Is This Budgeted in FY Allocation? */}
+            {/* Request Title */}
             <div>
-              <label htmlFor="f-budgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Is This Budgeted in FY Allocation? <span className="text-rose-500">*</span>
+              <label htmlFor="f-title" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Request Title <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="f-title"
+                type="text"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
+                }}
+                placeholder="Enter a Title"
+                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.title
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {errors.title && <p className="text-[11px] text-rose-600 mt-1">{errors.title}</p>}
+            </div>
+
+            {/* Request Category */}
+            <div>
+              <label htmlFor="f-type" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Request Category <span className="text-rose-500">*</span>
               </label>
               <select
-                id="f-budgeted"
-                value={budgeted}
+                id="f-type"
+                value={categoryID}
                 onChange={(e) => {
-                  handleBudgetedChange(e.target.value as BudgetOption);
-                  setBudgetedID(
-                    budgetOptions.find((option) => option.Name === e.target.value)?.ID || 0
-                  );
+                  const selectedId = Number(e.target.value);
+                  setCategoryID(selectedId);
+                  const selectedOption = categoryOptions.find((option) => option.ID === selectedId);
+                  if (selectedOption) setApprovalType(selectedOption.Name);
+                  if (errors.approvalType) setErrors((prev) => ({ ...prev, approvalType: '' }));
                 }}
-                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.budgeted
+                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.approvalType
                   ? 'border-rose-400 focus:ring-rose-200'
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               >
-                {budgetOptions.length === 0 ? (
-                  <option value={budgeted}>{budgeted}</option>
+                {categoryOptions.length === 0 ? (
+                  <option value={categoryID}>{approvalType || 'Select Request Category'}</option>
                 ) : (
-                  budgetOptions.map((opt) => (
-                    <option key={opt.ID} value={opt.Name}>
-                      {opt.Name}
+                  categoryOptions.map((t) => (
+                    <option key={t.ID} value={t.ID}>
+                      {t.Name}
                     </option>
                   ))
                 )}
               </select>
-              {errors.budgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.budgeted}</p>}
+              {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
+            </div>
+          </div>
+
+          {/* 6. Details of Request & Promised / Expected Deliverable */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Details of Request */}
+            <div>
+              <label htmlFor="f-details" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Details of Request <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="f-details"
+                rows={3}
+                value={details}
+                onChange={(e) => {
+                  setDetails(e.target.value);
+                  if (errors.details) setErrors((prev) => ({ ...prev, details: '' }));
+                }}
+                placeholder="Enter Details of Request"
+                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.details
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {errors.details && <p className="text-[11px] text-rose-600 mt-1">{errors.details}</p>}
             </div>
 
+            {/* Promised / Expected Deliverable */}
+            <div>
+              <label htmlFor="f-deliverable" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Promised / Expected Deliverable <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="f-deliverable"
+                rows={3}
+                value={promisedDeliverable}
+                onChange={(e) => {
+                  setPromisedDeliverable(e.target.value);
+                  if (errors.promisedDeliverable) setErrors((prev) => ({ ...prev, promisedDeliverable: '' }));
+                }}
+                placeholder="Enter a clear description of the promised / expected deliverable"
+                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.promisedDeliverable
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {errors.promisedDeliverable && (
+                <p className="text-[11px] text-rose-600 mt-1">{errors.promisedDeliverable}</p>
+              )}
+            </div>
           </div>
-          <div>
+
+          {/* 4. Budget & Deadline */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              {/* Is This Budgeted in FY Allocation? */}
+              <div>
+                <label htmlFor="f-budgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Is This Budgeted in FY Allocation? <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  id="f-budgeted"
+                  value={budgetedID}
+                  onChange={(e) => {
+                    const selectedId = Number(e.target.value);
+                    setBudgetedID(selectedId);
+                    const selectedOption = budgetOptions.find((opt) => opt.ID === selectedId);
+                    if (selectedOption) {
+                      handleBudgetedChange(selectedOption.Name as BudgetOption);
+                    }
+                    if (errors.budgeted) setErrors((prev) => ({ ...prev, budgeted: '' }));
+                  }}
+                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.budgeted
+                    ? 'border-rose-400 focus:ring-rose-200'
+                    : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                    }`}
+                >
+                  {budgetOptions.length === 0 ? (
+                    <option value={budgetedID}>{budgeted || 'Select Budget Status'}</option>
+                  ) : (
+                    budgetOptions.map((opt) => (
+                      <option key={opt.ID} value={opt.ID}>
+                        {opt.Name}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {errors.budgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.budgeted}</p>}
+              </div>
+
+            </div>
+            <div>
               <label htmlFor="f-deadline" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Deadline <span className="text-rose-500">*</span>
               </label>
@@ -1255,62 +1379,62 @@ export default function SelfNominationComponent() {
                 className={errors.deadline ? 'border-rose-400 focus:ring-rose-200' : ''}
               />
               {errors.deadline && <p className="text-[11px] text-rose-600 mt-1">{errors.deadline}</p>}
-          </div>
+            </div>
           </div>
 
           {/* 5. Expected Amount & Amount Budgeted */}
           <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Expected Amount <span className="text-rose-500">*</span>
+              </label>
+              <input
+                id="f-amount"
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
+                }}
+                placeholder="0.00"
+                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amount
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {amount && !isNaN(Number(amount)) && (
+                <p className="font-mono text-xs font-bold text-emerald-700 mt-1">{formatINR(amount)}</p>
+              )}
+              {errors.amount && <p className="text-[11px] text-rose-600 mt-1">{errors.amount}</p>}
+            </div>
+            {isBudgetedOption && (
               <div>
-                <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Expected Amount <span className="text-rose-500">*</span>
+                <label htmlFor="f-amountBudgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Amount Budgeted (INR) <span className="text-rose-500">*</span>
                 </label>
                 <input
-                  id="f-amount"
+                  id="f-amountBudgeted"
                   type="number"
                   min="0"
                   step="any"
-                  inputMode="decimal"
-                  value={amount}
+                  value={amountBudgeted}
                   onChange={(e) => {
-                    setAmount(e.target.value);
-                    if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
+                    setAmountBudgeted(e.target.value);
+                    if (errors.amountBudgeted) setErrors((prev) => ({ ...prev, amountBudgeted: '' }));
+                    if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
                   }}
                   placeholder="0.00"
-                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amount
+                  className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amountBudgeted
                     ? 'border-rose-400 focus:ring-rose-200'
                     : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                     }`}
                 />
-                {amount && !isNaN(Number(amount)) && (
-                  <p className="font-mono text-xs font-bold text-emerald-700 mt-1">{formatINR(amount)}</p>
-                )}
-                {errors.amount && <p className="text-[11px] text-rose-600 mt-1">{errors.amount}</p>}
+                {errors.amountBudgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.amountBudgeted}</p>}
               </div>
-              {isBudgetedOption && (
-                <div>
-                  <label htmlFor="f-amountBudgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Amount Budgeted (INR) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    id="f-amountBudgeted"
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={amountBudgeted}
-                    onChange={(e) => {
-                      setAmountBudgeted(e.target.value);
-                      if (errors.amountBudgeted) setErrors((prev) => ({ ...prev, amountBudgeted: '' }));
-                      if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
-                    }}
-                    placeholder="0.00"
-                    className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition font-mono ${errors.amountBudgeted
-                      ? 'border-rose-400 focus:ring-rose-200'
-                      : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                      }`}
-                  />
-                  {errors.amountBudgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.amountBudgeted}</p>}
-                </div>
-              )}
+            )}
           </div>
 
           {/* Conditional Field: Reason for Extra Expense — Displayed when Amount Budgeted < Expected Amount */}
@@ -1344,95 +1468,106 @@ export default function SelfNominationComponent() {
 
           {/* 7. Request Reason & Supporting Files */}
           <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="f-reason" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Request Reason <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              id="f-reason"
-              rows={3}
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                if (errors.reason) setErrors((prev) => ({ ...prev, reason: '' }));
-              }}
-              placeholder="Enter a Request Reason"
-              className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.reason
-                ? 'border-rose-400 focus:ring-rose-200'
-                : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                }`}
-            />
-            {errors.reason && <p className="text-[11px] text-rose-600 mt-1">{errors.reason}</p>}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Supporting Files <span className="text-slate-400 font-normal text-xs ml-1">Optional, up to 4 files</span>
-            </label>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragging(false);
-                if (e.dataTransfer.files) handleProcessFiles(e.dataTransfer.files);
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`p-6 border-2 border-dashed rounded-xl flex flex-col items-center justify-center text-center cursor-pointer transition ${isDragging ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
-                }`}
-            >
-              <UploadCloud size={32} className="text-slate-400 mb-2" />
-              <p className="text-xs font-medium text-slate-700">
-                Click to browse or drag and drop supporting documentation
-              </p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                Accepts PDF, Excel, Word, CSV, and image files up to 10 MB each.
-              </p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
+            <div>
+              <label htmlFor="f-reason" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Request Reason <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="f-reason"
+                rows={3}
+                value={reason}
                 onChange={(e) => {
-                  if (e.target.files) handleProcessFiles(e.target.files);
-                  e.target.value = '';
+                  setReason(e.target.value);
+                  if (errors.reason) setErrors((prev) => ({ ...prev, reason: '' }));
                 }}
+                placeholder="Enter a Request Reason"
+                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.reason
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
               />
+              {errors.reason && <p className="text-[11px] text-rose-600 mt-1">{errors.reason}</p>}
             </div>
 
-            {/* Uploaded File List */}
-            {files.length > 0 && (
-              <div className="mt-3 grid gap-2">
-                {files.map((file) => (
-                  <div
-                    key={file.id}
-                    className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center justify-between text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Paperclip size={14} className="text-emerald-700 shrink-0" />
-                      <span className="font-medium text-slate-800 truncate">{file.name}</span>
-                      <span className="text-slate-400 text-[10px]">
-                        ({Math.round(file.size / 1024)} KB)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeFile(file.id)}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 transition cursor-pointer"
-                      title="Remove file"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Supporting Files <span className="text-slate-400 font-normal text-xs ml-1">Optional, up to 4 files</span>
+              </label>
 
-          </div>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (e.dataTransfer.files) handleProcessFiles(e.dataTransfer.files);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`p-6 border-2 border-dashed rounded-xl flex flex-col items-center justify-center text-center cursor-pointer transition ${isDragging ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200 hover:border-slate-300 bg-slate-50/50'
+                  }`}
+              >
+                <UploadCloud size={32} className="text-slate-400 mb-2" />
+                <p className="text-xs font-medium text-slate-700">
+                  Click to browse or drag and drop supporting documentation
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Accepts PDF, Excel, Word, CSV, and image files up to 10 MB each.
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) handleProcessFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+
+              {/* Uploaded File List */}
+              {files.length > 0 && (
+                <div className="mt-3 grid gap-2">
+                  {files.map((file) => (
+                    <div
+                      key={file.id}
+                      className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Paperclip size={14} className="text-emerald-700 shrink-0" />
+                        <span className="font-medium text-slate-800 truncate">{file.name}</span>
+                        <span className="text-slate-400 text-[10px]">
+                          ({Math.round(file.size / 1024)} KB)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(file)}
+                          className="px-2 py-1 rounded-md text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 flex items-center gap-1 font-medium transition cursor-pointer"
+                          title={`Preview ${file.name}`}
+                        >
+                          <Eye size={13} />
+                          <span>Preview</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFile(file.id)}
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title="Remove file"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -1460,9 +1595,9 @@ export default function SelfNominationComponent() {
               type="button"
               onClick={() => {
                 if (isEditMode && editReq) {
-                  navigate(`/my-nominations/${editReq.number || editReq.id}`);
+                  navigate(`/my-request/${editReq.number || editReq.id}`);
                 } else {
-                  navigate('/my-nominations');
+                  navigate('/my-request');
                 }
               }}
               className="px-5 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition cursor-pointer"
@@ -1472,6 +1607,11 @@ export default function SelfNominationComponent() {
           </div>
         </section>
 
+        {/* Supporting Document Preview Modal */}
+        <FilePreviewModal
+          file={previewDoc}
+          onClose={() => setPreviewDoc(null)}
+        />
 
       </form>
     </div>

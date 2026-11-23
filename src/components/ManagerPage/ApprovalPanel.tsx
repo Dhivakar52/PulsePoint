@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import { nominationService } from "@/services/nominationService";
 import type { NominationStatus } from "@/dataTypes/nomination";
-import type { UserRole } from "@/dataTypes/roles";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { useAuthStore } from "@/store/useAuthStore";
 
 export interface ApprovalNominationItem {
   id: string;
@@ -40,13 +40,13 @@ const ApprovalPanel = ({
 }: NominationSidePanelProps) => {
   const [reviewNote, setReviewNote] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
+  const currentRole = useAuthStore((state) => state.userRole) || "user";
 
   if (!nomination) return null;
 
   // Retrieve full nomination details if stored in service
   const fullNomination = nominationService.getNominationById(nomination.id);
 
-  const currentRole = (localStorage.getItem("userRole") as UserRole) || "user";
   const reviewerName = currentRole === "admin" ? "Administrator" : "Approver";
 
   const handleAction = (status: NominationStatus) => {

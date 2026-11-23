@@ -1,14 +1,15 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ErrorFallback } from "./ErrorFallback";
 
-interface ErrorBoundaryProps {
+export interface ErrorBoundaryProps {
   children: ReactNode;
   fallback?: ReactNode | ((props: { error: unknown; resetErrorBoundary: () => void }) => ReactNode);
   resetKeys?: unknown[];
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  onReset?: () => void;
 }
 
-interface ErrorBoundaryState {
+export interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
 }
@@ -24,10 +25,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    // Log technical error details for developers/monitoring without exposing them to end users
+    console.error("ErrorBoundary caught an error:", error, errorInfo);
     if (this.props.onError) {
       this.props.onError(error, errorInfo);
-    } else {
-      console.error("ErrorBoundary caught an error:", error, errorInfo);
     }
   }
 
@@ -43,6 +44,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   public reset = () => {
+    this.props.onReset?.();
     this.setState({ hasError: false, error: null });
   };
 

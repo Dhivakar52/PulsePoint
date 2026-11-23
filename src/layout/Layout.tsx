@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
 import { Outlet, useLocation } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary';
+import PageLoader from '../components/PageLoader';
 
 const Layout: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -37,7 +38,9 @@ const Layout: React.FC = () => {
         />
         <main className="flex-1 overflow-auto">
           <ErrorBoundary resetKeys={[location.pathname]}>
-            <Outlet />
+            <Suspense fallback={<PageLoader />}>
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

@@ -5,6 +5,7 @@ import axios, {
 } from 'axios';
 
 import { getApiUrl } from '@/config/appConfig';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const axiosInstance: AxiosInstance = axios.create({
     timeout: 30000,
@@ -73,9 +74,7 @@ function getAuthToken(): string | null {
         return null;
     }
 
-    const token =
-        localStorage.getItem('authToken') ||
-        localStorage.getItem('accessToken');
+    const token = useAuthStore.getState().authToken;
 
     if (!token || typeof token !== 'string') {
         return null;
@@ -152,18 +151,14 @@ axiosInstance.interceptors.response.use(
 
         // Unauthorized
         if (error.response?.status === 401) {
+            useAuthStore.getState().logout();
 
             if (typeof window !== 'undefined') {
-
-                localStorage.removeItem('authToken');
-                localStorage.removeItem('accessToken');
-                localStorage.removeItem('refreshToken');
-
                 if (
                     window.location.pathname !== '/login' &&
                     window.location.pathname !== '/'
                 ) {
-                    window.location.href = '/login';
+                    window.location.href = '/';
                 }
             }
         }

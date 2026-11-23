@@ -25,6 +25,7 @@ export interface MenuItem {
   icon: ElementType;
   badge?: string;
   roles?: UserRole[];
+  roleIds?: number[];
   items?: SubMenuItem[];
 }
 
@@ -32,14 +33,15 @@ export interface MenuItem {
 export const menuConfig: MenuItem[] = [
   { title: 'Dashboard', url: '/home', icon: LayoutDashboard },
   { title: 'Notification', url: '/notifications', icon: Bell },
-  { title: 'Create Request', url: '/self-nominations', icon: PlusCircle },
-  { title: 'My Request', url: '/my-nominations', icon: FileText },
+  { title: 'Create Request', url: '/create-request', icon: PlusCircle },
+  { title: 'My Request', url: '/my-request', icon: FileText },
   { title: 'Approval List', url: '/approvals', icon: CheckSquare },
   {
     title: 'Settings',
     url: '/admin-setting',
     icon: Settings,
     roles: ['admin'],
+    roleIds: [1],
     items: [
       { title: 'Group & Users', url: '/admin-setting/role-list', icon: Users, roles: ['admin'] },
       { title: 'Profile Card', url: '/profile-card', icon: IdCard },
@@ -59,11 +61,28 @@ export const getAllowedRoles = (pageLabel: string): UserRole[] => {
   return matches;
 };
 
-// Role-filtered menu items for the current active role
-export const getFilteredMenu = (userRole: UserRole | null): MenuItem[] => {
+// Role-filtered menu items for the current active role and roleId
+export const getFilteredMenu = (
+  userRole: UserRole | null,
+  roleId?: number | null
+): MenuItem[] => {
   if (!userRole) return [];
   const allowedPages = ROLE_PAGES[userRole] || [];
   return menuConfig.filter((item) => {
+    // Specifically restrict Settings: only visible when roleId === 1 (Admin)
+    if (item.title === 'Settings' || item.url === '/admin-setting') {
+      if (roleId == null || Number(roleId) !== 1) {
+        return false;
+      }
+    }
+
+    // RoleID restriction if item defines roleIds
+    if (item.roleIds && item.roleIds.length > 0) {
+      if (roleId == null || !item.roleIds.map(Number).includes(Number(roleId))) {
+        return false;
+      }
+    }
+
     if (item.roles && !item.roles.includes(userRole)) {
       return false;
     }

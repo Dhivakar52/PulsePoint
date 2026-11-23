@@ -1,45 +1,65 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import Layout from './layout/Layout';
-import HomePage from './pages/HomePage';
-import NotificationsPage from './pages/NotificationPage';
-import SelfNominationPage from './pages/SelfNominationPage';
-import NominationPage from './pages/NominationPage';
-import AddNomination from './components/NominationContent/AddNomination';
-import ApprovalComponent from './components/ManagerPage/ApprovalComponent';
-import AdminInner from './components/AdminSetting/AdminInner';
-import AwardCategories from './components/AdminSetting/AwardCategories';
-import EntitiesDepartments from './components/AdminSetting/EntitiesDepartments';
-import JuryEvaluationConfiguration from './components/AdminSetting/JuryEvaluationConfiguration';
-import JuryRoleMapping from './components/AdminSetting/JuryRoleMapping';
-import RoleAccessLevels from './components/AdminSetting/RoleAccessLevels';
-import NominationCycleMaster from './components/AdminSetting/NominationCycleMaster';
-import JuryPanelSetup from './components/AdminSetting/JuryPanelSetup';
-import ProfileCardPage from './pages/ProfileCardPage';
-import RequestDetailsPage from './pages/RequestDetailsPage';
-import ModifyRequestPage from './pages/ModifyRequestPage';
 import Login from './pages/auth/Login/LoginPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
+import PageLoader from './components/PageLoader';
 import { Toaster } from './components/ui/sonner';
-import { type UserRole, normalizeRole } from './dataTypes/roles';
 import { getAllowedRoles } from './config/menu.config';
-import { adminSubPageRoles } from './routes/routes.config';
+import { adminSubPageRoles, SETTINGS_ALLOWED_ROLE_IDS } from './routes/routes.config';
+import { useAuthStore } from './store/useAuthStore';
 
 // -------------------------
-// Main page components (Restricted to User and Admin)
+// Lazy-loaded page components (Code Splitting)
+// -------------------------
+// Main pages
+const HomePage = lazy(() => import('./pages/HomePage'));
+const NotificationsPage = lazy(() => import('./pages/NotificationPage'));
+const SelfNominationPage = lazy(() => import('./pages/SelfNominationPage'));
+const NominationPage = lazy(() => import('./pages/NominationPage'));
+const ApprovalComponent = lazy(() => import('./components/ManagerPage/ApprovalComponent'));
+const AdminInner = lazy(() => import('./components/AdminSetting/AdminInner'));
+
+// Admin sub-pages
+const AwardCategories = lazy(() => import('./components/AdminSetting/AwardCategories'));
+const EntitiesDepartments = lazy(() => import('./components/AdminSetting/EntitiesDepartments'));
+const JuryEvaluationConfiguration = lazy(() => import('./components/AdminSetting/JuryEvaluationConfiguration'));
+const JuryRoleMapping = lazy(() => import('./components/AdminSetting/JuryRoleMapping'));
+const RoleAccessLevels = lazy(() => import('./components/AdminSetting/RoleAccessLevels'));
+const NominationCycleMaster = lazy(() => import('./components/AdminSetting/NominationCycleMaster'));
+const JuryPanelSetup = lazy(() => import('./components/AdminSetting/JuryPanelSetup'));
+
+// Nomination pages
+const AddNomination = lazy(() => import('./components/NominationContent/AddNomination'));
+
+// Profile pages
+const ProfileCardPage = lazy(() => import('./pages/ProfileCardPage'));
+
+// Request detail pages
+const RequestDetailsPage = lazy(() => import('./pages/RequestDetailsPage'));
+const ModifyRequestPage = lazy(() => import('./pages/ModifyRequestPage'));
+
+// -------------------------
+// Backward Compatibility Helper: Redirect /my-nominations/:id -> /my-request/:id
+// -------------------------
+const NominationRedirect: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={id ? `/my-request/${id}` : '/my-request'} replace />;
+};
+
+// -------------------------
+// Main page components map (Restricted to User and Admin)
 // -------------------------
 const pageComponents: Record<string, React.ComponentType> = {
   Home: HomePage,
   Notifications: NotificationsPage,
-  'Self Nominations': SelfNominationPage,
-  'My Nominations': NominationPage,
   Approvals: ApprovalComponent,
   'Admin Setting': AdminInner,
 };
 
 // -------------------------
-// Admin sub-pages
+// Admin sub-pages map
 // -------------------------
 const adminSubPages: Record<string, React.ComponentType> = {
   'award-categories': AwardCategories,
@@ -55,15 +75,9 @@ const adminSubPages: Record<string, React.ComponentType> = {
 // App Component
 // -------------------------
 const App: React.FC = () => {
-  const [userRole, setUserRole] = useState<UserRole | null | undefined>(undefined);
-
-  useEffect(() => {
-    const rawRole = localStorage.getItem('userRole');
-    const storedRole = rawRole ? normalizeRole(rawRole) : null;
-    setUserRole(storedRole);
-  }, []);
-
-  if (userRole === undefined) return null; // wait for role initialization
+  const userRole = useAuthStore((state) => state.userRole);
+  const roleId = useAuthStore((state) => state.roleId);
+  const setUserRole = useAuthStore((state) => state.setUserRole);
 
   return (
     <ErrorBoundary>
@@ -73,25 +87,63 @@ const App: React.FC = () => {
           {/* Public login route */}
           <Route path="/" element={<Login setUserRole={setUserRole} />} />
 
-          {/* Protected routes wrapped in Layout */}
-          <Route element={<Layout />}>
+          {/* Protected routes wrapped in Layout with Suspense */}
+          <Route
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <Layout />
+              </Suspense>
+            }
+          >
             {/* Main pages */}
             {Object.entries(pageComponents).map(([label, Component]) => {
               const path = '/' + label.toLowerCase().replace(/\s+/g, '-');
               const allowedRoles = getAllowedRoles(label);
+              const allowedRoleIds = label === 'Admin Setting' ? SETTINGS_ALLOWED_ROLE_IDS : undefined;
 
               return (
                 <Route
                   key={label}
                   path={path}
                   element={
-                    <ProtectedRoute userRole={userRole} allowedRoles={allowedRoles}>
+                    <ProtectedRoute
+                      userRole={userRole}
+                      roleId={roleId}
+                      allowedRoles={allowedRoles}
+                      allowedRoleIds={allowedRoleIds}
+                    >
                       <Component />
                     </ProtectedRoute>
                   }
                 />
               );
             })}
+
+            {/* Create Request (New URL: /create-request, previously /self-nominations) */}
+            <Route
+              path="/create-request"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Create Request')}>
+                  <SelfNominationPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* My Request (New URL: /my-request, previously /my-nominations) */}
+            <Route
+              path="/my-request"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('My Request')}>
+                  <NominationPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Backward Compatibility Redirects */}
+            <Route path="/self-nominations" element={<Navigate to="/create-request" replace />} />
+            <Route path="/my-nominations" element={<Navigate to="/my-request" replace />} />
+            <Route path="/my-nominations/:id" element={<NominationRedirect />} />
+            <Route path="/my-nominations/add-nomination" element={<Navigate to="/my-request/add-nomination" replace />} />
 
             {/* Prototype Route Aliases for seamless navigation */}
             <Route
@@ -105,7 +157,7 @@ const App: React.FC = () => {
             <Route
               path="/create"
               element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Self Nominations')}>
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Create Request')}>
                   <SelfNominationPage />
                 </ProtectedRoute>
               }
@@ -113,7 +165,7 @@ const App: React.FC = () => {
             <Route
               path="/my-requests"
               element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('My Nominations')}>
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('My Request')}>
                   <NominationPage />
                 </ProtectedRoute>
               }
@@ -137,7 +189,12 @@ const App: React.FC = () => {
             <Route
               path="/users"
               element={
-                <ProtectedRoute userRole={userRole} allowedRoles={adminSubPageRoles['role-list']}>
+                <ProtectedRoute
+                  userRole={userRole}
+                  roleId={roleId}
+                  allowedRoles={adminSubPageRoles['role-list']}
+                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
+                >
                   <RoleAccessLevels />
                 </ProtectedRoute>
               }
@@ -161,7 +218,7 @@ const App: React.FC = () => {
               }
             />
             <Route
-              path="/my-nominations/:id"
+              path="/my-request/:id"
               element={
                 <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
                   <RequestDetailsPage mode="my-requests" />
@@ -199,7 +256,9 @@ const App: React.FC = () => {
                 element={
                   <ProtectedRoute
                     userRole={userRole}
+                    roleId={roleId}
                     allowedRoles={adminSubPageRoles[slug]}
+                    allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
                   >
                     <Component />
                   </ProtectedRoute>
@@ -207,9 +266,50 @@ const App: React.FC = () => {
               />
             ))}
 
-            {/* Add Nomination nested route */}
+            {/* Settings alias & nested routes protection */}
             <Route
-              path="/my-nominations/add-nomination"
+              path="/settings"
+              element={
+                <ProtectedRoute
+                  userRole={userRole}
+                  roleId={roleId}
+                  allowedRoles={['admin']}
+                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
+                >
+                  <Navigate to="/admin-setting" replace />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings/*"
+              element={
+                <ProtectedRoute
+                  userRole={userRole}
+                  roleId={roleId}
+                  allowedRoles={['admin']}
+                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
+                >
+                  <Navigate to="/admin-setting" replace />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin-setting/*"
+              element={
+                <ProtectedRoute
+                  userRole={userRole}
+                  roleId={roleId}
+                  allowedRoles={['admin']}
+                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
+                >
+                  <Navigate to="/admin-setting" replace />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Add Nomination nested route (New URL: /my-request/add-nomination) */}
+            <Route
+              path="/my-request/add-nomination"
               element={
                 <ProtectedRoute
                   userRole={userRole}

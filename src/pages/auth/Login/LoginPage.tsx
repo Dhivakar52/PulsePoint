@@ -14,13 +14,15 @@ import {
   validateOtp,
   generateOtp,
 } from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 // import { USER_ROLES } from "../../../dataTypes/roles";
 
 interface LoginProps {
-  setUserRole: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
+  setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
 }
 
 export default function LoginPage({ setUserRole }: LoginProps) {
+  const setAuth = useAuthStore((state) => state.setAuth);
   const [step, setStep] = useState<"credentials" | "otp">("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -36,17 +38,25 @@ export default function LoginPage({ setUserRole }: LoginProps) {
 
   // Helper to authenticate user and redirect to intended destination (optional fallback)
   const _authenticateUser = (targetEmail: string, targetRole: UserRole) => {
-    localStorage.setItem("userRole", targetRole);
-    localStorage.setItem("userEmail", targetEmail);
     let targetName = "Demo User";
     if (targetRole === USER_ROLES.ADMIN) {
       targetName = "Demo Admin";
     } else if (targetRole === USER_ROLES.APPROVER) {
       targetName = targetEmail.includes("karthik") ? "Karthik Subramanian" : "Demo Approver";
     }
-    localStorage.setItem("userName", targetName);
-    localStorage.setItem("srm_ap_session", JSON.stringify({ email: targetEmail, role: targetRole, name: targetName }));
-    setUserRole(targetRole);
+
+    setAuth({
+      token: "demo_token_" + Date.now(),
+      role: targetRole,
+      userId: targetRole === USER_ROLES.ADMIN ? 1 : 2,
+      roleId: targetRole === USER_ROLES.ADMIN ? 1 : 2,
+      email: targetEmail,
+      name: targetName,
+    });
+
+    if (setUserRole) {
+      setUserRole(targetRole);
+    }
 
     const fromState = (location.state as any)?.from;
     const returnPath = fromState ? `${fromState.pathname || ""}${fromState.search || ""}` : null;
@@ -137,32 +147,20 @@ const handleOtpSubmit = async (
 
     const refreshToken = response.refreshtoken || (response as any).refreshToken || (response as any).RefreshToken;
 
-    // Store JWT and user details
-    localStorage.setItem("authToken", token);
-    localStorage.setItem("accessToken", token);
+    // Update Zustand Auth Store (No localStorage)
+    setAuth({
+      token,
+      refreshToken,
+      role,
+      userId: user.userId,
+      roleId: user.roleId,
+      email: user.email,
+      name: user.fullName || user.userName || user.email,
+    });
 
-    if (refreshToken) {
-      localStorage.setItem("refreshToken", refreshToken);
+    if (setUserRole) {
+      setUserRole(role);
     }
-
-    localStorage.setItem("userRole", role);
-    localStorage.setItem("userEmail", user.email);
-    localStorage.setItem("userName", user.fullName || user.userName || user.email);
-    localStorage.setItem("UserID", String(user.userId));
-    localStorage.setItem("RoleID", String(user.roleId));
-
-    localStorage.setItem(
-      "srm_ap_session",
-      JSON.stringify({
-        userId: user.userId,
-        email: user.email,
-        name: user.fullName || user.userName || user.email,
-        role: role,
-        roleId: user.roleId,
-      })
-    );
-
-    setUserRole(role);
 
     toast.success("Login successful");
 

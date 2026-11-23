@@ -94,6 +94,7 @@ export const NotificationTable: React.FC = () => {
   const [search, setSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [isLoading, setIsLoading] = useState(true);
 
   const refreshNotifications = () => {
     setNotifications(nominationService.getNotifications());
@@ -101,8 +102,10 @@ export const NotificationTable: React.FC = () => {
 
   useEffect(() => {
     refreshNotifications();
+    const timer = setTimeout(() => setIsLoading(false), 300);
     window.addEventListener("easyapprove_notifications_updated", refreshNotifications);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener("easyapprove_notifications_updated", refreshNotifications);
     };
   }, []);
@@ -149,7 +152,7 @@ export const NotificationTable: React.FC = () => {
     if (isApprovalRelated) {
       navigate(`/approvals/${reqId}`);
     } else {
-      navigate(`/my-nominations/${reqId}`);
+      navigate(`/my-request/${reqId}`);
     }
   };
 
@@ -340,6 +343,8 @@ export const NotificationTable: React.FC = () => {
         <DataTable
           columns={columns}
           data={paginatedList}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           emptyMessage="No notifications found in this view."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"

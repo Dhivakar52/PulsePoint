@@ -8,8 +8,8 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import NotificationModal from './Notification/NotificationModal';
-import type { UserRole } from '../dataTypes/roles';
 import { nominationService } from '../services/nominationService';
+import { useAuthStore } from '../store/useAuthStore';
 
 export interface HeaderProps {
   onToggleSidebar?: () => void;
@@ -25,8 +25,10 @@ const PAGE_TITLES: Record<string, string> = {
   dashboard: 'Executive Dashboard',
   notifications: 'Notifications & Audit Alerts',
   'self-nominations': 'Create Request',
+  'create-request': 'Create Request',
   create: 'Create Request',
   'my-nominations': 'My Requests',
+  'my-request': 'My Requests',
   'my-requests': 'My Requests',
   'add-nomination': 'Create Request',
   approvals: 'Approval List',
@@ -58,8 +60,10 @@ export const Header: React.FC<HeaderProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
 
-  const userRole = localStorage.getItem('userRole') as UserRole | null;
-  const userEmail = localStorage.getItem('userEmail') || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
+  const userRole = useAuthStore((state) => state.userRole);
+  const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
+  const userName = useAuthStore((state) => state.userName);
+  const logout = useAuthStore((state) => state.logout);
 
   useEffect(() => {
     const updateCount = () => {
@@ -90,9 +94,7 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('userRole');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('srm_ap_session');
+    logout();
     setIsProfileOpen(false);
     navigate('/');
   };
@@ -106,13 +108,26 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const getUserDisplayName = () => {
+    if (userName) return userName;
     if (userRole === 'admin') return 'System Administrator';
+    if (userRole === 'approver') return 'Corporate Approver';
     return 'Demo User';
   };
 
+  // const getUserInitials = () => {
+  //   if (userRole === 'admin') return 'SA';
+  //   return 'DU';
+  // };
   const getUserInitials = () => {
-    if (userRole === 'admin') return 'SA';
-    return 'DU';
+    if (!userName) return 'DU';
+
+    return userName
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase())
+      .slice(0, 2)
+      .join('');
   };
 
   // Derive current page title

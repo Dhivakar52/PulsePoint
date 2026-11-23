@@ -20,6 +20,7 @@ import {
   type DropdownItem,
   type RequestListItem,
 } from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const formatDate = (s?: string | number) => {
   return formatDateDDMMYYYY(s);
@@ -53,6 +54,7 @@ const ApprovalComponent: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const navigate = useNavigate();
+  const authUserId = useAuthStore((state) => state.userId);
 
   const handleOpenDetails = useCallback((r: Nomination) => {
     try {
@@ -60,7 +62,9 @@ const ApprovalComponent: React.FC = () => {
         "ea_nav_source",
         JSON.stringify({ page: "approvals", label: "Approval List", url: "/approvals" })
       );
-    } catch {}
+    } catch {
+      // ignore storage failure
+    }
     navigate(`/approvals/${r.id || r.RequestID}`);
   }, [navigate]);
 
@@ -90,20 +94,17 @@ const ApprovalComponent: React.FC = () => {
 
   // Fetch approval users list from backend API
   const loadApprovals = useCallback(async () => {
+    const userID = Number(authUserId);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setIsLoading(false);
+      setApprovalData([]);
+      return;
+    }
+
     try {
       setIsLoading(true);
 
-      const storedUserID =
-        localStorage.getItem("UserID") ||
-        localStorage.getItem("userID");
-
-      const userID = Number(storedUserID);
-      if (!Number.isInteger(userID) || userID <= 0) {
-        throw new Error("Missing or invalid logged-in user ID.");
-      }
-
-      const response = await fetchApprovalUsers({
-        userID,
+      const response = await fetchApprovalUsers(userID, {
         pageNo: 1,
         recordCount: 1000,
       });
@@ -119,10 +120,15 @@ const ApprovalComponent: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [authUserId]);
 
   useEffect(() => {
-    loadApprovals();
+    if (authUserId && authUserId > 0) {
+      loadApprovals();
+    } else {
+      setApprovalData([]);
+      setIsLoading(false);
+    }
 
     const handleUpdate = () => {
       loadApprovals();
@@ -134,7 +140,7 @@ const ApprovalComponent: React.FC = () => {
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, [loadApprovals]);
+  }, [authUserId, loadApprovals]);
 
   // Filter nominations based on search, status, category, and date range
   const filteredRows = useMemo(() => {
@@ -561,7 +567,7 @@ const ApprovalComponent: React.FC = () => {
               onExport={handleExport}
               exportTitle="Export Approvals CSV"
               onPrint={() => window.print()}
-              onAdd={() => navigate("/self-nominations")}
+              onAdd={() => navigate("/create-request")}
               addTitle="Create Request"
               showFilterAction={false}
             />
@@ -572,6 +578,8 @@ const ApprovalComponent: React.FC = () => {
         <DataTable
           columns={columns}
           data={currentRows}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           emptyMessage={
             isLoading
               ? "Loading approval requests from server..."

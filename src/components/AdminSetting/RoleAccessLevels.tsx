@@ -12,10 +12,14 @@ import {
   fetchUsers,
   fetchGroups,
   fetchRoles,
+  saveUser,
+  updateUser,
   parseApiResponse,
   type UserParams,
   type ApiUser,
+  type SaveUserModel,
 } from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 export interface EnterpriseUser {
   id: string;
@@ -67,6 +71,7 @@ export const RoleAccessLevels: React.FC = () => {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [editingUser, setEditingUser] = useState<EnterpriseUser | null>(null);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
@@ -77,7 +82,7 @@ export const RoleAccessLevels: React.FC = () => {
   const [formPassword, setFormPassword] = useState("123");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const sessionEmail = localStorage.getItem("userEmail") || "admin@srmtech.com";
+  const sessionEmail = useAuthStore((state) => state.userEmail) || "admin@srmtech.com";
 
   // Debounce search input
   useEffect(() => {
@@ -145,7 +150,7 @@ export const RoleAccessLevels: React.FC = () => {
         params.userActive = false;
       } else {
         // "all" - pass empty string so backend C# bool? userActive binds to null
-        params.userActive = "" as any;
+        params.userActive = "";
       }
 
       // Vertical (Tenant) filter
@@ -374,7 +379,7 @@ export const RoleAccessLevels: React.FC = () => {
   };
 
   // Submit Modal
-  const handleSubmitModal = (e: React.FormEvent) => {
+  const handleSubmitModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: Record<string, string> = {};
 
@@ -418,39 +423,82 @@ export const RoleAccessLevels: React.FC = () => {
       return;
     }
 
-    if (editingUser) {
-      const updated = users.map((u) => {
-        if (u.id === editingUser.id) {
-          return {
-            ...u,
-            name,
-            designation,
-            vertical: formVertical,
-            role: formRole,
-            active,
-            ...(formPassword ? { password: formPassword } : {}),
-          };
-        }
-        return u;
-      });
-      setUsers(updated);
-      toast.success(`User ${editingUser.name} successfully updated.`);
-    } else {
-      const newUser: EnterpriseUser = {
-        id: `u_${Date.now()}`,
-        name,
-        email,
-        password: formPassword || "123",
-        designation,
-        vertical: formVertical,
-        role: formRole,
-        active,
-      };
-      setUsers([newUser, ...users]);
-      toast.success(`User ${name} created.`);
+    // Determine tenantID from selected vertical
+    const matchedTenant = tenantsList.find(
+      (t) =>
+        t.TenantName.toLowerCase() === formVertical.toLowerCase() ||
+        String(t.TenantID) === formVertical
+    );
+    const tenantID = matchedTenant ? matchedTenant.TenantID : (tenantsList[0]?.TenantID || 1);
+
+    // Determine roleID from roles metadata
+    let roleID = formRole === "admin" ? 1 : 2;
+    const matchedRole = rolesList.find(
+      (r) => r.RoleName?.toLowerCase() === formRole.toLowerCase()
+    );
+    if (matchedRole) {
+      roleID = matchedRole.RoleID;
+    } else if (editingUser?.roleId && editingUser.role === formRole) {
+      roleID = editingUser.roleId;
     }
 
-    setIsModalOpen(false);
+    // Split name into firstName and lastName
+    const nameParts = name.split(/\s+/);
+    const firstName = nameParts[0] || name;
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "";
+
+    const storedUserId = Number(
+      useAuthStore.getState().userId ||
+      1
+    );
+
+    const payload: SaveUserModel = {
+      tenantID,
+      firstName,
+      lastName,
+      phoneNo: editingUser?.phoneNo || "",
+      email,
+      pwdHash: formPassword.trim() || editingUser?.password || "123",
+      designation,
+      isUserActive: active,
+      roleID,
+      createdBy: storedUserId,
+      updatedBy: storedUserId,
+    };
+
+    setIsSaving(true);
+    try {
+      if (editingUser) {
+        const userid = editingUser.userId ?? Number(editingUser.id);
+        const res = await updateUser(userid, payload);
+        if (res && typeof res === "object" && "success" in res && (res as { success: unknown }).success === false) {
+          throw new Error(String((res as { message?: unknown }).message || "Failed to update user."));
+        }
+        toast.success(`User ${name} successfully updated.`);
+      } else {
+        const res = await saveUser(payload);
+        if (res && typeof res === "object" && "success" in res && (res as { success: unknown }).success === false) {
+          throw new Error(String((res as { message?: unknown }).message || "Failed to create user."));
+        }
+        toast.success(`User ${name} created successfully.`);
+      }
+
+      setIsModalOpen(false);
+      await loadUsers();
+    } catch (err: unknown) {
+      console.error(editingUser ? "Failed to update user:" : "Failed to create user:", err);
+      const errorMsg =
+        err instanceof Error
+          ? err.message
+          : err && typeof err === "object" && "message" in err
+          ? String((err as { message: unknown }).message)
+          : editingUser
+          ? "Failed to update user. Please try again."
+          : "Failed to create user. Please try again.";
+      toast.error(errorMsg);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleExportUsers = () => {
@@ -639,6 +687,7 @@ export const RoleAccessLevels: React.FC = () => {
           columns={columns}
           data={users}
           isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           emptyMessage="No users match your search query."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
@@ -841,16 +890,25 @@ export const RoleAccessLevels: React.FC = () => {
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-[#08805e] hover:bg-[#06684c] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                  disabled={isSaving}
+                  className="px-5 py-2 rounded-lg bg-[#08805e] hover:bg-[#06684c] text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  {editingUser ? "Save Changes" : "Create User"}
+                  {isSaving && <i className="fa-solid fa-circle-notch fa-spin"></i>}
+                  {editingUser
+                    ? isSaving
+                      ? "Saving..."
+                      : "Save Changes"
+                    : isSaving
+                    ? "Creating..."
+                    : "Create User"}
                 </button>
               </div>
             </form>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Pencil, Trash2 } from "lucide-react";
 import BackToSetting from "../BackToSetting";
@@ -15,6 +15,13 @@ import { MOCK_ENTITIES_DEPARTMENTS, type EntityDepartmentItem } from "@/mocks/ad
 const STORAGE_KEY = "easyapprove_entities_departments";
 
 export default function EntitiesDepartments() {
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
+
   const [items, setItems] = useState<EntityDepartmentItem[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -323,6 +330,8 @@ export default function EntitiesDepartments() {
         <DataTable
           columns={columns}
           data={paginatedData}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           emptyMessage="No entities or departments match your query."
           containerClassName="rounded-none border-0 shadow-none overflow-x-auto"
           tableClassName="w-full border-collapse table-auto text-left min-w-[700px]"

@@ -3,6 +3,7 @@ import type { NominationStatus, NominationType, SupportingDocument, Reassignment
 import { MOCK_NOTIFICATIONS, type SystemNotification } from "@/mocks/notifications.mock";
 import { emailService } from "@/services/emailService";
 import { NOTIFICATION_REASONS } from "@/templates/email/requestNotificationEmailTemplate";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const STORAGE_KEY = "easyapprove_nominations_v4";
 const NOTIFICATIONS_STORAGE_KEY = "easyapprove_notifications_v4";
@@ -1527,11 +1528,12 @@ export const nominationService = {
 
   filterMyRequests(nominations: Nomination[], userEmail?: string, userRole?: string): Nomination[] {
     if (!nominations || !Array.isArray(nominations)) return [];
-    const role = (userRole || (typeof localStorage !== "undefined" ? localStorage.getItem("userRole") : "") || "user").toLowerCase();
+    const authState = useAuthStore.getState();
+    const role = (userRole || authState.userRole || "user").toLowerCase();
     if (role === "admin") {
       return nominations;
     }
-    const cleanEmail = (userEmail || (typeof localStorage !== "undefined" ? localStorage.getItem("userEmail") : "") || "user@srmtech.com").toLowerCase().trim();
+    const cleanEmail = (userEmail || authState.userEmail || "user@srmtech.com").toLowerCase().trim();
 
     return nominations.filter((r) => {
       const email = (r.requesterEmail || r.nomineeEmail || "").toLowerCase().trim();
@@ -1594,11 +1596,12 @@ export const nominationService = {
 
   filterEligibleApprovals(nominations: Nomination[], userEmail?: string, userRole?: string): Nomination[] {
     if (!nominations || !Array.isArray(nominations)) return [];
-    const role = (userRole || (typeof localStorage !== "undefined" ? localStorage.getItem("userRole") : "") || "user").toLowerCase();
+    const authState = useAuthStore.getState();
+    const role = (userRole || authState.userRole || "user").toLowerCase();
     if (role === "admin") {
       return nominations;
     }
-    const cleanEmail = (userEmail || (typeof localStorage !== "undefined" ? localStorage.getItem("userEmail") : "") || "user@srmtech.com").toLowerCase().trim();
+    const cleanEmail = (userEmail || authState.userEmail || "user@srmtech.com").toLowerCase().trim();
 
     return nominations.filter((r) => {
       const apprEmail = (r.approverEmail || r.managerEmail || "").toLowerCase().trim();
@@ -1620,7 +1623,8 @@ export const nominationService = {
 
   getRoleScopedNominations(nominations: Nomination[], userEmail?: string, userRole?: string): Nomination[] {
     if (!nominations || !Array.isArray(nominations)) return [];
-    const role = (userRole || (typeof localStorage !== "undefined" ? localStorage.getItem("userRole") : "") || "user").toLowerCase();
+    const authState = useAuthStore.getState();
+    const role = (userRole || authState.userRole || "user").toLowerCase();
     if (role === "admin") {
       return nominations;
     }
@@ -2118,7 +2122,7 @@ export const nominationService = {
         category: updated.type || updated.category || 'Approval Request',
         status: 'Approved',
         deadline: updated.deadline,
-        requestUrl: `${origin}/my-nominations/${reqId}`,
+        requestUrl: `${origin}/my-request/${reqId}`,
       });
     }
 
@@ -2214,7 +2218,7 @@ export const nominationService = {
         category: updated.type || updated.category || 'Approval Request',
         status: 'Rejected',
         deadline: updated.deadline,
-        requestUrl: `${origin}/my-nominations/${reqId}`,
+        requestUrl: `${origin}/my-request/${reqId}`,
       });
     }
 
@@ -2313,7 +2317,7 @@ export const nominationService = {
         category: updated.type || updated.category || 'Approval Request',
         status: 'Clarification Required',
         deadline: updated.deadline,
-        requestUrl: `${origin}/my-nominations/${reqId}`,
+        requestUrl: `${origin}/my-request/${reqId}`,
       });
     }
 

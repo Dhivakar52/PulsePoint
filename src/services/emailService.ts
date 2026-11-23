@@ -166,7 +166,7 @@ class EmailService {
         preview: 'The approver has requested additional clarification or documentation from you on this request.',
         sentAt: new Date(Date.now() - 3600000).toISOString(),
         requestId: 'NOM-00125',
-        requestUrl: `${origin}/my-nominations/NOM-00125`,
+        requestUrl: `${origin}/my-request/NOM-00125`,
         htmlContent: renderRequestNotificationEmail({
           heading: 'Clarification Requested',
           subject: 'Clarification Requested — NOM-00125',
@@ -181,7 +181,7 @@ class EmailService {
           category: 'Expense Request',
           status: 'Clarification Required',
           deadline: 'Overdue by 2 days',
-          requestUrl: `${origin}/my-nominations/NOM-00125`,
+          requestUrl: `${origin}/my-request/NOM-00125`,
         }),
       },
       {
@@ -220,7 +220,7 @@ class EmailService {
         preview: 'Your approval request has been approved.',
         sentAt: new Date(Date.now() - 172800000).toISOString(),
         requestId: 'NOM-00124',
-        requestUrl: `${origin}/my-nominations/NOM-00124`,
+        requestUrl: `${origin}/my-request/NOM-00124`,
         htmlContent: renderRequestNotificationEmail({
           heading: 'Request Approved',
           subject: 'Request Approved — NOM-00124',
@@ -235,7 +235,7 @@ class EmailService {
           category: 'Creative Approval',
           status: 'Approved',
           deadline: 'Completed',
-          requestUrl: `${origin}/my-nominations/NOM-00124`,
+          requestUrl: `${origin}/my-request/NOM-00124`,
         }),
       },
       {
@@ -247,7 +247,7 @@ class EmailService {
         preview: 'Your approval request has been rejected.',
         sentAt: new Date(Date.now() - 259200000).toISOString(),
         requestId: 'NOM-00126',
-        requestUrl: `${origin}/my-nominations/NOM-00126`,
+        requestUrl: `${origin}/my-request/NOM-00126`,
         htmlContent: renderRequestNotificationEmail({
           heading: 'Request Rejected',
           subject: 'Request Rejected — NOM-00126',
@@ -262,7 +262,7 @@ class EmailService {
           category: 'Expense Request',
           status: 'Rejected',
           deadline: 'Closed',
-          requestUrl: `${origin}/my-nominations/NOM-00126`,
+          requestUrl: `${origin}/my-request/NOM-00126`,
         }),
       },
     ];

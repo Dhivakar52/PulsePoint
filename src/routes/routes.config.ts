@@ -5,7 +5,10 @@ export interface AppRouteConfig {
   name: string;
   protected: boolean;
   roles?: UserRole[];
+  roleIds?: number[];
 }
+
+export const SETTINGS_ALLOWED_ROLE_IDS = [1];
 
 export const adminSubPageRoles: Record<string, UserRole[]> = {
   "award-categories": ["admin"],
@@ -35,18 +38,33 @@ export const getRoutes = (): AppRouteConfig[] => {
       protected: true,
     },
     {
+      path: "/create-request",
+      name: "Create Request",
+      protected: true,
+    },
+    {
+      path: "/my-request",
+      name: "My Request",
+      protected: true,
+    },
+    {
+      path: "/my-request/add-nomination",
+      name: "Add Nomination",
+      protected: true,
+    },
+    {
       path: "/self-nominations",
-      name: "Self Nominations",
+      name: "Self Nominations (Redirect)",
       protected: true,
     },
     {
       path: "/my-nominations",
-      name: "My Nominations",
+      name: "My Nominations (Redirect)",
       protected: true,
     },
     {
       path: "/my-nominations/add-nomination",
-      name: "Add Nomination",
+      name: "Add Nomination (Redirect)",
       protected: true,
     },
     {
@@ -59,12 +77,14 @@ export const getRoutes = (): AppRouteConfig[] => {
       name: "Admin Setting",
       protected: true,
       roles: ["admin"],
+      roleIds: SETTINGS_ALLOWED_ROLE_IDS,
     },
     ...Object.entries(adminSubPageRoles).map(([slug, roles]) => ({
       path: `/admin-setting/${slug}`,
       name: slug,
       protected: true,
       roles,
+      roleIds: SETTINGS_ALLOWED_ROLE_IDS,
     })),
   ];
 };

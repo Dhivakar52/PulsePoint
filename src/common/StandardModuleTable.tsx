@@ -263,6 +263,7 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
         columns={columns}
         data={paginatedData}
         isLoading={isLoading}
+        skeletonRows={activePageSize || 10}
         emptyMessage={emptyMessage}
         onRowClick={onRowClick}
         headerClassName="bg-[#0B132B]"

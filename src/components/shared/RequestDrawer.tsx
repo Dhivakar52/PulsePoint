@@ -19,6 +19,7 @@ import type { UserRole } from '@/dataTypes/roles';
 import { toast } from '@/components/ui/sonner';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ModifyRequestModal } from './ModifyRequestModal';
+import { useAuthStore } from '@/store/useAuthStore';
 
 interface RequestDrawerProps {
   isOpen: boolean;
@@ -33,6 +34,9 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
   nomination,
   onStatusUpdated,
 }) => {
+  const storeRole = useAuthStore((state) => state.userRole);
+  const currentRole = (storeRole as UserRole) || 'user';
+
   const [decisionNotes, setDecisionNotes] = useState('');
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -46,7 +50,6 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
 
   if (!isOpen || !nomination) return null;
 
-  const currentRole = (localStorage.getItem('userRole') as UserRole) || 'user';
   const reviewerName = currentRole === 'admin' ? 'Administrator' : 'Approver';
 
   const isPending = nomination.status === 'Pending' || nomination.status === 'In Review';

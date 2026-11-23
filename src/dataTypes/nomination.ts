@@ -25,6 +25,7 @@ export interface SupportingDocument {
   uploadedAt?: string;
   dataUrl?: string;
   url?: string;
+  rawFile?: File;
 }
 
 export interface ReassignmentRecord {
