@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { X, Eye } from "lucide-react";
 import BackToSetting from "../BackToSetting";
@@ -15,6 +15,12 @@ import { MOCK_CYCLES, type NominationCycleItem } from "@/mocks/adminMaster.mock"
 
 const NominationCycleMaster = () => {
   const [cycles] = useState<NominationCycleItem[]>(MOCK_CYCLES);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -189,6 +195,8 @@ const NominationCycleMaster = () => {
           <DataTable
             columns={columns}
             data={paginatedData}
+            isLoading={isLoading}
+            skeletonRows={pageSize || 10}
             headerClassName="border-b border-gray-200 bg-white"
             headCellClassName="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider"
             cellClassName="px-4 py-4"

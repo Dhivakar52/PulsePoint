@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Eye, Check, XCircle, X } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
@@ -54,6 +54,12 @@ const categoryOptions = [
 const PresidentUnit = () => {
   const [nominees] = useState<PresidentNominee[]>(MOCK_PRESIDENT_NOMINEES);
   const [selectedNominee, setSelectedNominee] = useState<PresidentNominee | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -245,6 +251,8 @@ const PresidentUnit = () => {
       <DataTable
         columns={columns}
         data={paginatedData}
+        isLoading={isLoading}
+        skeletonRows={pageSize || 10}
         headerClassName="bg-gray-100"
         headCellClassName="px-6 py-3 text-left text-sm font-semibold text-gray-600"
         cellClassName="px-6 py-3"

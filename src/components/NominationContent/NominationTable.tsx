@@ -12,7 +12,6 @@ import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
 import { renderStatusBadge } from "@/components/shared/StatusBadge";
-export { renderStatusBadge };
 import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import {
   fetchMyRequests,
@@ -22,6 +21,7 @@ import {
   type DropdownItem,
   type RequestListItem,
 } from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 interface NominationTableProps {
   activeTab?: string;
@@ -57,6 +57,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const navigate = useNavigate();
   const [pageSize, setPageSize] = useState(10);
+  const authUserId = useAuthStore((state) => state.userId);
   const [requestData, setRequestData] = useState<Nomination[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
@@ -128,23 +129,17 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
 
   // Fetch my requests from backend
   const loadMyRequests = useCallback(async () => {
+    const userID = Number(authUserId);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setIsLoading(false);
+      setRequestData([]);
+      return;
+    }
+
     try {
       setIsLoading(true);
 
-      const storedUserID =
-        localStorage.getItem("UserID") ||
-        localStorage.getItem("userID");
-
-      if (!storedUserID) {
-        throw new Error("Missing logged-in user ID.");
-      }
-      const userID = Number(storedUserID);
-      if (!Number.isInteger(userID) || userID <= 0) {
-        throw new Error("Missing or invalid logged-in user ID.");
-      }
-
-      const response = await fetchMyRequests({
-        userID,
+      const response = await fetchMyRequests(userID, {
         pageNo: 1,
         recordCount: 1000,
       });
@@ -160,10 +155,15 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [authUserId]);
 
   useEffect(() => {
-    loadMyRequests();
+    if (authUserId && authUserId > 0) {
+      loadMyRequests();
+    } else {
+      setRequestData([]);
+      setIsLoading(false);
+    }
 
     const handleUpdate = () => {
       loadMyRequests();
@@ -175,7 +175,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, [loadMyRequests]);
+  }, [authUserId, loadMyRequests]);
 
   // Filter based on activeTab, search query, statusFilter, categoryFilter, and date range
   const filteredRows = useMemo(() => {
@@ -214,8 +214,8 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       const requester = (r.requesterName || r.nominee || "").toLowerCase();
       const requesterEmail = (r.requesterEmail || r.nomineeEmail || "").toLowerCase();
       const requesterOrg = (r.department || r.entity || "").toLowerCase();
-      const approver = (r.approverName  || "").toLowerCase();
-      const approverEmail = (r.approverEmail  || "").toLowerCase();
+      const approver = (r.approverName || "").toLowerCase();
+      const approverEmail = (r.approverEmail || "").toLowerCase();
       return (
         num.includes(q) ||
         title.includes(q) ||
@@ -350,9 +350,9 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       "ID": r.number || "",
       "Title": r.title,
       "Type": r.type || r.category || "",
-      "Requester Org": r.department  || "",
-      "Requested By": r.requesterName  || "",
-      "Approver": r.approverName  || "",
+      "Requester Org": r.department || "",
+      "Requested By": r.requesterName || "",
+      "Approver": r.approverName || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
@@ -365,17 +365,18 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     try {
       sessionStorage.setItem(
         "ea_nav_source",
-        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-nominations" })
+        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-request" })
       );
-    } catch {}
-    navigate(`/my-nominations/${r.id || r.RequestID}`);
+    } catch {
+      /* ignore storage failure */
+    }
+    navigate(`/my-request/${r.id || r.RequestID}`);
   };
 
   const handleRemindApprover = (r: Nomination) => {
     nominationService.wfRemind(r.id);
     toast.success(
-      `Reminder sent to ${
-        r.approverName || ""
+      `Reminder sent to ${r.approverName || ""
       } for request ${r.number || r.id}.`
     );
   };
@@ -384,9 +385,11 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     try {
       sessionStorage.setItem(
         "ea_nav_source",
-        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-nominations" })
+        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-request" })
       );
-    } catch {}
+    } catch {
+      /* ignore storage failure */
+    }
     navigate(`/modify/${r.id || r.RequestID || r.number}`);
   };
 
@@ -533,8 +536,8 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
                     {days === 0
                       ? "Due today"
                       : days === 1
-                      ? "Due tomorrow"
-                      : `Due in ${days} d`}
+                        ? "Due tomorrow"
+                        : `Due in ${days} d`}
                   </span>
                 </div>
               )}
@@ -574,37 +577,37 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
                   },
                   ...(isPending
                     ? [
-                        {
-                          label: "Remind Approver",
-                          icon: (
-                            <i className="fa-regular fa-bell text-slate-500 mr-2"></i>
-                          ),
-                          onClick: () => handleRemindApprover(r),
-                        },
-                      ]
+                      {
+                        label: "Remind Approver",
+                        icon: (
+                          <i className="fa-regular fa-bell text-slate-500 mr-2"></i>
+                        ),
+                        onClick: () => handleRemindApprover(r),
+                      },
+                    ]
                     : []),
                   ...(canModify
                     ? [
-                        {
-                          label: "Modify Request",
-                          icon: (
-                            <i className="fa-solid fa-pen-to-square text-blue-500 mr-2"></i>
-                          ),
-                          onClick: () => handleModifyRequest(r),
-                        },
-                      ]
+                      {
+                        label: "Modify Request",
+                        icon: (
+                          <i className="fa-solid fa-pen-to-square text-blue-500 mr-2"></i>
+                        ),
+                        onClick: () => handleModifyRequest(r),
+                      },
+                    ]
                     : []),
                   ...(canWithdraw
                     ? [
-                        {
-                          label: "Withdraw Request",
-                          icon: (
-                            <i className="fa-solid fa-ban text-rose-500 mr-2"></i>
-                          ),
-                          variant: "danger" as const,
-                          onClick: () => handleWithdrawRequest(r),
-                        },
-                      ]
+                      {
+                        label: "Withdraw Request",
+                        icon: (
+                          <i className="fa-solid fa-ban text-rose-500 mr-2"></i>
+                        ),
+                        variant: "danger" as const,
+                        onClick: () => handleWithdrawRequest(r),
+                      },
+                    ]
                     : []),
                 ]}
               />
@@ -665,7 +668,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
               onExport={handleExport}
               exportTitle="Export Requests CSV"
               onPrint={() => window.print()}
-              onAdd={() => navigate("/self-nominations")}
+              onAdd={() => navigate("/create-request")}
               addTitle="Create Request"
               showFilterAction={false}
             />
@@ -676,12 +679,14 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
         <DataTable
           columns={columns}
           data={currentRows}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           emptyMessage={
             isLoading
               ? "Loading requests from server..."
               : search
-              ? "No requests match your search criteria."
-              : "No requests in this category."
+                ? "No requests match your search criteria."
+                : "No requests in this category."
           }
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"

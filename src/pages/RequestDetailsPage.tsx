@@ -1,33 +1,43 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { nominationService } from "../services/nominationService";
-import { fetchGroups, fetchRequests, fetchUsersCC, parseApiResponse } from "@/services/servicesApi";
-import type { Nomination, RequestComment, SupportingDocument } from "../dataTypes/nomination";
+import {
+  fetchGroups,
+  fetchRequests,
+  fetchUsersCC,
+  parseApiResponse,
+  saveRequestActions,
+  type SaveRequestActionsPayload,
+  type RequestActionAttachmentPayload,
+} from "@/services/servicesApi";
+import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
+import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "sonner";
 import { formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getStatusConfig } from "@/config/status.config";
+import { useAuthStore } from "@/store/useAuthStore";
 
 // Format currency in INR
-function fmtINR(val: any): string {
+function fmtINR(val: unknown): string {
   const num = Number(val) || 0;
   return "₹ " + num.toLocaleString("en-IN");
 }
 
 // Format date helper
-function fmtDate(val: any): string {
+function fmtDate(val: unknown): string {
   if (!val) return "—";
-  const formatted = formatDateDDMMYYYY(val);
+  const formatted = formatDateDDMMYYYY(val as string | number | Date);
   return formatted || String(val);
 }
 
 // Format date-time helper
-function fmtDateTime(val: any): string {
+function fmtDateTime(val: unknown): string {
   if (!val) return "—";
   try {
-    const d = parseDate(val);
+    const d = parseDate(val as string | number | Date);
     if (!d) return String(val);
     return (
       formatDateDDMMYYYY(d) +
@@ -281,10 +291,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [withdrawError, setWithdrawError] = useState<string>("");
 
   // Current user info
-  const currentUserEmail = (localStorage.getItem("userEmail") || "").toLowerCase().trim();
-  const currentUserRole = (localStorage.getItem("userRole") || "").toLowerCase().trim();
-  const currentUserName =
-    localStorage.getItem("userName") || "";
+  const storeUserId = useAuthStore((state) => state.userId);
+  const storeUserEmail = useAuthStore((state) => state.userEmail);
+  const storeUserRole = useAuthStore((state) => state.userRole);
+  const storeUserName = useAuthStore((state) => state.userName);
+  const currentUserEmail = (storeUserEmail || "").toLowerCase().trim();
+  const currentUserRole = (storeUserRole || "").toLowerCase().trim();
+  const currentUserName = storeUserName || "";
 
   // Version Selection State
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
@@ -454,7 +467,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const isApprovalMode =
     mode === "approvals" ||
     location.pathname.startsWith("/approvals") ||
-    (mode !== "my-requests" && !location.pathname.startsWith("/my-nominations") && navSource.page === "approvals");
+    (mode !== "my-requests" && !location.pathname.startsWith("/my-request") && !location.pathname.startsWith("/my-nominations") && navSource.page === "approvals");
 
   const loadData = useCallback(async () => {
     if (isMountedRef.current) {
@@ -463,7 +476,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     const requestId = Number(id);
-    const userId = Number(localStorage.getItem("UserID") || localStorage.getItem("userID"));
+    const userId = Number(storeUserId || 0);
     if (!Number.isInteger(requestId) || requestId <= 0) {
       console.error("Invalid request ID.");
       if (isMountedRef.current) {
@@ -482,7 +495,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     try {
-      const response = await fetchRequests({ userID: userId, requestID: requestId });
+      const response = await fetchRequests(userId, requestId);
       const item = mapRequestDetails(response, requestId);
       if (isMountedRef.current) setReq(item);
     } catch (error) {
@@ -494,7 +507,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     } finally {
       if (isMountedRef.current) setLoading(false);
     }
-  }, [id]);
+  }, [id, storeUserId]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -507,12 +520,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           parsed.page === "my-requests" ||
           parsed.page === "my-nominations" ||
           mode === "my-requests" ||
+          location.pathname.startsWith("/my-request") ||
           location.pathname.startsWith("/my-nominations")
         ) {
           setNavSource({
             page: "my-requests",
             label: "My Requests",
-            url: "/my-nominations",
+            url: "/my-request",
           });
         } else {
           setNavSource({
@@ -522,11 +536,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           });
         }
       } else {
-        if (mode === "my-requests" || location.pathname.startsWith("/my-nominations")) {
+        if (mode === "my-requests" || location.pathname.startsWith("/my-request") || location.pathname.startsWith("/my-nominations")) {
           setNavSource({
             page: "my-requests",
             label: "My Requests",
-            url: "/my-nominations",
+            url: "/my-request",
           });
         } else {
           setNavSource({
@@ -632,7 +646,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Clarification events from timeline
   const clarifyEvents = (effectiveItem.timeline || []).filter(
-    (ev: any) =>
+    (ev: { action?: string; by?: string; at?: string | number; note?: string }) =>
       ev.action === "Clarification Requested" ||
       ev.action === "Clarification Provided" ||
       ev.action?.toLowerCase().includes("clarification")
@@ -645,14 +659,86 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     toast.success(`Request ID ${text} copied to clipboard`);
   };
 
+  // Map supporting documents to the required saveRequestActions attachment structure
+  const mapSupportingDocsToAttachments = (
+    docs: SupportingDocument[],
+    requestId: number,
+    userId: number
+  ): RequestActionAttachmentPayload[] => {
+    if (!docs || docs.length === 0) return [];
+    return docs.map((doc) => {
+      const rawSize = typeof doc.size === "number" ? doc.size : Number(doc.size) || 0;
+      const formattedSize = `${Math.max(1, Math.round(rawSize / 1024))} KB`;
+      const ext = doc.name.split(".").pop()?.toLowerCase() || "";
+      let mimeType = doc.type || "";
+      if (!mimeType || mimeType === "application/octet-stream") {
+        if (ext === "pdf") mimeType = "application/pdf";
+        else if (ext === "png") mimeType = "image/png";
+        else if (ext === "jpg" || ext === "jpeg") mimeType = "image/jpeg";
+        else if (ext === "doc") mimeType = "application/msword";
+        else if (ext === "docx") mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        else if (ext === "xls") mimeType = "application/vnd.ms-excel";
+        else if (ext === "xlsx") mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        else mimeType = "application/octet-stream";
+      }
+
+      const guid =
+        doc.id && !doc.id.startsWith("att-")
+          ? doc.id
+          : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : (doc.id || `guid-${Date.now()}`);
+
+      const path =
+        doc.url ||
+        doc.dataUrl ||
+        `/Uploads/${requestId}/${encodeURIComponent(doc.name).replace(/%20/g, "_")}`;
+
+      return {
+        requestID: requestId,
+        attachmentTypeID: 0,
+        originalAttachmentName: doc.name,
+        attachmentFileType: mimeType,
+        attachmentSize: formattedSize,
+        attachmentNameGUID: guid,
+        attachmentPath: path,
+        createdBy: userId,
+        updatedBy: userId,
+      };
+    });
+  };
+
   // Approve Submit (Direct - No OTP)
-  const handleApproveSubmit = (e: React.FormEvent) => {
+  const handleApproveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!approveRemarks.trim()) {
       setApproveError("Please enter approval remarks.");
       return;
     }
     setIsSubmittingApprove(true);
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: approveRemarks.trim(),
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: mapSupportingDocsToAttachments(approveFiles, apiRequestId, currentUserId),
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.APPROVE, payload);
+    } catch (err) {
+      console.error("Save Approve Action Error:", err);
+    }
+
     const res = nominationService.wfApprove(req.id, approveRemarks.trim(), currentUserName, approveFiles);
     setIsSubmittingApprove(false);
     if (res.success) {
@@ -666,13 +752,36 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   };
 
   // Reject Submit
-  const handleRejectSubmit = (e: React.FormEvent) => {
+  const handleRejectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rejectReason.trim()) {
       setRejectError("Please provide a clear rejection reason.");
       return;
     }
     setIsSubmittingReject(true);
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: rejectReason.trim(),
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: mapSupportingDocsToAttachments(rejectFiles, apiRequestId, currentUserId),
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.REJECT, payload);
+    } catch (err) {
+      console.error("Save Reject Action Error:", err);
+    }
+
     const res = nominationService.wfReject(req.id, rejectReason.trim(), rejectFiles, currentUserName);
     setIsSubmittingReject(false);
     if (res.success) {
@@ -686,13 +795,40 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   };
 
   // Clarify Submit (Direct - No OTP)
-  const handleClarifySubmit = (e: React.FormEvent) => {
+  const handleClarifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clarifyText.trim()) {
       setClarifyError("Please enter your clarification inquiry.");
       return;
     }
     setIsSubmittingClarify(true);
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const reason = clarifyComments.trim()
+        ? `${clarifyText.trim()} - ${clarifyComments.trim()}`
+        : clarifyText.trim();
+
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: reason,
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: mapSupportingDocsToAttachments(clarifyFiles, apiRequestId, currentUserId),
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.CLARIFICATION, payload);
+    } catch (err) {
+      console.error("Save Clarification Action Error:", err);
+    }
+
     const res = nominationService.wfClarify(req.id, clarifyText.trim(), clarifyComments.trim(), currentUserName, clarifyFiles);
     setIsSubmittingClarify(false);
     if (res.success) {
@@ -729,7 +865,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   };
 
   // Reassign Submit
-  const handleReassignSubmit = (e: React.FormEvent) => {
+  const handleReassignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (!reassignGroup) errs.group = "Please select an approver group.";
@@ -744,6 +880,31 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     setIsSubmittingReassign(true);
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+    const match = reassignUsersList.find((a) => a.Email.toLowerCase() === reassignEmail.toLowerCase());
+    const assignedToId = match?.UserID ? Number(match.UserID) : 0;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: reassignReason.trim(),
+          updatedBy: currentUserId,
+          assignedTo: assignedToId,
+          assignedBy: currentUserId,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: mapSupportingDocsToAttachments(reassignFiles, apiRequestId, currentUserId),
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.DELEGATED, payload);
+    } catch (err) {
+      console.error("Save Delegated Action Error:", err);
+    }
+
     const res = nominationService.wfReassign(req.id, {
       group: reassignGroup,
       email: reassignEmail,
@@ -765,12 +926,35 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   };
 
   // Withdraw Submit
-  const handleWithdrawSubmit = (e: React.FormEvent) => {
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!withdrawReason.trim()) {
       setWithdrawError("Please enter a mandatory withdrawal reason.");
       return;
     }
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: withdrawReason.trim(),
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: [],
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.WITHDRAW, payload);
+    } catch (err) {
+      console.error("Save Withdraw Action Error:", err);
+    }
+
     const res = nominationService.wfWithdraw(req.id, withdrawReason.trim());
     if (res.success) {
       setModalType(null);
@@ -782,14 +966,63 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   };
 
   // Remind Submit
-  const handleRemindSubmit = () => {
+  const handleRemindSubmit = async () => {
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: req.approverName
+            ? `Reminder alert sent to approver ${req.approverName}`
+            : "Approver reminder alert dispatched",
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: [],
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.REMAINDER_INT, payload);
+    } catch (err) {
+      console.error("Save Remainder Action Error:", err);
+    }
+
     nominationService.wfRemind(req.id);
     setModalType(null);
     toast.success(`Reminder recorded for ${req.approverName || "approver"}.`);
   };
 
   // Reopen for modify
-  const handleStartModify = () => {
+  const handleStartModify = async () => {
+    const apiRequestId = Number(req.RequestID ?? req.id ?? id) || Number(id) || 0;
+    const currentUserId = storeUserId && storeUserId > 0 ? Number(storeUserId) : 2;
+
+    try {
+      const payload: SaveRequestActionsPayload = {
+        requestAction: {
+          requestID: apiRequestId,
+          statusBy: currentUserId,
+          statusReason: "Request reopened for requester modification",
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: [],
+      };
+
+      await saveRequestActions(REQUEST_ACTION_TYPES.UNDER_MODIFICATION, payload);
+    } catch (err) {
+      console.error("Save Under Modification Action Error:", err);
+    }
+
+    nominationService.wfStartModify(req.id, currentUserName);
     navigate(`/modify/${req.RequestID || req.id}`);
   };
 
@@ -1122,7 +1355,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <div className="mt-2 pt-1.5 border-t border-rose-200/60">
                 <span className="font-bold block mb-1">Supporting Rejection Documents:</span>
                 <div className="grid gap-1.5 sm:grid-cols-2">
-                  {effectiveItem.decision.files.map((file: any, idx: number) => (
+                  {effectiveItem.decision.files.map((file: { name?: string; size?: number }, idx: number) => (
                     <div
                       key={idx}
                       className="flex items-center gap-2 p-1.5 rounded bg-white border border-rose-200 text-xs"
@@ -1130,7 +1363,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <i className="fa-regular fa-file-pdf text-rose-600"></i>
                       <span className="truncate font-medium text-slate-800 flex-1">{file.name}</span>
                       <span className="text-[10px] text-slate-400 font-mono">
-                        {(file.size / 1024).toFixed(1)} KB
+                        {((file.size || 0) / 1024).toFixed(1)} KB
                       </span>
                     </div>
                   ))}
@@ -1346,7 +1579,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               {effectiveItem.attachments && effectiveItem.attachments.length > 0 ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {effectiveItem.attachments.map((file: any, idx: number) => (
+                  {effectiveItem.attachments.map((file: SupportingDocument, idx: number) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
@@ -1358,7 +1591,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-800 truncate text-xs">{file.name}</div>
                           <div className="text-[10px] text-slate-400 font-mono">
-                            {(file.size / 1024).toFixed(1)} KB
+                            {((file.size || 0) / 1024).toFixed(1)} KB
                           </div>
                         </div>
                       </div>
@@ -1391,7 +1624,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {clarifyEvents.map((ev: any, idx: number) => (
+                  {clarifyEvents.map((ev: { by?: string; at?: string | number; note?: string }, idx: number) => (
                     <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
                       <div className="flex items-center justify-between flex-wrap gap-1 mb-1">
                         <span className="font-bold text-slate-800">{ev.by}</span>
@@ -1416,7 +1649,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {effectiveItem.reassignments.map((r: any, idx: number) => (
+                  {effectiveItem.reassignments.map((r: ReassignmentItem, idx: number) => (
                     <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
                       <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
                         <span>{fmtDateTime(r.at)}</span>
@@ -1832,8 +2065,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 pt-1.5 scroll-smooth">
                 <ol className="relative border-l border-slate-200 ml-2.5 space-y-3 pt-1">
                   {effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
-                    effectiveItem.timeline.map((event: any, idx: number) => {
-                      const evConfig = getStatusConfig(event.status || event.action);
+                    effectiveItem.timeline.map((event: TimelineEvent, idx: number) => {
+                      const evConfig = getStatusConfig(event.status || event.action || "");
                       return (
                         <li key={idx} className="ml-3 text-xs">
                           <div

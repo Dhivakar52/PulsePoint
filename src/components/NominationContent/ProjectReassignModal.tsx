@@ -4,6 +4,7 @@ import { X, UserCheck, AlertTriangle, ArrowRight, ShieldCheck, Clock } from "luc
 import type Nomination from "@/dataTypes/nomination";
 import { nominationService } from "@/services/nominationService";
 import type { UserRole } from "@/dataTypes/roles";
+import { useAuthStore } from "@/store/useAuthStore";
 
 interface ProjectReassignModalProps {
   isOpen: boolean;
@@ -27,6 +28,11 @@ export const ProjectReassignModal: React.FC<ProjectReassignModalProps> = ({
   nomination,
   onSuccess,
 }) => {
+  const storeRole = useAuthStore((state) => state.userRole);
+  const storeEmail = useAuthStore((state) => state.userEmail);
+  const currentRole = (storeRole as UserRole) || "user";
+  const userEmail = storeEmail || "user@srmtech.com";
+
   const [selectedEmployee, setSelectedEmployee] = useState(PRESET_EMPLOYEES[0].name);
   const [customName, setCustomName] = useState("");
   const [isCustom, setIsCustom] = useState(false);
@@ -35,9 +41,6 @@ export const ProjectReassignModal: React.FC<ProjectReassignModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!nomination) return null;
-
-  const currentRole = (localStorage.getItem("userRole") as UserRole) || "user";
-  const userEmail = localStorage.getItem("userEmail") || "user@srmtech.com";
   const reassignedByName =
     currentRole === "admin"
       ? "Administrator (admin@srmtech.com)"

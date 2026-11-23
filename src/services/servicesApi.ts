@@ -1,4 +1,5 @@
 
+import { useAuthStore } from '@/store/useAuthStore';
 import axiosInstance from './axiosService';
 import type Nomination from '@/dataTypes/nomination';
 
@@ -54,67 +55,67 @@ export interface ValidateUserRequest {
 }
 
 export interface LoginRequest {
-  email: string;
-  password: string;
+    email: string;
+    password: string;
 }
 
 export interface LoginResponse {
-  message?: string;
-  otpRequired?: boolean;
-  email?: string;
+    message?: string;
+    otpRequired?: boolean;
+    email?: string;
 }
 
 export interface ValidateOtpRequest {
-  email: string;
-  otp: string;
+    email: string;
+    otp: string;
 }
 
 export interface OtpLoginResponse {
-  message?: string;
-  token?: string;
-  refreshtoken?: string;
-  user?: {
-    userId: string;
-    userName: string;
-    fullName: string;
-    email: string;
-    roleId: number;
-    roleName: string;
+    message?: string;
+    token?: string;
+    refreshtoken?: string;
+    user?: {
+        userId: string;
+        userName: string;
+        fullName: string;
+        email: string;
+        roleId: number;
+        roleName: string;
+        [key: string]: unknown;
+    };
     [key: string]: unknown;
-  };
-  [key: string]: unknown;
 }
 // Step 1: Validate credentials and generate OTP
 export const loginUser = async (
-  data: LoginRequest
+    data: LoginRequest
 ): Promise<LoginResponse> => {
-  const response = await axiosInstance.post(
-    "/api/login",
-    data
-  );
+    const response = await axiosInstance.post(
+        "/api/login",
+        data
+    );
 
-  return response.data;
+    return response.data;
 };
 
 // Step 2: Validate OTP and receive JWT
 export const validateOtp = async (
-  data: ValidateOtpRequest
+    data: ValidateOtpRequest
 ): Promise<OtpLoginResponse> => {
-  const email = (data.email || (data as any).Email || "").trim();
-  const otp = (data.otp || (data as any).OTP || "").trim();
+    const email = (data.email || (data as { Email?: string }).Email || "").trim();
+    const otp = (data.otp || (data as { OTP?: string }).OTP || "").trim();
 
-  const response = await axiosInstance.post(
-    "/api/validateotp",
-    { email, otp },
-    {
-      params: {
-        email,
-        otp,
-      },
-    }
-  );
+    const response = await axiosInstance.post(
+        "/api/validateotp",
+        { email, otp },
+        {
+            params: {
+                email,
+                otp,
+            },
+        }
+    );
 
-  return response.data;
+    return response.data;
 };
 
 export const generateOtp = async (
@@ -274,6 +275,20 @@ export interface UserParams extends PaginationParams {
     email?: string;
 }
 
+export interface SaveUserModel {
+    tenantID: number;
+    firstName: string;
+    lastName: string;
+    phoneNo: string;
+    email: string;
+    pwdHash: string;
+    designation: string;
+    isUserActive: boolean;
+    roleID: number;
+    createdBy: number;
+    updatedBy: number;
+}
+
 export interface UserRequest {
     userID?: number;
     tenantID?: number;
@@ -341,11 +356,11 @@ export const fetchUsersCC = async (
 };
 
 export const saveUser = async (
-    data: UserRequest
+    data: SaveUserModel | UserRequest
 ) => {
     try {
         const response = await axiosInstance.post(
-            '/api/users',
+            '/api/saveusers',
             data
         );
 
@@ -357,12 +372,12 @@ export const saveUser = async (
 };
 
 export const updateUser = async (
-    id: number,
-    data: UserRequest
+    userid: number,
+    data: SaveUserModel | UserRequest
 ) => {
     try {
         const response = await axiosInstance.put(
-            `/api/users/${id}`,
+            `/api/updateusers/${userid}`,
             data
         );
 
@@ -372,6 +387,9 @@ export const updateUser = async (
         throw error;
     }
 };
+
+export const saveUsers = saveUser;
+export const updateUsers = updateUser;
 
 export const deleteUser = async (
     id: number
@@ -432,7 +450,7 @@ export interface DropdownItem {
     [key: string]: unknown;
 }
 
-export function parseApiResponse<T = any>(data: unknown): T[] {
+export function parseApiResponse<T = unknown>(data: unknown): T[] {
     if (!data) return [];
     if (typeof data === 'string') {
         const trimmed = data.trim();
@@ -524,15 +542,16 @@ export interface DropdownParams {
 }
 
 export const fetchDropdown = async (
-    params?: DropdownParams
+    dropdownID: number | DropdownParams
 ) => {
     try {
-        const id = params?.dropdownID ?? params?.dropDownID ?? params?.DropDownID;
+        const id =
+            typeof dropdownID === 'number'
+                ? dropdownID
+                : (dropdownID?.dropdownID ?? dropdownID?.dropDownID ?? dropdownID?.DropDownID);
+
         const response = await axiosInstance.get(
-            '/api/dropdown',
-            {
-                params: id !== undefined ? { dropdownID: id } : undefined,
-            }
+            `/api/dropdown/${id}`
         );
 
         return response.data;
@@ -555,17 +574,43 @@ export interface ApprovalUsersParams extends PaginationParams {
 }
 
 export const fetchApprovalUsers = async (
-    params?: ApprovalUsersParams
+    userIDOrParams?: number | ApprovalUsersParams,
+    optionalParams?: ApprovalUsersParams
 ) => {
     try {
+        let userID: number | undefined;
+        let params: ApprovalUsersParams | undefined;
+
+        if (typeof userIDOrParams === 'number') {
+            userID = userIDOrParams;
+            params = optionalParams;
+        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
+            params = userIDOrParams;
+            userID = params.userID !== undefined ? Number(params.userID) : undefined;
+        } else {
+            params = optionalParams;
+        }
+
+        if (userID === undefined) {
+            const storeUserID = useAuthStore.getState().userId;
+            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
+        }
+
+        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
+            throw new Error('Valid UserID is required to call /api/approvalusers/{userID}.');
+        }
+
+        const restParams = { ...params };
+        delete restParams.userID;
         const queryParams = {
-            ...params,
-            ...(params?.categoryID !== undefined && params?.catID === undefined
-                ? { catID: params.categoryID }
+            ...restParams,
+            ...(restParams.categoryID !== undefined && restParams.catID === undefined
+                ? { catID: restParams.categoryID }
                 : {}),
         };
+
         const response = await axiosInstance.get(
-            '/api/approvalusers',
+            `/api/approvalusers/${userID}`,
             { params: queryParams }
         );
 
@@ -588,17 +633,43 @@ export interface RequestFilterParams extends PaginationParams {
 }
 
 export const fetchMyRequests = async (
-    params?: RequestFilterParams
+    userIDOrParams?: number | RequestFilterParams,
+    optionalParams?: RequestFilterParams
 ) => {
     try {
+        let userID: number | undefined;
+        let params: RequestFilterParams | undefined;
+
+        if (typeof userIDOrParams === 'number') {
+            userID = userIDOrParams;
+            params = optionalParams;
+        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
+            params = userIDOrParams;
+            userID = params.userID !== undefined ? Number(params.userID) : undefined;
+        } else {
+            params = optionalParams;
+        }
+
+        if (userID === undefined) {
+            const storeUserID = useAuthStore.getState().userId;
+            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
+        }
+
+        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
+            throw new Error('Valid UserID is required to call /api/myrequests/{userID}.');
+        }
+
+        const restParams = { ...params };
+        delete restParams.userID;
         const queryParams = {
-            ...params,
-            ...(params?.categoryID !== undefined && params?.catID === undefined
-                ? { catID: params.categoryID }
+            ...restParams,
+            ...(restParams.categoryID !== undefined && restParams.catID === undefined
+                ? { catID: restParams.categoryID }
                 : {}),
         };
+
         const response = await axiosInstance.get(
-            '/api/myrequests',
+            `/api/myrequests/${userID}`,
             { params: queryParams }
         );
 
@@ -614,6 +685,9 @@ export interface RequestModel {
     RequestedBy: number;
     AssignedTo: number;
     RequestCategoryID: number;
+    Group?: string;
+    Status?: number;
+    StatusID?: number;
     Title?: string;
     RequestDetails?: string;
     Description?: string;
@@ -662,12 +736,53 @@ export interface SaveRequestModel {
 
 
 export const fetchRequests = async (
-    params?: RequestFilterParams
+    userIDOrParams?: number | (RequestFilterParams & { requestID?: number }),
+    requestIDOrParams?: number | RequestFilterParams,
+    optionalParams?: RequestFilterParams
 ) => {
     try {
+        let userID: number | undefined;
+        let requestID: number | undefined;
+        let params: RequestFilterParams | undefined;
+
+        if (typeof userIDOrParams === 'number' && typeof requestIDOrParams === 'number') {
+            userID = userIDOrParams;
+            requestID = requestIDOrParams;
+            params = optionalParams;
+        } else if (typeof userIDOrParams === 'number') {
+            userID = userIDOrParams;
+            if (typeof requestIDOrParams === 'object') {
+                params = requestIDOrParams;
+                requestID = params?.requestID !== undefined ? Number(params.requestID) : undefined;
+            }
+        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
+            params = userIDOrParams;
+            userID = params.userID !== undefined ? Number(params.userID) : undefined;
+            requestID = params.requestID !== undefined ? Number(params.requestID) : undefined;
+        }
+
+        if (userID === undefined) {
+            const storeUserID = useAuthStore.getState().userId;
+            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
+        }
+
+        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
+            throw new Error('Valid UserID is required to call /api/requests/{userID}/{requestID}.');
+        }
+
+        if (!requestID || !Number.isInteger(Number(requestID)) || Number(requestID) <= 0) {
+            throw new Error('Valid RequestID is required to call /api/requests/{userID}/{requestID}.');
+        }
+
+        const restParams = {
+            ...((params || {}) as RequestFilterParams & { requestID?: number }),
+        };
+        delete restParams.userID;
+        delete restParams.requestID;
+
         const response = await axiosInstance.get(
-            '/api/requests',
-            { params }
+            `/api/requests/${userID}/${requestID}`,
+            { params: Object.keys(restParams).length > 0 ? restParams : undefined }
         );
 
         return response.data;
@@ -751,6 +866,59 @@ export interface RequestActionModel {
     [key: string]: unknown;
 }
 
+export interface RequestActionAttachmentPayload {
+    requestID: number;
+    attachmentTypeID: number;
+    originalAttachmentName: string;
+    attachmentFileType: string;
+    attachmentSize: string;
+    attachmentNameGUID: string;
+    attachmentPath: string;
+    createdBy: number;
+    updatedBy: number;
+    [key: string]: unknown;
+}
+
+export interface RequestActionDetailPayload {
+    requestID: number;
+    statusBy: number;
+    statusReason: string;
+    updatedBy: number;
+    assignedTo?: number;
+    assignedBy?: number;
+    assignedAt?: string;
+    createdBy?: number;
+    [key: string]: unknown;
+}
+
+export interface SaveRequestActionsPayload {
+    requestAction: RequestActionDetailPayload;
+    attachments: RequestActionAttachmentPayload[];
+    [key: string]: unknown;
+}
+
+export const saveRequestActions = async (
+    actionTypeID: number,
+    data: SaveRequestActionsPayload
+) => {
+    try {
+        const response = await axiosInstance.post(
+            '/api/saverequestactions',
+            data,
+            {
+                params: {
+                    ActionTypeID: actionTypeID,
+                },
+            }
+        );
+
+        return response.data;
+    } catch (error) {
+        console.error('Save Request Actions Error:', error);
+        throw error;
+    }
+};
+
 export const saveRequestAction = async (
     data: RequestActionModel
 ) => {
@@ -784,6 +952,15 @@ export const updateRequestAction = async (
     }
 };
 
+export interface ApiTenant {
+    TenantID: number;
+    TenantName: string;
+    TenantAddress?: string;
+    TenantEmail?: string;
+    LogoPath?: string;
+    [key: string]: unknown;
+}
+
 export interface GroupsParams extends PaginationParams {
     tenantID?: number;
 }
@@ -806,17 +983,44 @@ export const fetchGroups = async (
 
 export const fetchTenants = fetchGroups;
 
+export interface ApiDashboardSummary {
+    TotalRequests: number;
+    Pending: number;
+    Approved: number;
+    Rejected: number;
+    Clarification: number;
+    Withdrawn: number;
+}
+
 export const fetchDashboard = async (
-    userID?: number
-) => {
-    try {
-        const response = await axiosInstance.get(
-            '/api/dashboard',
-            {
-                params: {
-                    ...(userID !== undefined && { userID }),
-                },
+    userID?: string | number
+): Promise<ApiDashboardSummary[]> => {
+    let id: number | undefined;
+
+    if (userID !== undefined && userID !== null) {
+        const parsed = Number(userID);
+        if (Number.isInteger(parsed) && parsed > 0) {
+            id = parsed;
+        }
+    }
+
+    if (id === undefined) {
+        const storeUserID = useAuthStore.getState().userId;
+        if (storeUserID !== null && storeUserID !== undefined) {
+            const parsed = Number(storeUserID);
+            if (Number.isInteger(parsed) && parsed > 0) {
+                id = parsed;
             }
+        }
+    }
+
+    if (id === undefined) {
+        throw new Error('Valid UserID is required to call /api/dashboard/{userID}.');
+    }
+
+    try {
+        const response = await axiosInstance.get<ApiDashboardSummary[]>(
+            `/api/dashboard/${id}`
         );
 
         return response.data;
@@ -872,14 +1076,10 @@ export const saveAuditLog = async (
 };
 
 export const logout = (): void => {
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('userID');
-    localStorage.removeItem('email');
+    useAuthStore.getState().logout();
 
     if (typeof window !== 'undefined') {
-        window.location.href = '/login';
+        window.location.href = '/';
     }
 };
 
@@ -899,6 +1099,8 @@ const servicesApi = {
     fetchUsersCC,
     saveUser,
     updateUser,
+    saveUsers,
+    updateUsers,
     deleteUser,
 
     fetchUserAuthorization,
@@ -915,6 +1117,7 @@ const servicesApi = {
     updateRequest,
     fetchRequestComments,
 
+    saveRequestActions,
     saveRequestAction,
     updateRequestAction,
 

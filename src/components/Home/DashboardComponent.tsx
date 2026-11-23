@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   FileText,
@@ -28,6 +29,7 @@ import { DataTable } from '@/common/Datatable';
 import { Pagination } from '@/common/Pagination';
 import { ActionMenu } from '@/common/ActionMenu';
 import { formatDateDDMMYYYY, parseDate } from '@/lib/utils';
+import { useAuthStore } from '@/store/useAuthStore';
 import { renderStatusBadge } from '@/components/shared/StatusBadge';
 import { toast } from '@/components/ui/sonner';
 
@@ -68,12 +70,12 @@ type DashboardMetric =
 type DashboardStats = Partial<Record<DashboardMetric, number>>;
 
 const metricAliases: Record<DashboardMetric, string[]> = {
-  totalCount: ['totalCount', 'totalRequests', 'totalRequest', 'totalRequestCount', 'TotalCount'],
-  pendingCount: ['pendingCount', 'pendingRequests', 'pendingRequestCount'],
-  approvedCount: ['approvedCount', 'approvedRequests', 'approvedRequestCount'],
-  rejectedCount: ['rejectedCount', 'rejectedRequests', 'rejectedRequestCount'],
-  clarificationCount: ['clarificationCount', 'clarificationRequests', 'clarificationRequestCount'],
-  withdrawnCount: ['withdrawnCount', 'withdrawnRequests', 'withdrawnRequestCount'],
+  totalCount: ['TotalRequests', 'totalRequests', 'totalCount', 'totalRequest', 'totalRequestCount', 'TotalCount'],
+  pendingCount: ['Pending', 'pending', 'pendingCount', 'pendingRequests', 'pendingRequestCount'],
+  approvedCount: ['Approved', 'approved', 'approvedCount', 'approvedRequests', 'approvedRequestCount'],
+  rejectedCount: ['Rejected', 'rejected', 'rejectedCount', 'rejectedRequests', 'rejectedRequestCount'],
+  clarificationCount: ['Clarification', 'clarification', 'clarificationCount', 'clarificationRequests', 'clarificationRequestCount'],
+  withdrawnCount: ['Withdrawn', 'withdrawn', 'withdrawnCount', 'withdrawnRequests', 'withdrawnRequestCount'],
   modificationCount: ['modificationCount', 'modificationRequests', 'underModificationCount'],
   otherCount: ['otherCount', 'otherRequests', 'otherRequestCount'],
 };
@@ -114,6 +116,132 @@ const getTextValue = (
   }
 
   return undefined;
+};
+
+/**
+ * Safely parses the GET /api/dashboard?userID={id} array response:
+ * [
+ *   {
+ *     "TotalRequests": 7,
+ *     "Pending": 5,
+ *     "Approved": 1,
+ *     "Rejected": 1,
+ *     "Clarification": 0,
+ *     "Withdrawn": 0
+ *   }
+ * ]
+ */
+const parseDashboardSummary = (data: unknown): DashboardStats | null => {
+  if (data === null || data === undefined) {
+    return {
+      totalCount: 0,
+      pendingCount: 0,
+      approvedCount: 0,
+      rejectedCount: 0,
+      clarificationCount: 0,
+      withdrawnCount: 0,
+    };
+  }
+
+  let payload = data;
+  while (typeof payload === 'string') {
+    const trimmed = payload.trim();
+    if (trimmed === '' || trimmed === '-1' || trimmed === 'null') {
+      return {
+        totalCount: 0,
+        pendingCount: 0,
+        approvedCount: 0,
+        rejectedCount: 0,
+        clarificationCount: 0,
+        withdrawnCount: 0,
+      };
+    }
+    try {
+      payload = JSON.parse(trimmed) as unknown;
+    } catch {
+      return null;
+    }
+  }
+
+  // Handle wrapper object e.g. { data: [...] } or { result: [...] }
+  if (typeof payload === 'object' && payload !== null && !Array.isArray(payload)) {
+    const obj = payload as Record<string, unknown>;
+    const wrapper = Object.entries(obj).find(([key, val]) =>
+      ['data', 'result', 'items'].includes(key.toLowerCase()) && val != null
+    );
+    if (wrapper) {
+      return parseDashboardSummary(wrapper[1]);
+    }
+  }
+
+  // If payload is an array, inspect first element
+  let summaryRecord: Record<string, unknown> | null = null;
+  if (Array.isArray(payload)) {
+    if (payload.length === 0) {
+      return {
+        totalCount: 0,
+        pendingCount: 0,
+        approvedCount: 0,
+        rejectedCount: 0,
+        clarificationCount: 0,
+        withdrawnCount: 0,
+      };
+    }
+    const first = payload[0];
+    if (typeof first === 'object' && first !== null && !Array.isArray(first)) {
+      summaryRecord = first as Record<string, unknown>;
+    }
+  } else if (typeof payload === 'object' && payload !== null) {
+    summaryRecord = payload as Record<string, unknown>;
+  }
+
+  if (!summaryRecord) return null;
+
+  const normalizedMap = new Map<string, unknown>();
+  for (const [key, value] of Object.entries(summaryRecord)) {
+    normalizedMap.set(normalizeKey(key), value);
+  }
+
+  // Check if at least one expected metric exists
+  const hasExpectedKeys = [
+    'totalrequests',
+    'totalcount',
+    'pending',
+    'approved',
+    'rejected',
+    'clarification',
+    'withdrawn',
+  ].some((k) => normalizedMap.has(k));
+
+  if (!hasExpectedKeys) return null;
+
+  const parseNumber = (val: unknown): number => {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    if (typeof val === 'string' && val.trim() !== '') {
+      const parsed = Number(val);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return 0;
+  };
+
+  const getMetric = (aliases: string[]): number => {
+    for (const alias of aliases) {
+      const norm = normalizeKey(alias);
+      if (normalizedMap.has(norm)) {
+        return parseNumber(normalizedMap.get(norm));
+      }
+    }
+    return 0;
+  };
+
+  return {
+    totalCount: getMetric(['TotalRequests', 'totalRequests', 'totalCount']),
+    pendingCount: getMetric(['Pending', 'pending', 'pendingCount', 'pendingRequests']),
+    approvedCount: getMetric(['Approved', 'approved', 'approvedCount', 'approvedRequests']),
+    rejectedCount: getMetric(['Rejected', 'rejected', 'rejectedCount', 'rejectedRequests']),
+    clarificationCount: getMetric(['Clarification', 'clarification', 'clarificationCount', 'clarificationRequests']),
+    withdrawnCount: getMetric(['Withdrawn', 'withdrawn', 'withdrawnCount', 'withdrawnRequests']),
+  };
 };
 
 const getDashboardRecords = (data: unknown): Record<string, unknown>[] => {
@@ -244,66 +372,100 @@ export const DashboardComponent: React.FC = () => {
   const [myRequestsPage, setMyRequestsPage] = useState(1);
   const [approvalPageSize, setApprovalPageSize] = useState(5);
   const [myRequestsPageSize, setMyRequestsPageSize] = useState(5);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const authUserId = useAuthStore((state) => state.userId);
 
   useEffect(() => {
-    const userID = Number(localStorage.getItem('UserID') || localStorage.getItem('userID'));
+    const userID = Number(authUserId || useAuthStore.getState().userId || 0);
     if (!Number.isInteger(userID) || userID <= 0) {
-      console.error('Unable to fetch dashboard data: invalid UserID.');
-      toast.error('Unable to fetch dashboard data for the current user.');
+      console.warn('Unable to fetch dashboard data: invalid or unauthenticated UserID.');
+      setIsLoading(false);
       return;
     }
 
     let isMounted = true;
     const loadDashboardData = async () => {
-      const [dashboardResult, approvalResult, myRequestsResult] = await Promise.allSettled([
-        fetchDashboard(userID),
-        fetchApprovalUsers({ userID, pageNo: 1, recordCount: 1000 }),
-        fetchMyRequests({ userID, pageNo: 1, recordCount: 1000 }),
-      ]);
-      if (!isMounted) return;
+      setIsLoading(true);
+      try {
+        const [dashboardResult, approvalResult, myRequestsResult] = await Promise.allSettled([
+          fetchDashboard(userID),
+          fetchApprovalUsers(userID, { pageNo: 1, recordCount: 1000 }),
+          fetchMyRequests(userID, { pageNo: 1, recordCount: 1000 }),
+        ]);
+        console.log('[Dashboard] All settled results:', {
+          dashboardResult,
+          approvalResult,
+          myRequestsResult,
+        });
+        if (!isMounted) return;
 
-      let approvalRecords: RequestListItem[] = [];
-      let myRequestItems: RequestListItem[] = [];
+        let approvalRecords: RequestListItem[] = [];
+        let myRequestItems: RequestListItem[] = [];
 
-      if (approvalResult.status === 'fulfilled') {
-        approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
-        setApprovalRequests(approvalRecords.map(mapRequestListItem));
-      } else {
-        console.error('Fetch Approval Users Error:', approvalResult.reason);
-        toast.error('Unable to fetch approval requests.');
-        setApprovalRequests([]);
-      }
+        if (approvalResult.status === 'fulfilled') {
+          approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
+          setApprovalRequests(approvalRecords.map(mapRequestListItem));
+        } else {
+          console.error('Fetch Approval Users Error:', approvalResult.reason);
+          toast.error('Unable to fetch approval requests.');
+          setApprovalRequests([]);
+        }
 
-      if (myRequestsResult.status === 'fulfilled') {
-        myRequestItems = parseApiResponse<RequestListItem>(myRequestsResult.value);
-        setMyRequestRecords(myRequestItems.map(mapRequestListItem));
-      } else {
-        console.error('Fetch My Requests Error:', myRequestsResult.reason);
-        toast.error('Unable to fetch my requests.');
-        setMyRequestRecords([]);
-      }
+        if (myRequestsResult.status === 'fulfilled') {
+          myRequestItems = parseApiResponse<RequestListItem>(myRequestsResult.value);
+          setMyRequestRecords(myRequestItems.map(mapRequestListItem));
+        } else {
+          console.error('Fetch My Requests Error:', myRequestsResult.reason);
+          toast.error('Unable to fetch my requests.');
+          setMyRequestRecords([]);
+        }
 
-      let stats: DashboardStats = {};
-      if (dashboardResult.status === 'fulfilled') {
-        stats = getDashboardStats(dashboardResult.value);
-      } else {
-        console.error('Fetch Dashboard Error:', dashboardResult.reason);
-        toast.error('Unable to fetch dashboard summary.');
+        let stats: DashboardStats = {};
+        if (dashboardResult.status === 'fulfilled') {
+          console.log('[Dashboard] API Response data:', dashboardResult.value);
+          const directSummary = parseDashboardSummary(dashboardResult.value);
+          if (directSummary) {
+            stats = directSummary;
+          } else {
+            stats = getDashboardStats(dashboardResult.value);
+          }
+        } else {
+          const reason = dashboardResult.reason;
+          let status: number | undefined;
+          let responseData: unknown;
+          if (axios.isAxiosError(reason)) {
+            status = reason.response?.status;
+            responseData = reason.response?.data;
+          }
+          console.error('Fetch Dashboard Error:', {
+            status,
+            data: responseData,
+            error: reason,
+          });
+          toast.error('Unable to fetch dashboard summary.');
+        }
+
+        setDashboardStats(stats);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
-      if (Object.keys(stats).length === 0) {
-        stats = getDashboardStats(approvalRecords.length > 0 ? approvalRecords : myRequestItems);
-      }
-      if (Object.keys(stats).length === 0) {
-        console.warn('Dashboard API responses did not contain summary metrics.');
-      }
-      setDashboardStats(stats);
     };
 
     void loadDashboardData();
+
+    const handleUpdate = () => {
+      void loadDashboardData();
+    };
+    window.addEventListener('easyapprove_nominations_updated', handleUpdate);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('easyapprove_nominations_updated', handleUpdate);
     };
-  }, []);
+  }, [authUserId]);
 
   const filteredApprovalRequests = useMemo(() => {
     const query = approvalSearch.trim().toLowerCase();
@@ -360,7 +522,7 @@ export const DashboardComponent: React.FC = () => {
     } catch {
       // Ignore storage errors
     }
-    navigate(`/my-nominations/${r.number || r.id}`);
+    navigate(`/my-request/${r.number || r.id}`);
   };
 
   const handleRemindApprover = (r: Nomination) => {
@@ -732,6 +894,8 @@ export const DashboardComponent: React.FC = () => {
         <DataTable
           columns={columns}
           data={paginatedApprovalRequests}
+          isLoading={isLoading}
+          skeletonRows={approvalPageSize || 5}
           emptyMessage="No approval requests found."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
@@ -785,7 +949,7 @@ export const DashboardComponent: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => navigate('/my-nominations')}
+              onClick={() => navigate('/my-request')}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center gap-1 cursor-pointer"
             >
               <span>View All Requests</span>
@@ -797,6 +961,8 @@ export const DashboardComponent: React.FC = () => {
         <DataTable
           columns={columns}
           data={paginatedMyRequests}
+          isLoading={isLoading}
+          skeletonRows={myRequestsPageSize || 5}
           emptyMessage="No requests found."
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"

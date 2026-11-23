@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-table";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DataTableSkeletonRows } from "@/components/ui/DataTableSkeleton";
 
 export interface StickyColumnsConfig {
   enabled?: boolean;
@@ -93,7 +94,12 @@ export function DataTable<TData, TValue>({
 
     visibleCols.forEach((col) => {
       const colId = col.id || "";
-      const colDef = col.columnDef as any;
+      const colDef = col.columnDef as {
+        accessorKey?: string;
+        header?: unknown;
+        meta?: { sticky?: string; type?: string; width?: number };
+        size?: number;
+      };
       const accessorKey = typeof colDef.accessorKey === "string" ? colDef.accessorKey : "";
       const headerStr = typeof colDef.header === "string" ? colDef.header : "";
       const meta = colDef.meta || {};
@@ -183,46 +189,29 @@ export function DataTable<TData, TValue>({
   }, [table, stickyConfig]);
 
   const renderSkeletonRows = () => {
-    const leafCols = table.getVisibleLeafColumns();
-    return Array.from({ length: skeletonRows }).map((_, index) => (
-      <tr key={`skeleton-${index}`}>
-        {leafCols.map((col, colIndex) => {
-          const stickyInfo = stickyMap.get(col.id);
-          const isSticky = !!stickyInfo?.isSticky;
-          const stickyStyle: React.CSSProperties = isSticky
-            ? {
-                position: "sticky",
-                zIndex: 10,
-                ...(stickyInfo.position === "left" ? { left: stickyInfo.offset } : {}),
-                ...(stickyInfo.position === "right" ? { right: stickyInfo.offset } : {}),
-                ...(stickyInfo.width
-                  ? {
-                      width: stickyInfo.width,
-                      minWidth: stickyInfo.width,
-                      maxWidth: stickyInfo.width,
-                    }
-                  : {}),
-              }
-            : {};
+    const leafCols = table.getVisibleLeafColumns().map((col) => {
+      const colDef = col.columnDef as {
+        accessorKey?: string;
+        header?: unknown;
+        meta?: { type?: "id" | "title" | "status" | "actions" | "date" | "text" };
+      };
+      return {
+        id: col.id,
+        header: typeof colDef.header === "string" ? colDef.header : undefined,
+        accessorKey: colDef.accessorKey,
+        type: colDef.meta?.type,
+      };
+    });
 
-          return (
-            <td
-              key={`skeleton-cell-${index}-${colIndex}`}
-              className={cn(
-                "px-4 py-3.5 border-b border-slate-100",
-                isSticky ? "bg-white" : "",
-                stickyInfo?.isLastLeftSticky && "border-r border-slate-200/90 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]",
-                stickyInfo?.isFirstRightSticky && "border-l border-slate-200/90 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.08)]",
-                isSticky && stickyInfo?.position === "left" && !stickyInfo.isLastLeftSticky && "border-r border-slate-100"
-              )}
-              style={stickyStyle}
-            >
-              <div className="h-4 bg-gray-200 animate-pulse rounded w-full" />
-            </td>
-          );
-        })}
-      </tr>
-    ));
+    return (
+      <DataTableSkeletonRows
+        columns={leafCols}
+        rowCount={skeletonRows}
+        stickyMap={stickyMap}
+        rowClassName={typeof rowClassName === "string" ? rowClassName : undefined}
+        cellClassName={cellClassName}
+      />
+    );
   };
 
   return (
@@ -241,18 +230,18 @@ export function DataTable<TData, TValue>({
 
                 const stickyStyle: React.CSSProperties = isSticky
                   ? {
-                      position: "sticky",
-                      zIndex: 30,
-                      ...(stickyInfo.position === "left" ? { left: stickyInfo.offset } : {}),
-                      ...(stickyInfo.position === "right" ? { right: stickyInfo.offset } : {}),
-                      ...(stickyInfo.width
-                        ? {
-                            width: stickyInfo.width,
-                            minWidth: stickyInfo.width,
-                            maxWidth: stickyInfo.width,
-                          }
-                        : {}),
-                    }
+                    position: "sticky",
+                    zIndex: 30,
+                    ...(stickyInfo.position === "left" ? { left: stickyInfo.offset } : {}),
+                    ...(stickyInfo.position === "right" ? { right: stickyInfo.offset } : {}),
+                    ...(stickyInfo.width
+                      ? {
+                        width: stickyInfo.width,
+                        minWidth: stickyInfo.width,
+                        maxWidth: stickyInfo.width,
+                      }
+                      : {}),
+                  }
                   : {};
 
                 return (
@@ -333,18 +322,18 @@ export function DataTable<TData, TValue>({
 
                     const stickyStyle: React.CSSProperties = isSticky
                       ? {
-                          position: "sticky",
-                          zIndex: 20,
-                          ...(stickyInfo.position === "left" ? { left: stickyInfo.offset } : {}),
-                          ...(stickyInfo.position === "right" ? { right: stickyInfo.offset } : {}),
-                          ...(stickyInfo.width
-                            ? {
-                                width: stickyInfo.width,
-                                minWidth: stickyInfo.width,
-                                maxWidth: stickyInfo.width,
-                              }
-                            : {}),
-                        }
+                        position: "sticky",
+                        zIndex: 20,
+                        ...(stickyInfo.position === "left" ? { left: stickyInfo.offset } : {}),
+                        ...(stickyInfo.position === "right" ? { right: stickyInfo.offset } : {}),
+                        ...(stickyInfo.width
+                          ? {
+                            width: stickyInfo.width,
+                            minWidth: stickyInfo.width,
+                            maxWidth: stickyInfo.width,
+                          }
+                          : {}),
+                      }
                       : {};
 
                     return (

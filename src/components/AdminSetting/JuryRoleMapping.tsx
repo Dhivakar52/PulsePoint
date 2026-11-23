@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { X, Eye } from "lucide-react";
 import BackToSetting from "../BackToSetting";
@@ -42,6 +42,12 @@ const categoryOptions = [
 
 const JuryRoleMapping = () => {
   const [mappings] = useState<JuryRoleMapItem[]>(MOCK_JURY_MAPPINGS);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -198,6 +204,8 @@ const JuryRoleMapping = () => {
           <DataTable
             columns={columns}
             data={paginatedData}
+            isLoading={isLoading}
+            skeletonRows={pageSize || 10}
             headerClassName="border-b border-gray-200 bg-white"
             headCellClassName="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider"
             cellClassName="px-4 py-4"

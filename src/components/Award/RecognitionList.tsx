@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Download, Mail, X } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
@@ -14,6 +14,12 @@ import { MOCK_RECOGNITIONS, type RecognitionItem } from "@/mocks/awards.mock";
 
 const RecognitionList = () => {
   const [recognitions] = useState<RecognitionItem[]>(MOCK_RECOGNITIONS);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -177,6 +183,8 @@ const RecognitionList = () => {
         <DataTable
           columns={columns}
           data={paginatedData}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
           headerClassName="bg-gray-50 border-b border-gray-200"
           headCellClassName="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider"
           cellClassName="px-6 py-4"

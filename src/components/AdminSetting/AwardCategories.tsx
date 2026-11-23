@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Edit2, Trash2 } from "lucide-react";
 import BackToSetting from "../BackToSetting";
@@ -17,6 +17,12 @@ import { MOCK_AWARD_CATEGORIES, type AwardCategoryItem } from "@/mocks/awards.mo
 const AwardCategories = () => {
   const [categories, setCategories] = useState<AwardCategoryItem[]>(MOCK_AWARD_CATEGORIES);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -177,6 +183,8 @@ const AwardCategories = () => {
           <DataTable
             columns={columns}
             data={paginatedData}
+            isLoading={isLoading}
+            skeletonRows={pageSize || 10}
             headerClassName="border-b border-gray-200 bg-white"
             headCellClassName="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider"
             cellClassName="px-4 py-4"

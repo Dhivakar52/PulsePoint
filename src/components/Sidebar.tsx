@@ -5,9 +5,9 @@ import {
   X,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import type { UserRole } from '../dataTypes/roles';
 import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
 import { nominationService } from '../services/nominationService';
+import { useAuthStore } from '../store/useAuthStore';
 
 export interface SidebarProps {
   isCollapsed: boolean;
@@ -19,14 +19,16 @@ export interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   isMobileOpen,
-  onToggle: _onToggle,
   onMobileClose,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const userRole = localStorage.getItem('userRole') as UserRole | null;
-  const userEmail = localStorage.getItem('userEmail') || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
-  const baseMenu = getFilteredMenu(userRole);
+  const userRole = useAuthStore((state) => state.userRole);
+  const roleId = useAuthStore((state) => state.roleId);
+  const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
+  const userName = useAuthStore((state) => state.userName);
+  const logout = useAuthStore((state) => state.logout);
+  const baseMenu = getFilteredMenu(userRole, roleId);
 
   const [search] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(
@@ -82,10 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [search, baseMenu]);
 
   const handleLogout = () => {
-    localStorage.removeItem('userRole');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userName');
-    localStorage.removeItem('srm_ap_session');
+    logout();
     navigate('/');
   };
 
@@ -98,8 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const showExpandedContent = !isCollapsed || isMobileOpen;
 
   const getUserDisplayName = () => {
-    const storedName = localStorage.getItem('userName');
-    if (storedName) return storedName;
+    if (userName) return userName;
     if (userRole === 'admin') return 'System Administrator';
     if (userRole === 'approver') return 'Corporate Approver';
     return 'Demo User';

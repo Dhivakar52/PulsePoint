@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Flag, Eye, Pencil, Trash2, X } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
@@ -47,6 +47,12 @@ const BusinessJury = () => {
   const [juryData] = useState<JuryNominee[]>(MOCK_JURY_EVALUATION);
   const [selectedNominee, setSelectedNominee] = useState<JuryNominee | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLoading(false), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const {
     search,
@@ -228,6 +234,8 @@ const BusinessJury = () => {
       <DataTable
         columns={columns}
         data={paginatedData}
+        isLoading={isLoading}
+        skeletonRows={pageSize || 10}
         headerClassName="bg-gray-100 rounded-t-lg"
         headCellClassName="px-6 py-3 text-left text-sm font-semibold text-gray-600"
         cellClassName="px-6 py-3"
