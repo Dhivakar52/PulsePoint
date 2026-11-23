@@ -28,6 +28,8 @@ import {
   saveRequest,
   updateRequest,
   parseApiResponse,
+  isApiMutationFailure,
+  uploadFiles,
   type DropdownItem,
   type SaveRequestModel,
   type ApiTenant,
@@ -89,6 +91,7 @@ export default function SelfNominationComponent() {
   // 11. Supporting Files
   const [files, setFiles] = useState<SupportingDocument[]>([]);
   const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -512,6 +515,7 @@ export default function SelfNominationComponent() {
           .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
           .map((item, index) => ({
             id: String(item.AttachmentID ?? item.attachmentID ?? `attachment-${index}`),
+            fileNameGUID: String(item.AttachmentNameGUID ?? item.attachmentNameGUID ?? item.fileNameGUID ?? ''),
             name: String(item.OriginalAttachmentName ?? item.AttachmentName ?? item.Name ?? 'Attachment'),
             size: Number(String(item.AttachmentSize ?? '0').replace(/[^0-9.]/g, '') || 0) * 1024,
             type: String(item.AttachmentFileType ?? ''),
@@ -650,34 +654,46 @@ export default function SelfNominationComponent() {
     parsedBudgetAmount < parsedExpectedAmount;
 
   // File Upload Handlers
-  const handleProcessFiles = (fileList: FileList | File[]) => {
+  const handleProcessFiles = async (fileList: FileList | File[]) => {
+    if (isUploadingFiles) return;
     const uploaded = Array.from(fileList);
     if (files.length + uploaded.length > 4) {
       toast.error('You can upload a maximum of 4 files.');
       return;
     }
 
-    uploaded.forEach((file) => {
+    const validFiles = uploaded.filter((file) => {
       if (file.size > 10 * 1024 * 1024) {
         toast.error(`File ${file.name} exceeds 10MB limit.`);
-        return;
+        return false;
       }
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const doc: SupportingDocument = {
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          uploadedAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-          dataUrl: typeof reader.result === 'string' ? reader.result : undefined,
-          rawFile: file,
-        };
-        setFiles((prev) => [...prev, doc]);
-      };
-      reader.readAsDataURL(file);
+      return true;
     });
+    if (validFiles.length === 0) return;
+
+    setIsUploadingFiles(true);
+    try {
+      const uploadedFiles = await uploadFiles(validFiles);
+      const newDocs: SupportingDocument[] = uploadedFiles.map((uploadedFile, index) => ({
+        id: uploadedFile.fileNameGUID,
+        fileNameGUID: uploadedFile.fileNameGUID,
+        name: uploadedFile.originalFileName || validFiles[index].name,
+        size: uploadedFile.fileSize || validFiles[index].size,
+        type: uploadedFile.fileType || validFiles[index].type || 'application/octet-stream',
+        uploadedAt: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+        url: uploadedFile.fileUrl,
+      }));
+      setFiles((prev) => [...prev, ...newDocs]);
+      toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to upload files.');
+    } finally {
+      setIsUploadingFiles(false);
+    }
   };
 
   const removeFile = (docId?: string) => {
@@ -817,10 +833,10 @@ export default function SelfNominationComponent() {
         OriginalAttachmentName: file.name,
         AttachmentFileType: (file.name.split('.').pop() || file.type || 'file').toUpperCase(),
         AttachmentSize: `${Math.max(1, Math.round(file.size / 1024))}KB`,
-        AttachmentNameGUID: /^\d+$/.test(file.id || '')
+        AttachmentNameGUID: file.fileNameGUID || (/^\d+$/.test(file.id || '')
           ? file.url?.split('/').pop()?.split('.')[0] || file.id
-          : (file.id || `${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`),
-        AttachmentPath: `/Uploads/${apiRequestID || 'NewRequest'}/${encodeURIComponent(
+          : (file.id || `${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`)),
+        AttachmentPath: file.url || `/Uploads/${apiRequestID || 'NewRequest'}/${encodeURIComponent(
           file.name
         ).replace(/%20/g, '_')}`,
         CreatedBy: storedUserID,
@@ -878,57 +894,14 @@ export default function SelfNominationComponent() {
         : await saveRequest(apiPayload);
       console.log('Save Request API Response:', apiResult);
 
-      if (typeof apiResult === 'number' && apiResult <= 0) {
+      if (isApiMutationFailure(apiResult)) {
         throw new Error('The server could not save the request.');
       }
 
       if (isEditMode && editReq) {
-        // Edit Mode: Resubmit existing request and increment version
-        const changes: Partial<Nomination> = {
-          title: title.trim(),
-          department: effectiveGroupName,
-          entity: effectiveGroupName,
-          category: approvalType,
-          nominationType: (approvalType.includes('Travel') ? 'Travel Expenses' : 'Project') as NominationType,
-          type: approvalType,
-          amount: Number(amount) || 0,
-          deadline: effectiveDeadline,
-          budgetAllocated: parsedAllocatedBudget,
-          amountBudgeted: parsedAllocatedBudget,
-          budgeted: budgeted,
-          isBudgeted: budgeted,
-          extraReason: finalExtraReason,
-          reasonForExtraExpense: finalExtraReason,
-          approverName: finalApproverName || editReq.approverName || 'Approver',
-          approverEmail: finalApproverEmail,
-          assignedEmployee: finalApproverName || editReq.approverName || 'Approver',
-          managerEmail: finalApproverEmail,
-          referrals: ccEmails,
-          ccEmail: ccEmails.join(', '),
-          details: details.trim(),
-          promisedDeliverable: promisedDeliverable.trim(),
-          expectedDeliverable: promisedDeliverable.trim(),
-          reason: reason.trim(),
-          description: `${details.trim()}\n\nJustification: ${reason.trim()}`,
-          supportingDocuments: files,
-          attachments: files,
-        };
-
-        const res = nominationService.wfResubmit(
-          editReq.id,
-          changes,
-          [],
-          'Resubmitted with modifications via edit form',
-          currentUserName
-        );
-
         setIsSubmitting(false);
-        if (res.success) {
-          toast.success(`Request ${editReq.number || editReq.id} resubmitted for sign-off (v${(editReq.version || 1) + 1}).`);
-          navigate(`/my-request/${editReq.number || editReq.id}`);
-        } else {
-          toast.error(res.error || 'Failed to update request.');
-        }
+        toast.success(`Request ${editReq.number || editReq.id} updated successfully.`);
+        navigate(`/my-request/${apiRequestID}`);
       } else {
         // Create Mode: Connect to existing nominationService
         nominationService.createNomination({
@@ -965,6 +938,7 @@ export default function SelfNominationComponent() {
           supportingDocuments: files,
           attachments: files.map((f) => ({
             id: f.id,
+            fileNameGUID: f.fileNameGUID,
             name: f.name,
             size: f.size,
             type: f.type,
@@ -1521,6 +1495,7 @@ export default function SelfNominationComponent() {
                   type="file"
                   multiple
                   className="hidden"
+                  disabled={isUploadingFiles}
                   onChange={(e) => {
                     if (e.target.files) handleProcessFiles(e.target.files);
                     e.target.value = '';
@@ -1574,7 +1549,7 @@ export default function SelfNominationComponent() {
           <div className="flex flex-wrap justify-end items-center gap-3">
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingFiles}
               className="px-6 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md shadow-emerald-700/20 transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
             >
               {isSubmitting ? (

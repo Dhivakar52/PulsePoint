@@ -1,10 +1,15 @@
 import * as Label from "@radix-ui/react-label";
 import * as Select from "@radix-ui/react-select";
-import { useState } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Outlet } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import type { SupportingDocument } from "@/dataTypes/nomination";
+import { downloadUploadedFile, uploadFiles } from "@/services/servicesApi";
+import { toast } from "@/components/ui/sonner";
 
 export default function AddNomination() {
+  const [uploadedFiles, setUploadedFiles] = useState<SupportingDocument[]>([]);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [referrals, setReferrals] = useState([
     "sathishkumar312@srm.com",
     "kumaran@srm.com",
@@ -24,6 +29,32 @@ export default function AddNomination() {
   const handleBackward = () => {
     window.history.back();
   }
+  const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = event.target.files?.[0];
+    event.target.value = "";
+    if (!selectedFile) return;
+
+    setIsUploadingFile(true);
+    try {
+      const [uploadedFile] = await uploadFiles([selectedFile]);
+      setUploadedFiles((previous) => [
+        ...previous,
+        {
+          id: uploadedFile.fileNameGUID,
+          fileNameGUID: uploadedFile.fileNameGUID,
+          name: uploadedFile.originalFileName || selectedFile.name,
+          size: uploadedFile.fileSize || selectedFile.size,
+          type: uploadedFile.fileType || selectedFile.type || "application/octet-stream",
+          url: uploadedFile.fileUrl,
+        },
+      ]);
+      toast.success(`${selectedFile.name} uploaded successfully.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to upload file.");
+    } finally {
+      setIsUploadingFile(false);
+    }
+  };
 
   return (
     <>
@@ -152,7 +183,31 @@ export default function AddNomination() {
         <Label.Root className="block text-sm font-medium">
           Supporting documents
         </Label.Root>
-        <input type="file" className="mt-1 border-1 p-3 rounded-sm" />
+        <input
+          type="file"
+          disabled={isUploadingFile}
+          onChange={handleFileUpload}
+          className="mt-1 border-1 p-3 rounded-sm"
+        />
+        {uploadedFiles.map((file) => (
+          <div key={file.fileNameGUID} className="mt-2 flex items-center justify-between gap-2 text-sm">
+            <span className="truncate">{file.name}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!file.fileNameGUID) return;
+                try {
+                  await downloadUploadedFile(file.fileNameGUID, file.name);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
+                }
+              }}
+              className="shrink-0 text-blue-600 hover:text-blue-800"
+            >
+              Download
+            </button>
+          </div>
+        ))}
       </div>
         {/* Referrals */}
       <div className="mb-6">

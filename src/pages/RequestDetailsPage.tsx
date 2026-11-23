@@ -5,10 +5,16 @@ import {
   fetchGroups,
   fetchRequests,
   fetchUsersCC,
+  fetchRequestComments,
+  saveRequestComment,
+  updateRequestComment,
+  isApiMutationFailure,
   parseApiResponse,
   saveRequestActions,
+  downloadUploadedFile,
   type SaveRequestActionsPayload,
   type RequestActionAttachmentPayload,
+  type SaveRequestCommentsPayload,
 } from "@/services/servicesApi";
 import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
 import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem } from "../dataTypes/nomination";
@@ -77,6 +83,65 @@ interface RequestDetailsPageProps {
 }
 
 type RequestApiRecord = Record<string, unknown>;
+
+const getCommentRecords = (data: unknown): RequestApiRecord[] => {
+  let value = data;
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value) as unknown;
+        continue;
+      } catch {
+        return [];
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.filter(
+        (item): item is RequestApiRecord =>
+          typeof item === "object" && item !== null && !Array.isArray(item)
+      );
+    }
+    if (!value || typeof value !== "object") return [];
+
+    const record = value as RequestApiRecord;
+    const wrapperKey = Object.keys(record).find((key) =>
+      ["data", "result", "requestcomments", "comments", "items"].includes(key.toLowerCase())
+    );
+    if (wrapperKey) {
+      value = record[wrapperKey];
+      continue;
+    }
+    return [record];
+  }
+  return [];
+};
+
+const mapRequestComments = (data: unknown, requestId: number): RequestComment[] =>
+  getCommentRecords(data).map((record, index) => {
+    const getValue = (...keys: string[]) => getApiValue(record, ...keys);
+    const commentId = getValue("RequestCommentID", "CommentID", "ID", "Id");
+    const parentId = getValue("ParentCommentID", "ParentID");
+    const userId = getValue("CommentedBy", "CommentedByID", "UserID", "CreatedBy");
+    const createdAt = getValue("CreatedAt", "CreatedDate", "CommentedAt", "CommentDate");
+    const updatedAt = getValue("UpdatedAt", "UpdatedDate", "ModifiedDate");
+    const version = Number(getValue("Version", "VersionNo"));
+    return {
+      id: String(commentId ?? `comment-${index}`),
+      requestId: String(getValue("RequestID") ?? requestId),
+      authorName: String(getValue("CommentedByName", "UserName", "AuthorName", "CreatedByName") ?? (userId ? `User ${userId}` : "User")),
+      authorEmail: String(getValue("CommentedByEmail", "Email", "AuthorEmail") ?? ""),
+      authorRole: String(getValue("RoleName", "AuthorRole") ?? ""),
+      commentedBy: Number(userId) || undefined,
+      createdBy: Number(getValue("CreatedBy")) || undefined,
+      text: String(getValue("CommentsText", "CommentText", "Text") ?? ""),
+      createdAt: (createdAt as string | number | undefined) ?? new Date().toISOString(),
+      updatedAt: updatedAt as string | number | undefined,
+      parentId: parentId === undefined || parentId === null || Number(parentId) === 0
+        ? null
+        : String(parentId),
+      version: version > 0 ? version : undefined,
+    };
+  }).filter((comment) => comment.text.trim() !== "");
 
 const getApiValue = (record: RequestApiRecord, ...keys: string[]): unknown => {
   const wantedKeys = new Set(keys.map((key) => key.toLowerCase()));
@@ -147,6 +212,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
       const size = getApiValue(item, "AttachmentSize", "Size");
       return {
         id: String(getApiValue(item, "AttachmentID", "attachmentID", "ID") ?? `attachment-${index}`),
+        fileNameGUID: String(getApiValue(item, "AttachmentNameGUID", "fileNameGUID", "FileNameGUID") ?? ""),
         name: String(getApiValue(item, "OriginalAttachmentName", "AttachmentName", "Name") ?? ""),
         size: Number(String(size ?? "").replace(/[^0-9.]/g, "")) * 1024 || 0,
         type: String(getApiValue(item, "AttachmentFileType", "Type") ?? ""),
@@ -221,6 +287,21 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [req, setReq] = useState<Nomination | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const isMountedRef = useRef(false);
+  const refreshRequestComments = useCallback(async (requestId: number) => {
+    const response = await fetchRequestComments({ requestID: requestId });
+    if (isApiMutationFailure(response)) {
+      throw new Error("The server could not fetch request comments.");
+    }
+    const comments = mapRequestComments(response, requestId);
+    if (isMountedRef.current) {
+      setReq((current) => (
+        current && Number(current.RequestID ?? current.id) === requestId
+          ? { ...current, comments }
+          : current
+      ));
+    }
+    return comments;
+  }, []);
 
   // Active modals (OTP modal removed)
   const [modalType, setModalType] = useState<
@@ -232,6 +313,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [approveError, setApproveError] = useState<string>("");
   const [approveFiles, setApproveFiles] = useState<SupportingDocument[]>([]);
   const [isSubmittingApprove, setIsSubmittingApprove] = useState<boolean>(false);
+  const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
 
   const [rejectReason, setRejectReason] = useState<string>("");
   const [rejectFiles, setRejectFiles] = useState<SupportingDocument[]>([]);
@@ -382,7 +464,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   }, [req, isLatestVersion, currentSelectedVersion, latestVersion, currentUserEmail, currentUserRole]);
 
   // Handle post comment
-  const handlePostComment = (e: React.FormEvent) => {
+  const handlePostComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!req || !isLatestVersion) return;
     const text = commentText.trim();
@@ -392,67 +474,100 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     setIsSubmittingComment(true);
-    const res = nominationService.addComment(
-      req.id,
-      { text, parentId: replyingTo ? replyingTo.id : null },
-      currentUserEmail,
-      currentUserName,
-      currentUserRole
-    );
-    setIsSubmittingComment(false);
+    try {
+      const requestId = Number(req.RequestID ?? req.id);
+      const userId = Number(storeUserId);
+      if (!Number.isInteger(requestId) || requestId <= 0) {
+        throw new Error("Invalid request ID.");
+      }
+      if (!Number.isInteger(userId) || userId <= 0) {
+        throw new Error("A valid logged-in user ID is required to post a comment.");
+      }
+      const parentCommentId = replyingTo ? Number(replyingTo.id) : null;
+      if (parentCommentId !== null && (!Number.isInteger(parentCommentId) || parentCommentId <= 0)) {
+        throw new Error("The selected reply target has an invalid comment ID.");
+      }
 
-    if (res.success) {
-      toast.success("Comment posted successfully.");
+      const payload: SaveRequestCommentsPayload = {
+        RequestCommentID: 0,
+        RequestID: requestId,
+        ParentCommentID: parentCommentId,
+        CommentedBy: userId,
+        CommentsText: text,
+        CreatedBy: userId,
+        UpdatedBy: userId,
+      };
+      const result = await saveRequestComment(payload);
+      if (isApiMutationFailure(result)) {
+        throw new Error("The server could not save the comment.");
+      }
       setCommentText("");
       setReplyingTo(null);
-      const updated = nominationService.getNominationById(req.id);
-      if (updated) setReq(updated);
-    } else {
-      toast.error(res.error || "Failed to post comment.");
+      try {
+        await refreshRequestComments(requestId);
+        toast.success("Comment posted successfully.");
+      } catch (refreshError) {
+        console.error("Comment saved, but refreshing comments failed:", refreshError);
+        toast.warning("Comment saved, but the comments could not be refreshed.");
+      }
+    } catch (error) {
+      console.error("Save Request Comment Error:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to post comment.");
+    } finally {
+      setIsSubmittingComment(false);
     }
   };
 
   // Handle save edited comment
-  const handleSaveEditComment = (commentId: string) => {
+  const handleSaveEditComment = async (comment: RequestComment) => {
     if (!req || !isLatestVersion) return;
     const text = editCommentText.trim();
     if (!text) {
       toast.error("Comment cannot be empty.");
       return;
     }
-    const res = nominationService.updateComment(
-      req.id,
-      commentId,
-      text,
-      currentUserEmail,
-      currentUserRole
-    );
-    if (res.success) {
-      toast.success("Comment updated.");
+    const requestId = Number(req.RequestID ?? req.id);
+    const commentId = Number(comment.id);
+    const userId = Number(storeUserId);
+    if (!Number.isInteger(requestId) || requestId <= 0 || !Number.isInteger(commentId) || commentId <= 0) {
+      toast.error("The request or comment ID is invalid.");
+      return;
+    }
+    if (!Number.isInteger(userId) || userId <= 0) {
+      toast.error("A valid logged-in user ID is required to update a comment.");
+      return;
+    }
+
+    setIsSubmittingComment(true);
+    try {
+      const parentCommentId = comment.parentId ? Number(comment.parentId) : null;
+      const payload: SaveRequestCommentsPayload = {
+        RequestCommentID: commentId,
+        RequestID: requestId,
+        ParentCommentID: parentCommentId,
+        CommentedBy: comment.commentedBy || userId,
+        CommentsText: text,
+        CreatedBy: comment.createdBy || comment.commentedBy || userId,
+        UpdatedBy: userId,
+      };
+      const result = await updateRequestComment(requestId, payload);
+      if (isApiMutationFailure(result)) {
+        throw new Error("The server could not update the comment.");
+      }
       setEditingCommentId(null);
       setEditCommentText("");
-      const updated = nominationService.getNominationById(req.id);
-      if (updated) setReq(updated);
-    } else {
-      toast.error(res.error || "Failed to edit comment.");
-    }
-  };
-
-  // Handle delete comment
-  const handleDeleteComment = (commentId: string) => {
-    if (!req || !isLatestVersion) return;
-    const res = nominationService.deleteComment(
-      req.id,
-      commentId,
-      currentUserEmail,
-      currentUserRole
-    );
-    if (res.success) {
-      toast.success("Comment deleted.");
-      const updated = nominationService.getNominationById(req.id);
-      if (updated) setReq(updated);
-    } else {
-      toast.error(res.error || "Failed to delete comment.");
+      try {
+        await refreshRequestComments(requestId);
+        toast.success("Comment updated.");
+      } catch (refreshError) {
+        console.error("Comment updated, but refreshing comments failed:", refreshError);
+        toast.warning("Comment updated, but the comments could not be refreshed.");
+      }
+    } catch (error) {
+      console.error("Update Request Comment Error:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to update comment.");
+    } finally {
+      setIsSubmittingComment(false);
     }
   };
 
@@ -497,6 +612,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     try {
       const response = await fetchRequests(userId, requestId);
       const item = mapRequestDetails(response, requestId);
+      if (item) {
+        try {
+          item.comments = await refreshRequestComments(requestId);
+        } catch (commentError) {
+          console.error("Failed to fetch request comments:", commentError);
+          toast.error("Unable to load request comments.");
+        }
+      }
       if (isMountedRef.current) setReq(item);
     } catch (error) {
       console.error("Failed to fetch request details:", error);
@@ -507,7 +630,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     } finally {
       if (isMountedRef.current) setLoading(false);
     }
-  }, [id, storeUserId]);
+  }, [id, storeUserId, refreshRequestComments]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -600,6 +723,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Active record for the selected version
   const effectiveItem = activeData || req;
+  const requestComments = req.comments || effectiveItem.comments || [];
 
   // Financial calculations based on selected version
   const expectedAmount = Number(effectiveItem.amount) || 0;
@@ -683,11 +807,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       }
 
       const guid =
-        doc.id && !doc.id.startsWith("att-")
+        doc.fileNameGUID ||
+        (doc.id && !doc.id.startsWith("att-")
           ? doc.id
           : typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
             ? crypto.randomUUID()
-            : (doc.id || `guid-${Date.now()}`);
+            : (doc.id || `guid-${Date.now()}`));
 
       const path =
         doc.url ||
@@ -1597,7 +1722,17 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => toast.info(`Viewing ${file.name}`)}
+                        onClick={async () => {
+                          if (!file.fileNameGUID) {
+                            toast.error(`No file GUID is available for ${file.name}.`);
+                            return;
+                          }
+                          try {
+                            await downloadUploadedFile(file.fileNameGUID, file.name);
+                          } catch (error) {
+                            toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
+                          }
+                        }}
                         className="px-2 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2"
                       >
                         <i className="fa-solid fa-download mr-1"></i> View
@@ -1681,7 +1816,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <span> Comments</span>
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                        {((effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion))).length}
+                        {requestComments.length}
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-400">
@@ -1693,7 +1828,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               {/* Comments List (Newest at bottom, Facebook social style with internal scrolling) */}
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-3.5 pt-2 pb-2 scroll-smooth">
-                {((effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion)).length === 0) ? (
+                {requestComments.length === 0 ? (
                   <div className="py-3 text-center bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
                     <i className="fa-regular fa-comment-dots text-slate-300 text-2xl mb-1.5 block"></i>
                     <p className="text-xs font-semibold text-slate-600">No comments posted for Version V{currentSelectedVersion}</p>
@@ -1703,14 +1838,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </div>
                 ) : (
                   // Filter top-level comments and render replies underneath
-                  (effectiveItem.comments || req.comments || [])
-                    .filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion))
+                  requestComments
                     .filter((c) => !c.parentId)
                     .map((comment) => {
-                      const allThread = (effectiveItem.comments || req.comments || []).filter((c) => (isLatestVersion ? true : c.version === currentSelectedVersion));
+                      const allThread = requestComments;
                       const replies = allThread.filter((r) => r.parentId === comment.id);
                       const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
-                      const canManage = isAuthor || currentUserRole === "admin";
+                      const canManage = isAuthor || comment.commentedBy === Number(storeUserId) || currentUserRole === "admin";
                       const isEditing = editingCommentId === comment.id;
 
                       return (
@@ -1766,7 +1900,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleSaveEditComment(comment.id)}
+                                        onClick={() => handleSaveEditComment(comment)}
+                                        disabled={isSubmittingComment}
                                         className="px-3 py-1 rounded bg-blue-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
                                       >
                                         Save
@@ -1808,13 +1943,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                       >
                                         Edit
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteComment(comment.id)}
-                                        className="hover:text-rose-600 cursor-pointer"
-                                      >
-                                        Delete
-                                      </button>
                                     </>
                                   )}
                                 </div>
@@ -1825,7 +1953,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                 <div className="mt-2.5 ml-4 sm:ml-6 pl-3 border-l-2 border-slate-200 space-y-2">
                                   {replies.map((reply) => {
                                     const isReplyAuthor = reply.authorEmail.toLowerCase() === currentUserEmail;
-                                    const canManageReply = isReplyAuthor || currentUserRole === "admin";
+                                    const canManageReply = isReplyAuthor || reply.commentedBy === Number(storeUserId) || currentUserRole === "admin";
                                     const isEditingReply = editingCommentId === reply.id;
 
                                     return (
@@ -1862,7 +1990,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                                   </button>
                                                   <button
                                                     type="button"
-                                                    onClick={() => handleSaveEditComment(reply.id)}
+                                                    onClick={() => handleSaveEditComment(reply)}
+                                                    disabled={isSubmittingComment}
                                                     className="px-2.5 py-0.5 rounded bg-blue-600 text-white font-semibold text-[10px]"
                                                   >
                                                     Save
@@ -1888,13 +2017,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                                 className="hover:text-slate-800 cursor-pointer"
                                               >
                                                 Edit
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleDeleteComment(reply.id)}
-                                                className="hover:text-rose-600 cursor-pointer"
-                                              >
-                                                Delete
                                               </button>
                                             </div>
                                           )}
@@ -2217,21 +2339,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <ActionAttachmentSection
                 files={approveFiles}
                 onChange={setApproveFiles}
-                disabled={isSubmittingApprove}
+                onUploadStateChange={setIsUploadingAttachment}
+                disabled={isSubmittingApprove || isUploadingAttachment}
               />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  disabled={isSubmittingApprove}
+                  disabled={isSubmittingApprove || isUploadingAttachment}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingApprove}
+                  disabled={isSubmittingApprove || isUploadingAttachment}
                   className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSubmittingApprove ? (
@@ -2291,21 +2414,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <ActionAttachmentSection
                 files={rejectFiles}
                 onChange={setRejectFiles}
-                disabled={isSubmittingReject}
+                onUploadStateChange={setIsUploadingAttachment}
+                disabled={isSubmittingReject || isUploadingAttachment}
               />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  disabled={isSubmittingReject}
+                  disabled={isSubmittingReject || isUploadingAttachment}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingReject}
+                  disabled={isSubmittingReject || isUploadingAttachment}
                   className="px-5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSubmittingReject ? (
@@ -2381,21 +2505,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <ActionAttachmentSection
                 files={clarifyFiles}
                 onChange={setClarifyFiles}
-                disabled={isSubmittingClarify}
+                onUploadStateChange={setIsUploadingAttachment}
+                disabled={isSubmittingClarify || isUploadingAttachment}
               />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  disabled={isSubmittingClarify}
+                  disabled={isSubmittingClarify || isUploadingAttachment}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingClarify}
+                  disabled={isSubmittingClarify || isUploadingAttachment}
                   className="px-5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSubmittingClarify ? (
@@ -2539,21 +2664,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <ActionAttachmentSection
                 files={reassignFiles}
                 onChange={setReassignFiles}
-                disabled={isSubmittingReassign}
+                onUploadStateChange={setIsUploadingAttachment}
+                disabled={isSubmittingReassign || isUploadingAttachment}
               />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 shrink-0">
                 <button
                   type="button"
                   onClick={() => setModalType(null)}
-                  disabled={isSubmittingReassign}
+                  disabled={isSubmittingReassign || isUploadingAttachment}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingReassign}
+                  disabled={isSubmittingReassign || isUploadingAttachment}
                   className="px-5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSubmittingReassign ? (

@@ -143,7 +143,7 @@ const parseDashboardSummary = (data: unknown): DashboardStats | null => {
     };
   }
 
-  let payload = data;
+  let payload: unknown = data;
   while (typeof payload === 'string') {
     const trimmed = payload.trim();
     if (trimmed === '' || trimmed === '-1' || trimmed === 'null') {
