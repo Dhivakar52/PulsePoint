@@ -19,6 +19,7 @@ export type NominationStatus =
 
 export interface SupportingDocument {
   id?: string;
+  fileNameGUID?: string;
   name: string;
   size: number;
   type?: string;
@@ -106,6 +107,8 @@ export interface RequestComment {
   authorName: string;
   authorEmail: string;
   authorRole?: string;
+  commentedBy?: number;
+  createdBy?: number;
   text: string;
   createdAt: string | number;
   updatedAt?: string | number;

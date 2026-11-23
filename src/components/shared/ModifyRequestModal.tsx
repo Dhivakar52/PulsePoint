@@ -5,12 +5,17 @@ import type { SupportingDocument } from '@/dataTypes/nomination';
 import { nominationService } from '@/services/nominationService';
 import { DatePicker } from '@/components/ui/date-picker';
 import { toast } from '@/components/ui/sonner';
+import { uploadFiles } from '@/services/servicesApi';
 
 interface ModifyRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   nomination: Nomination | null;
   onModified?: () => void;
+}
+
+interface ModifyRequestModalContentProps extends Omit<ModifyRequestModalProps, 'nomination'> {
+  nomination: Nomination;
 }
 
 const formatINR = (n?: number | string) => {
@@ -23,34 +28,50 @@ const formatINR = (n?: number | string) => {
   }).format(num);
 };
 
-export const ModifyRequestModal: React.FC<ModifyRequestModalProps> = ({
-  isOpen,
+export const ModifyRequestModal: React.FC<ModifyRequestModalProps> = (props) => {
+  if (!props.isOpen || !props.nomination) return null;
+  return <ModifyRequestModalContent {...props} nomination={props.nomination} />;
+};
+
+const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
   onClose,
   nomination,
   onModified,
 }) => {
-  if (!isOpen || !nomination) return null;
-
-  const [title, setTitle] = useState(nomination.title || '');
-  const [description, setDescription] = useState(nomination.description || '');
-  const [promisedDeliverable, setPromisedDeliverable] = useState(nomination.promisedDeliverable || nomination.expectedDeliverable || '');
-  const [amount, setAmount] = useState<string>(String(nomination.amount || ''));
-  const [deadline, setDeadline] = useState(nomination.deadline || '2026-10-30');
-  const [extraReason, setExtraReason] = useState(nomination.extraReason || '');
-  const [files, setFiles] = useState<SupportingDocument[]>(nomination.supportingDocuments || []);
+  const [title, setTitle] = useState(nomination?.title || '');
+  const [description, setDescription] = useState(nomination?.description || '');
+  const [promisedDeliverable, setPromisedDeliverable] = useState(nomination?.promisedDeliverable || nomination?.expectedDeliverable || '');
+  const [amount, setAmount] = useState<string>(String(nomination?.amount || ''));
+  const [deadline, setDeadline] = useState(nomination?.deadline || '2026-10-30');
+  const [extraReason, setExtraReason] = useState(nomination?.extraReason || '');
+  const [files, setFiles] = useState<SupportingDocument[]>(nomination?.supportingDocuments || []);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const uploadedFiles = e.target.files;
     if (!uploadedFiles || uploadedFiles.length === 0) return;
-    const newDocs: SupportingDocument[] = Array.from(uploadedFiles).map((f) => ({
-      id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      name: f.name,
-      size: f.size,
-      type: f.type || 'application/octet-stream',
-      uploadedAt: new Date().toLocaleDateString('en-IN'),
-    }));
-    setFiles((prev) => [...prev, ...newDocs]);
+    const filesToUpload = Array.from(uploadedFiles);
+    e.target.value = '';
+    setIsUploadingFiles(true);
+    try {
+      const uploadResults = await uploadFiles(filesToUpload);
+      const newDocs: SupportingDocument[] = uploadResults.map((file, index) => ({
+        id: file.fileNameGUID,
+        fileNameGUID: file.fileNameGUID,
+        name: file.originalFileName || filesToUpload[index].name,
+        size: file.fileSize || filesToUpload[index].size,
+        type: file.fileType || filesToUpload[index].type || 'application/octet-stream',
+        uploadedAt: new Date().toLocaleDateString('en-IN'),
+        url: file.fileUrl,
+      }));
+      setFiles((prev) => [...prev, ...newDocs]);
+      toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to upload files.');
+    } finally {
+      setIsUploadingFiles(false);
+    }
   };
 
   const handleRemoveFile = (docId?: string) => {
@@ -253,8 +274,8 @@ export const ModifyRequestModal: React.FC<ModifyRequestModalProps> = ({
 
             <label className="flex items-center justify-center gap-2 p-3 border-2 border-dashed border-slate-200 rounded-xl hover:border-emerald-500 hover:bg-emerald-50/20 cursor-pointer transition text-xs text-slate-600 font-medium">
               <UploadCloud size={16} className="text-emerald-700" />
-              <span>Attach Additional File</span>
-              <input type="file" multiple className="hidden" onChange={handleFileUpload} />
+              <span>{isUploadingFiles ? 'Uploading...' : 'Attach Additional File'}</span>
+              <input type="file" multiple className="hidden" disabled={isUploadingFiles} onChange={handleFileUpload} />
             </label>
           </div>
 
@@ -269,7 +290,7 @@ export const ModifyRequestModal: React.FC<ModifyRequestModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isUploadingFiles}
               className="btn btn-primary !text-xs !py-2 flex items-center gap-1.5"
             >
               <i className="fa-solid fa-arrow-up-from-bracket mr-1"></i>

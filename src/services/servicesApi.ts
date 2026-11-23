@@ -12,6 +12,130 @@ export interface ApiResponse<T = unknown> {
     [key: string]: unknown;
 }
 
+export const isApiMutationFailure = (response: unknown): boolean => {
+    let value = response;
+    for (let depth = 0; depth < 5; depth += 1) {
+        if (typeof value === 'number') return value === 0 || value === -1;
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            if (/^-?\d+$/.test(trimmed)) {
+                const code = Number(trimmed);
+                return code === 0 || code === -1;
+            }
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                try {
+                    value = JSON.parse(trimmed) as unknown;
+                    continue;
+                } catch {
+                    return false;
+                }
+            }
+            return false;
+        }
+        if (Array.isArray(value)) {
+            value = value[0];
+            continue;
+        }
+        if (typeof value !== 'object' || value === null) return false;
+
+        const record = value as Record<string, unknown>;
+        const resultKey = Object.keys(record).find((key) =>
+            ['result', 'data'].includes(key.toLowerCase())
+        );
+        if (!resultKey) return false;
+        value = record[resultKey];
+    }
+    return false;
+};
+
+export interface UploadedFile {
+    originalFileName: string;
+    fileNameGUID: string;
+    fileType: string;
+    fileSize: number;
+    fileUrl?: string;
+}
+
+const getUploadedFileRecords = (data: unknown): Record<string, unknown>[] => {
+    if (Array.isArray(data)) {
+        return data.filter(
+            (item): item is Record<string, unknown> =>
+                typeof item === 'object' && item !== null && !Array.isArray(item)
+        );
+    }
+
+    if (typeof data !== 'object' || data === null) return [];
+    const record = data as Record<string, unknown>;
+    const wrapped = record.data ?? record.Data ?? record.result ?? record.Result ?? record.items ?? record.Items;
+    if (wrapped !== undefined) return getUploadedFileRecords(wrapped);
+    return [record];
+};
+
+export const uploadFiles = async (files: File[]): Promise<UploadedFile[]> => {
+    if (files.length === 0) return [];
+
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file, file.name));
+
+    try {
+        const response = await axiosInstance.post<unknown>('/api/upload', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const uploadedRecords = getUploadedFileRecords(response.data);
+        const uploadedFiles = uploadedRecords.map((record) => ({
+            originalFileName: String(record.originalFileName ?? record.OriginalFileName ?? ''),
+            fileNameGUID: String(record.fileNameGUID ?? record.FileNameGUID ?? ''),
+            fileType: String(record.fileType ?? record.FileType ?? ''),
+            fileSize: Number(record.fileSize ?? record.FileSize ?? 0),
+            fileUrl: String(record.fileUrl ?? record.FileUrl ?? ''),
+        }));
+
+        if (
+            uploadedFiles.length !== files.length ||
+            uploadedFiles.some((file) => !file.fileNameGUID)
+        ) {
+            throw new Error('The upload API returned incomplete file information.');
+        }
+
+        return uploadedFiles;
+    } catch (error) {
+        console.error('Upload Files Error:', error);
+        throw error;
+    }
+};
+
+export const fetchUploadedFile = async (fileNameGUID: string): Promise<Blob> => {
+    if (!fileNameGUID.trim()) {
+        throw new Error('A file GUID is required to download the attachment.');
+    }
+
+    try {
+        const response = await axiosInstance.get<Blob>('/api/download', {
+            params: { fileName: fileNameGUID },
+            responseType: 'blob',
+        });
+        return response.data;
+    } catch (error) {
+        console.error('Download File Error:', error);
+        throw error;
+    }
+};
+
+export const downloadUploadedFile = async (
+    fileNameGUID: string,
+    originalFileName: string
+): Promise<void> => {
+    const blob = await fetchUploadedFile(fileNameGUID);
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = originalFileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+};
+
 export interface PaginationParams {
     pageNo?: number;
     recordCount?: number;
@@ -840,6 +964,16 @@ export interface RequestCommentsParams {
     requestID: number;
 }
 
+export interface SaveRequestCommentsPayload {
+    RequestCommentID: number;
+    RequestID: number;
+    ParentCommentID: number | null;
+    CommentedBy: number;
+    CommentsText: string;
+    CreatedBy?: number;
+    UpdatedBy?: number;
+}
+
 export const fetchRequestComments = async (
     params: RequestCommentsParams
 ) => {
@@ -852,6 +986,37 @@ export const fetchRequestComments = async (
         return response.data;
     } catch (error) {
         console.error('Fetch Request Comments Error:', error);
+        throw error;
+    }
+};
+
+export const saveRequestComment = async (
+    payload: SaveRequestCommentsPayload
+): Promise<unknown> => {
+    try {
+        const response = await axiosInstance.post(
+            '/api/saverequestscomments',
+            payload
+        );
+        return response.data;
+    } catch (error) {
+        console.error('Save Request Comment Error:', error);
+        throw error;
+    }
+};
+
+export const updateRequestComment = async (
+    requestId: number,
+    payload: SaveRequestCommentsPayload
+): Promise<unknown> => {
+    try {
+        const response = await axiosInstance.put(
+            `/api/updaterequestcomments/${requestId}`,
+            payload
+        );
+        return response.data;
+    } catch (error) {
+        console.error('Update Request Comment Error:', error);
         throw error;
     }
 };

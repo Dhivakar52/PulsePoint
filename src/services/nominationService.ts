@@ -1842,7 +1842,7 @@ export const nominationService = {
     });
 
     const record: ReassignmentRecord = {
-      previousOwner: current.assignedEmployee || current.nominee,
+      previousOwner: current.assignedEmployee || current.nominee || current.requesterName || "Unknown",
       newOwner,
       reassignmentReason: reason,
       reassignedBy,
@@ -2991,4 +2991,3 @@ export const APPROVERS_BY_GROUP: Record<string, Array<{ name: string; email: str
 };
 
 export const GROUPS_LIST = Object.keys(APPROVERS_BY_GROUP);
-

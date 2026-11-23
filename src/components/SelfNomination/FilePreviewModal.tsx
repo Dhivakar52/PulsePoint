@@ -14,6 +14,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import type { SupportingDocument } from '@/dataTypes/nomination';
+import { downloadUploadedFile, fetchUploadedFile } from '@/services/servicesApi';
+import { toast } from '@/components/ui/sonner';
 
 export interface FilePreviewModalProps {
   file: SupportingDocument | null;
@@ -105,28 +107,41 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
     }
 
     let urlToRevoke = '';
+    let isCancelled = false;
+    setObjectUrl('');
 
-    if (file.rawFile) {
-      try {
-        const created = URL.createObjectURL(file.rawFile);
-        urlToRevoke = created;
-        setObjectUrl(created);
-      } catch (err) {
-        console.error('Failed to create object URL for file:', err);
+    const loadFile = async () => {
+      if (file.fileNameGUID) {
+        try {
+          const blob = await fetchUploadedFile(file.fileNameGUID);
+          if (isCancelled) return;
+          urlToRevoke = URL.createObjectURL(blob);
+          setObjectUrl(urlToRevoke);
+        } catch (error) {
+          if (!isCancelled) {
+            console.error('Failed to fetch uploaded file preview:', error);
+            toast.error(error instanceof Error ? error.message : 'Unable to load file preview.');
+          }
+        }
+      } else if (file.rawFile) {
+        try {
+          urlToRevoke = URL.createObjectURL(file.rawFile);
+          setObjectUrl(urlToRevoke);
+        } catch (error) {
+          console.error('Failed to create object URL for file:', error);
+          setObjectUrl(file.dataUrl || file.url || '');
+        }
+      } else {
         setObjectUrl(file.dataUrl || file.url || '');
       }
-    } else if (file.dataUrl) {
-      setObjectUrl(file.dataUrl);
-    } else if (file.url) {
-      setObjectUrl(file.url);
-    } else {
-      setObjectUrl('');
-    }
+    };
+    void loadFile();
 
     // Reset zoom & fullscreen on new file
     setZoom(100);
 
     return () => {
+      isCancelled = true;
       if (urlToRevoke) {
         URL.revokeObjectURL(urlToRevoke);
       }
@@ -153,7 +168,15 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
   const handleZoomOut = () => setZoom((prev) => Math.max(prev - 25, 50));
   const handleResetZoom = () => setZoom(100);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    if (file.fileNameGUID) {
+      try {
+        await downloadUploadedFile(file.fileNameGUID, file.name);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Unable to download file.');
+      }
+      return;
+    }
     if (!objectUrl) return;
     const a = document.createElement('a');
     a.href = objectUrl;

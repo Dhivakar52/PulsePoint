@@ -22,6 +22,8 @@ import type { NominationStatus } from "@/dataTypes/nomination";
 import { nominationService } from "@/services/nominationService";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useAuthStore } from "@/store/useAuthStore";
+import { downloadUploadedFile } from "@/services/servicesApi";
+import { toast } from "@/components/ui/sonner";
 
 interface NominationDetailsProps {
   isOpen: boolean;
@@ -307,7 +309,23 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                               ({(doc.size / 1024).toFixed(0)} KB)
                             </span>
                           </div>
-                          {doc.dataUrl ? (
+                          {doc.fileNameGUID ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const fileNameGUID = doc.fileNameGUID;
+                                if (!fileNameGUID) return;
+                                try {
+                                  await downloadUploadedFile(fileNameGUID, doc.name);
+                                } catch (error) {
+                                  toast.error(error instanceof Error ? error.message : `Unable to download ${doc.name}.`);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                            >
+                              <Download size={13} /> Download
+                            </button>
+                          ) : doc.dataUrl ? (
                             <a
                               href={doc.dataUrl}
                               download={doc.name}

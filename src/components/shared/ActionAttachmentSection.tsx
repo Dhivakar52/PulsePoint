@@ -6,13 +6,16 @@ import {
   FileSpreadsheet,
   Image as ImageIcon,
   File as FileIcon,
+  Download,
 } from "lucide-react";
 import type { SupportingDocument } from "@/dataTypes/nomination";
 import { toast } from "@/components/ui/sonner";
+import { downloadUploadedFile, uploadFiles } from "@/services/servicesApi";
 
 export interface ActionAttachmentSectionProps {
   files: SupportingDocument[];
   onChange: (files: SupportingDocument[]) => void;
+  onUploadStateChange?: (isUploading: boolean) => void;
   maxFiles?: number;
   maxSizeMB?: number;
   label?: string;
@@ -60,6 +63,7 @@ const formatFileSize = (bytes: number): string => {
 export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = ({
   files,
   onChange,
+  onUploadStateChange,
   maxFiles = 4,
   maxSizeMB = 10,
   label = "Supporting Document Attachment",
@@ -68,9 +72,10 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
 
-  const validateAndAddFiles = (selectedFiles: FileList | File[]) => {
-    if (disabled) return;
+  const validateAndAddFiles = async (selectedFiles: FileList | File[]) => {
+    if (disabled || isUploading) return;
     const fileArray = Array.from(selectedFiles);
     if (!fileArray.length) return;
 
@@ -82,7 +87,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
     }
 
     const maxSizeBytes = maxSizeMB * 1024 * 1024;
-    const validFilesToRead: File[] = [];
+    const validFilesToUpload: File[] = [];
 
     for (const file of fileArray) {
       // 1. Check duplicate
@@ -119,49 +124,38 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
         continue;
       }
 
-      validFilesToRead.push(file);
+      validFilesToUpload.push(file);
     }
 
-    if (!validFilesToRead.length) return;
+    if (!validFilesToUpload.length) return;
 
-    let processedCount = 0;
-    const newDocs: SupportingDocument[] = [];
-
-    validFilesToRead.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        newDocs.push({
-          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          name: file.name,
-          size: file.size,
-          type: file.type || "application/octet-stream",
-          uploadedAt: new Date().toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          }),
-          dataUrl: typeof reader.result === "string" ? reader.result : undefined,
-        });
-
-        processedCount += 1;
-        if (processedCount === validFilesToRead.length) {
-          onChange([...files, ...newDocs]);
-          toast.success(
-            `Added ${newDocs.length} attachment${newDocs.length > 1 ? "s" : ""}.`
-          );
-        }
-      };
-
-      reader.onerror = () => {
-        toast.error(`Failed to read file "${file.name}".`);
-        processedCount += 1;
-        if (processedCount === validFilesToRead.length && newDocs.length > 0) {
-          onChange([...files, ...newDocs]);
-        }
-      };
-
-      reader.readAsDataURL(file);
-    });
+    setIsUploading(true);
+    onUploadStateChange?.(true);
+    try {
+      const uploadedFiles = await uploadFiles(validFilesToUpload);
+      const newDocs: SupportingDocument[] = uploadedFiles.map((uploadedFile, index) => ({
+        id: uploadedFile.fileNameGUID,
+        fileNameGUID: uploadedFile.fileNameGUID,
+        name: uploadedFile.originalFileName || validFilesToUpload[index].name,
+        size: uploadedFile.fileSize || validFilesToUpload[index].size,
+        type: uploadedFile.fileType || validFilesToUpload[index].type || "application/octet-stream",
+        uploadedAt: new Date().toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }),
+        url: uploadedFile.fileUrl,
+      }));
+      onChange([...files, ...newDocs]);
+      toast.success(
+        `Added ${newDocs.length} attachment${newDocs.length > 1 ? "s" : ""}.`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to upload attachment.");
+    } finally {
+      setIsUploading(false);
+      onUploadStateChange?.(false);
+    }
   };
 
   const handleRemove = (fileId?: string, fileName?: string) => {
@@ -225,7 +219,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
             multiple
             accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv,.txt"
             className="hidden"
-            disabled={disabled}
+            disabled={disabled || isUploading}
             onChange={(e) => {
               if (e.target.files) {
                 validateAndAddFiles(e.target.files);
@@ -255,7 +249,24 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
                   ({formatFileSize(file.size)})
                 </span>
               </div>
-              {!disabled && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!file.fileNameGUID}
+                  onClick={async () => {
+                    if (!file.fileNameGUID) return;
+                    try {
+                      await downloadUploadedFile(file.fileNameGUID, file.name);
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
+                    }
+                  }}
+                  className="w-6 h-6 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 flex items-center justify-center transition cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Download document"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+                {!disabled && (
                 <button
                   type="button"
                   onClick={() => handleRemove(file.id, file.name)}
@@ -264,7 +275,8 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-              )}
+                )}
+              </div>
             </div>
           ))}
         </div>
