@@ -193,7 +193,7 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
             {/* Quick Meta Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
               <div>
-                <span className="text-slate-400 block mb-0.5">Vertical / Department</span>
+                <span className="text-slate-400 block mb-0.5">Group / Department</span>
                 <span className="font-semibold text-slate-800 flex items-center gap-1.5">
                   <Building size={13} className="text-slate-500" />
                   {nomination.department || nomination.entity}
@@ -275,14 +275,14 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
                 {(nomination.supportingDocuments && nomination.supportingDocuments.length > 0
                   ? nomination.supportingDocuments
                   : [
-                      {
-                        id: 'doc-1',
-                        name: 'verified_audit_documentation.pdf',
-                        size: 1420000,
-                        type: 'application/pdf',
-                        uploadedAt: nomination.submittedDate || 'Recent',
-                      },
-                    ]
+                    {
+                      id: 'doc-1',
+                      name: 'verified_audit_documentation.pdf',
+                      size: 1420000,
+                      type: 'application/pdf',
+                      uploadedAt: nomination.submittedDate || 'Recent',
+                    },
+                  ]
                 ).map((doc) => (
                   <div
                     key={doc.id}

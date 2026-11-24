@@ -603,6 +603,8 @@ export function parseApiResponse<T = unknown>(data: unknown): T[] {
             'userID' in obj ||
             'TenantID' in obj ||
             'tenantID' in obj ||
+            'RoleID' in obj ||
+            'roleID' in obj ||
             'ID' in obj ||
             'id' in obj
         ) {

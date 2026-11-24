@@ -1015,7 +1015,7 @@ export default function SelfNominationComponent() {
                 </p>
               </div>
             </div>
-            {statusOptions.length > 0 && (
+            {/* {statusOptions.length > 0 && (
               <div className="flex items-center gap-2">
                 <label htmlFor="f-status" className="text-xs font-semibold text-slate-600">
                   Status
@@ -1034,7 +1034,7 @@ export default function SelfNominationComponent() {
                   ))}
                 </select>
               </div>
-            )}
+            )} */}
             {isEditMode && editReq && statusOptions.length === 0 && (
               <StatusBadge status={editReq.status} className="font-bold text-xs py-1 px-3" />
             )}
