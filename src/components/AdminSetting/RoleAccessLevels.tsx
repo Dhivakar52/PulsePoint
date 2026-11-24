@@ -25,6 +25,8 @@ export interface EnterpriseUser {
   id: string;
   userId?: number;
   name: string;
+  firstName?: string;
+  lastName?: string;
   email: string;
   password?: string;
   designation: string;
@@ -73,13 +75,14 @@ export const RoleAccessLevels: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editingUser, setEditingUser] = useState<EnterpriseUser | null>(null);
-  const [formName, setFormName] = useState("");
+  const [formFirstName, setFormFirstName] = useState("");
+  const [formLastName, setFormLastName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formDesignation, setFormDesignation] = useState("");
-  const [formVertical, setFormVertical] = useState(VERTICALS[0]);
-  const [formRole, setFormRole] = useState<"admin" | "user">("user");
-  const [formActive, setFormActive] = useState<"Active" | "Inactive">("Active");
-  const [formPassword, setFormPassword] = useState("123");
+  const [formVertical, setFormVertical] = useState("");
+  const [formRole, setFormRole] = useState<"admin" | "user" | "">("");
+  const [formActive, setFormActive] = useState<"Active" | "Inactive" | "">("");
+  const [formPassword, setFormPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const sessionEmail = useAuthStore((state) => state.userEmail) || "admin@srmtech.com";
@@ -172,6 +175,10 @@ export const RoleAccessLevels: React.FC = () => {
       if (parsed && parsed.length > 0) {
         setTotalRecords(parsed[0].TotalCount || parsed.length);
         const mapped: EnterpriseUser[] = parsed.map((u) => {
+          const userName = String(u.UserName || u.Email || "").trim();
+          const nameParts = userName.split(/\s+/);
+          const firstName = String(u.FirstName ?? nameParts[0] ?? "").trim();
+          const lastName = String(u.LastName ?? nameParts.slice(1).join(" ")).trim();
           const isActive =
             typeof u.IsUserActive === "string"
               ? u.IsUserActive.toLowerCase() === "active"
@@ -184,7 +191,9 @@ export const RoleAccessLevels: React.FC = () => {
           return {
             id: String(u.UserID),
             userId: u.UserID,
-            name: u.UserName || u.Email,
+            name: [firstName, lastName].filter(Boolean).join(" ") || userName,
+            firstName,
+            lastName,
             email: u.Email,
             designation: u.Designation || "—",
             vertical: u.TenantName || "—",
@@ -353,13 +362,14 @@ export const RoleAccessLevels: React.FC = () => {
   // Open modal for Create
   const handleAddUser = () => {
     setEditingUser(null);
-    setFormName("");
+    setFormFirstName("");
+    setFormLastName("");
     setFormEmail("");
     setFormDesignation("");
-    setFormVertical(VERTICALS[1]);
-    setFormRole("user");
-    setFormActive("Active");
-    setFormPassword("123");
+    setFormVertical("");
+    setFormRole("");
+    setFormActive("");
+    setFormPassword("");
     setErrors({});
     setIsModalOpen(true);
   };
@@ -367,7 +377,9 @@ export const RoleAccessLevels: React.FC = () => {
   // Open modal for Edit
   const handleEditUser = (user: EnterpriseUser) => {
     setEditingUser(user);
-    setFormName(user.name);
+    const nameParts = user.name.trim().split(/\s+/);
+    setFormFirstName(user.firstName ?? nameParts[0] ?? "");
+    setFormLastName(user.lastName ?? nameParts.slice(1).join(" "));
     setFormEmail(user.email);
     setFormDesignation(user.designation);
     setFormVertical(user.vertical);
@@ -383,12 +395,15 @@ export const RoleAccessLevels: React.FC = () => {
     e.preventDefault();
     const newErrors: Record<string, string> = {};
 
-    const name = formName.trim();
+    const firstName = formFirstName.trim();
+    const lastName = formLastName.trim();
+    const name = [firstName, lastName].filter(Boolean).join(" ");
     const email = formEmail.trim().toLowerCase();
     const designation = formDesignation.trim();
     const active = formActive === "Active";
 
-    if (!name) newErrors.name = "Enter the full name.";
+    if (!firstName) newErrors.firstName = "Enter the first name.";
+    if (!lastName) newErrors.lastName = "Enter the last name.";
 
     if (!editingUser) {
       if (!email) {
@@ -405,14 +420,16 @@ export const RoleAccessLevels: React.FC = () => {
         newErrors.email = "A user with this email already exists.";
       }
       if (!formPassword) {
-        newErrors.password = "Enter a demo password.";
+        newErrors.password = "Enter a password.";
       }
     }
 
     if (!designation) newErrors.designation = "Enter the employee designation.";
     if (!formVertical) newErrors.vertical = "Select a business vertical.";
+    if (!formRole) newErrors.role = "Select a security role.";
+    if (!formActive) newErrors.active = "Select an account status.";
 
-    if (editingUser) {
+    if (editingUser && formRole) {
       const guard = adminGuard(editingUser, formRole, active);
       if (guard) newErrors.role = guard;
     }
@@ -442,23 +459,21 @@ export const RoleAccessLevels: React.FC = () => {
       roleID = editingUser.roleId;
     }
 
-    // Split name into firstName and lastName
-    const nameParts = name.split(/\s+/);
-    const firstName = nameParts[0] || name;
-    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "";
-
     const storedUserId = Number(
       useAuthStore.getState().userId ||
       1
     );
 
     const payload: SaveUserModel = {
+      ...(editingUser
+        ? { userID: editingUser.userId ?? Number(editingUser.id) }
+        : {}),
       tenantID,
       firstName,
       lastName,
       phoneNo: editingUser?.phoneNo || "",
       email,
-      pwdHash: formPassword.trim() || editingUser?.password || "123",
+      pwdHash: formPassword.trim() || editingUser?.password || "",
       designation,
       isUserActive: active,
       roleID,
@@ -734,25 +749,48 @@ export const RoleAccessLevels: React.FC = () => {
             </div>
 
             <form onSubmit={handleSubmitModal} className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Full Name */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Full Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => {
-                    setFormName(e.target.value);
-                    if (errors.name) setErrors((prev) => ({ ...prev, name: "" }));
-                  }}
-                  placeholder="Enter full employee name"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                    errors.name ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                  }`}
-                  required
-                />
-                {errors.name && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.name}</p>}
+              {/* First and Last Name */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="user-first-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    First Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="user-first-name"
+                    type="text"
+                    value={formFirstName}
+                    onChange={(e) => {
+                      setFormFirstName(e.target.value);
+                      if (errors.firstName) setErrors((prev) => ({ ...prev, firstName: "" }));
+                    }}
+                    placeholder="Enter first name"
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
+                      errors.firstName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
+                    required
+                  />
+                  {errors.firstName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.firstName}</p>}
+                </div>
+                <div>
+                  <label htmlFor="user-last-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Last Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    id="user-last-name"
+                    type="text"
+                    value={formLastName}
+                    onChange={(e) => {
+                      setFormLastName(e.target.value);
+                      if (errors.lastName) setErrors((prev) => ({ ...prev, lastName: "" }));
+                    }}
+                    placeholder="Enter last name"
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
+                      errors.lastName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
+                    required
+                  />
+                  {errors.lastName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.lastName}</p>}
+                </div>
               </div>
 
               {/* Official SRM Email */}
@@ -816,10 +854,14 @@ export const RoleAccessLevels: React.FC = () => {
                 </label>
                 <select
                   value={formVertical}
-                  onChange={(e) => setFormVertical(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                  onChange={(e) => {
+                    setFormVertical(e.target.value);
+                    if (errors.vertical) setErrors((prev) => ({ ...prev, vertical: "" }));
+                  }}
+                  className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
                   required
                 >
+                  <option value="">Select Business Vertical</option>
                   {tenantsList.length > 0
                     ? tenantsList.map((t) => (
                         <option key={t.TenantID} value={t.TenantName}>
@@ -832,6 +874,7 @@ export const RoleAccessLevels: React.FC = () => {
                         </option>
                       ))}
                 </select>
+                {errors.vertical && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.vertical}</p>}
               </div>
 
               {/* Security Role & Account Status */}
@@ -842,9 +885,14 @@ export const RoleAccessLevels: React.FC = () => {
                   </label>
                   <select
                     value={formRole}
-                    onChange={(e) => setFormRole(e.target.value as "admin" | "user")}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                    onChange={(e) => {
+                      setFormRole(e.target.value as "admin" | "user" | "");
+                      if (errors.role) setErrors((prev) => ({ ...prev, role: "" }));
+                    }}
+                    className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
+                    required
                   >
+                    <option value="">Select Security Role</option>
                     {ROLES.map((r) => (
                       <option key={r} value={r}>
                         {r === "admin" ? "Admin" : "User"}
@@ -859,26 +907,32 @@ export const RoleAccessLevels: React.FC = () => {
                   </label>
                   <select
                     value={formActive}
-                    onChange={(e) => setFormActive(e.target.value as "Active" | "Inactive")}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                    onChange={(e) => {
+                      setFormActive(e.target.value as "Active" | "Inactive" | "");
+                      if (errors.active) setErrors((prev) => ({ ...prev, active: "" }));
+                    }}
+                    className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
+                    required
                   >
+                    <option value="">Select Account Status</option>
                     <option value="Active">Active</option>
                     <option value="Inactive">Inactive</option>
                   </select>
+                  {errors.active && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.active}</p>}
                 </div>
               </div>
               {errors.role && <p className="text-[11px] text-rose-600 font-medium">{errors.role}</p>}
 
-              {/* Demo Password */}
+              {/* Password */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {editingUser ? "Reset Demo Password" : "Demo Password"} {!editingUser && <span className="text-rose-500">*</span>}
+                  {editingUser ? "Reset Password" : "Password"} {!editingUser && <span className="text-rose-500">*</span>}
                 </label>
                 <input
                   type="text"
                   value={formPassword}
                   onChange={(e) => setFormPassword(e.target.value)}
-                  placeholder={editingUser ? "Leave blank to preserve current password" : "123"}
+                  placeholder={editingUser ? "Leave blank to preserve current password" : "Enter a password"}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition font-mono"
                   required={!editingUser}
                 />

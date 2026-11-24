@@ -5,7 +5,7 @@ import srmLogo from "../../../assets/images/srm_login_logo.png";
 import loginBg from "../../../assets/images/login_left_img.png";
 import { USER_ROLES, normalizeRole, type UserRole } from "../../../dataTypes/roles";
 import { toast } from "sonner";
-import { Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 // import { emailService } from "@/services/emailService";
 // import { OTP_EMAIL_CONFIG } from "@/templates/email/otpEmailTemplate";
 import { OtpEmailPreviewModal } from "@/components/auth/OtpEmailPreviewModal";
@@ -13,6 +13,7 @@ import {
   loginUser,
   validateOtp,
   generateOtp,
+  updateUserPassword,
 } from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
 // import { USER_ROLES } from "../../../dataTypes/roles";
@@ -23,9 +24,11 @@ interface LoginProps {
 
 export default function LoginPage({ setUserRole }: LoginProps) {
   const setAuth = useAuthStore((state) => state.setAuth);
-  const [step, setStep] = useState<"credentials" | "otp">("credentials");
+  const [step, setStep] = useState<"credentials" | "otp" | "forgot-password">("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [otp, setOtp] = useState("");
@@ -98,6 +101,93 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     toast.error(
       error?.response?.data?.message || "Invalid email or password"
     );
+  } finally {
+    setIsLoading(false);
+  }
+};
+
+const getPasswordUpdateMessage = (value: unknown): string => {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return getPasswordUpdateMessage(value[0]);
+  if (typeof value !== "object" || value === null) return "";
+
+  const result = value as Record<string, unknown>;
+  for (const key of ["ForgotPassword", "forgotPassword", "message", "Message", "result", "Result", "data", "Data"]) {
+    if (result[key] !== undefined && result[key] !== null) {
+      return getPasswordUpdateMessage(result[key]);
+    }
+  }
+  return "";
+};
+
+const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setError(null);
+
+  const normalizedEmail = email.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    setError("Enter a valid email address.");
+    return;
+  }
+  if (!newPassword) {
+    setError("Enter a new password.");
+    return;
+  }
+  if (!confirmPassword) {
+    setError("Confirm your new password.");
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    setError("New password and confirmation do not match.");
+    return;
+  }
+
+  try {
+    setIsLoading(true);
+    const response = await updateUserPassword({
+      userEmail: normalizedEmail,
+      password: newPassword,
+    });
+    const responseMessage = getPasswordUpdateMessage(response);
+    const responseRecord =
+      typeof response === "object" && response !== null && !Array.isArray(response)
+        ? response as Record<string, unknown>
+        : null;
+    const succeeded =
+      response === true ||
+      response === 1 ||
+      response === "1" ||
+      responseRecord?.success === true ||
+      responseRecord?.Success === true ||
+      /password updated successfully/i.test(responseMessage);
+
+    if (!succeeded) {
+      if (/user not found/i.test(responseMessage)) {
+        throw new Error("No active account was found with this email address.");
+      }
+      if (/^-?\d+$/.test(responseMessage)) {
+        throw new Error("Password was not updated. Verify the email address and try again.");
+      }
+      throw new Error(responseMessage || "Unable to update password. Please try again.");
+    }
+
+    toast.success("Password updated successfully. Please sign in.");
+    setEmail(normalizedEmail);
+    setPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setStep("credentials");
+  } catch (error: unknown) {
+    const errorResponse =
+      typeof error === "object" && error !== null && "response" in error
+        ? (error as { response?: { data?: unknown } }).response?.data
+        : undefined;
+    const responseMessage = getPasswordUpdateMessage(errorResponse);
+    const message = /user not found/i.test(responseMessage)
+      ? "No active account was found with this email address."
+      : responseMessage || (error instanceof Error ? error.message : "Unable to update password. Please try again.");
+    setError(message);
+    toast.error(message);
   } finally {
     setIsLoading(false);
   }
@@ -352,6 +442,12 @@ const handleResendOtp = async () => {
                   </label>
                   <button
                     type="button"
+                    onClick={() => {
+                      setError(null);
+                      setNewPassword("");
+                      setConfirmPassword("");
+                      setStep("forgot-password");
+                    }}
                     className="text-[#008744] hover:underline font-medium cursor-pointer"
                   >
                     Forgot Password?
@@ -392,6 +488,90 @@ const handleResendOtp = async () => {
                   <span className="text-[11px] font-mono text-slate-400">pwd: 123</span>
                 </div> */}
               </div>
+            </div>
+          ) : step === "forgot-password" ? (
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setNewPassword("");
+                  setConfirmPassword("");
+                  setStep("credentials");
+                }}
+                className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-[#008744] transition mb-6"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Login
+              </button>
+              <div className="mb-6">
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mb-1">
+                  Forgot Password?
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Enter your account email and choose a new password.
+                </p>
+              </div>
+
+              {error && (
+                <div className="p-3 mb-5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                  <i className="fa-solid fa-circle-exclamation shrink-0"></i>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleForgotPasswordSubmit} className="space-y-5" noValidate>
+                <div>
+                  <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email Address
+                  </label>
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter your email"
+                    autoComplete="email"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008744]/20 focus:border-[#008744] transition"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    New Password
+                  </label>
+                  <input
+                    id="new-password"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008744]/20 focus:border-[#008744] transition"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="confirm-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Confirm New Password
+                  </label>
+                  <input
+                    id="confirm-password"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008744]/20 focus:border-[#008744] transition"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 px-4 rounded-lg bg-[#008744] hover:bg-[#00733a] text-white text-sm font-semibold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isLoading ? <i className="fa-solid fa-circle-notch fa-spin"></i> : null}
+                  <span>Update Password</span>
+                </button>
+              </form>
             </div>
           ) : (
             /* STEP 2: OTP Verification Screen */

@@ -266,21 +266,23 @@ export const generateOtp = async (
 };
 
 export interface UpdateUserPasswordRequest {
-    userEmail?: string;
-    UserEmail?: string;
-    password?: string;
-    Password?: string;
-    pwdHash?: string;
-    PwdHash?: string;
+    userEmail: string;
+    password: string;
 }
 
 export const updateUserPassword = async (
     data: UpdateUserPasswordRequest
 ) => {
     try {
-        const response = await axiosInstance.post(
+        const response = await axiosInstance.put(
             '/api/updateuserpassword',
-            data
+            null,
+            {
+                params: {
+                    UserEmail: data.userEmail,
+                    PwdHash: data.password,
+                },
+            }
         );
 
         return response.data;
@@ -373,6 +375,8 @@ export interface ApiUser {
     TotalCount?: number;
     UserID: number;
     UserName: string;
+    FirstName?: string | null;
+    LastName?: string | null;
     Email: string;
     Designation?: string | null;
     TenantName?: string | null;
@@ -400,6 +404,7 @@ export interface UserParams extends PaginationParams {
 }
 
 export interface SaveUserModel {
+    userID?: number;
     tenantID: number;
     firstName: string;
     lastName: string;
@@ -964,6 +969,31 @@ export interface RequestCommentsParams {
     requestID: number;
 }
 
+export const fetchRequestLog = async (
+    userID: number,
+    requestID: number,
+    versionNo?: string
+) => {
+    try {
+        if (!Number.isInteger(userID) || userID <= 0) {
+            throw new Error('Valid UserID is required to fetch request logs.');
+        }
+        if (!Number.isInteger(requestID) || requestID <= 0) {
+            throw new Error('Valid RequestID is required to fetch request logs.');
+        }
+
+        const response = await axiosInstance.get(
+            `/api/requestlog/${userID}/${requestID}`,
+            { params: versionNo ? { versionNo } : undefined }
+        );
+
+        return response.data;
+    } catch (error) {
+        console.error('Fetch Request Log Error:', error);
+        throw error;
+    }
+};
+
 export interface SaveRequestCommentsPayload {
     RequestCommentID: number;
     RequestID: number;
@@ -1341,6 +1371,7 @@ const servicesApi = {
     fetchRequests,
     saveRequest,
     updateRequest,
+    fetchRequestLog,
     fetchRequestComments,
 
     saveRequestActions,
