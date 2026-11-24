@@ -302,7 +302,7 @@ const BusinessJury = () => {
         <div className="space-y-4">
           <Field label="Entity">
             <SelectField
-              placeholder="All Entities"
+              placeholder="Select Entity"
               value={tempFilters.entity ?? ""}
               onChange={(val) => setFilterField("entity", val)}
               options={entityOptions}
@@ -310,7 +310,7 @@ const BusinessJury = () => {
           </Field>
           <Field label="Category">
             <SelectField
-              placeholder="All Categories"
+              placeholder="Select Category"
               value={tempFilters.category ?? ""}
               onChange={(val) => setFilterField("category", val)}
               options={categoryOptions}
@@ -318,7 +318,7 @@ const BusinessJury = () => {
           </Field>
           <Field label="Flag Status">
             <SelectField
-              placeholder="All"
+              placeholder="Select Flag Status"
               value={tempFilters.flag ?? ""}
               onChange={(val) => setFilterField("flag", val)}
               options={["Flagged", "Normal"]}

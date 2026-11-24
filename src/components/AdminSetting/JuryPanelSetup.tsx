@@ -256,7 +256,7 @@ const JuryPanelSetup = () => {
         <div className="space-y-4">
           <Field label="Role">
             <SelectField
-              placeholder="All Roles"
+              placeholder="Select Role"
               value={tempFilters.role ?? ""}
               onChange={(val) => setFilterField("role", val)}
               options={["Business", "General"]}
@@ -264,7 +264,7 @@ const JuryPanelSetup = () => {
           </Field>
           <Field label="Entity">
             <SelectField
-              placeholder="All Entities"
+              placeholder="Select Entity"
               value={tempFilters.entity ?? ""}
               onChange={(val) => setFilterField("entity", val)}
               options={entityOptions}
