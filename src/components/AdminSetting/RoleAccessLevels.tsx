@@ -24,11 +24,12 @@ import { useAuthStore } from "@/store/useAuthStore";
 export interface EnterpriseUser {
   id: string;
   userId?: number;
+  tenantId?: number;
   name: string;
   email: string;
   password?: string;
   designation: string;
-  vertical: string;
+  vertical: string; // Group / Tenant display name
   role: "admin" | "user";
   roleId?: number;
   roleName?: string;
@@ -37,29 +38,35 @@ export interface EnterpriseUser {
   phoneNo?: string;
 }
 
-const VERTICALS = [
-  "Automotive & Mobility",
-  "Digital & Enterprise IT",
-  "Industrial & Semiconductor",
-  "Healthcare & Life Sciences",
-  "Corporate Functions",
-];
+export interface TenantOption {
+  TenantID: number;
+  TenantName: string;
+}
 
-const ROLES: ("admin" | "user")[] = ["user", "admin"];
+export interface RoleOption {
+  RoleID: number;
+  RoleName: string;
+}
 
 export const RoleAccessLevels: React.FC = () => {
   const [users, setUsers] = useState<EnterpriseUser[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [totalRecords, setTotalRecords] = useState<number>(0);
 
-  const [tenantsList, setTenantsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
-  const [rolesList, setRolesList] = useState<Array<{ RoleID: number; RoleName: string }>>([]);
+  // Dynamic Metadata
+  const [tenantsList, setTenantsList] = useState<TenantOption[]>([]);
+  const [rolesList, setRolesList] = useState<RoleOption[]>([]);
+  const [isTenantsLoading, setIsTenantsLoading] = useState<boolean>(false);
+  const [tenantsError, setTenantsError] = useState<string | null>(null);
+  const [isRolesLoading, setIsRolesLoading] = useState<boolean>(false);
+  const [rolesError, setRolesError] = useState<string | null>(null);
 
+  // Table Filters
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [verticalFilter, setVerticalFilter] = useState("all");
+  const [verticalFilter, setVerticalFilter] = useState("all"); // Group filter
 
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [draftRole, setDraftRole] = useState("all");
@@ -76,10 +83,10 @@ export const RoleAccessLevels: React.FC = () => {
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formDesignation, setFormDesignation] = useState("");
-  const [formVertical, setFormVertical] = useState(VERTICALS[0]);
-  const [formRole, setFormRole] = useState<"admin" | "user">("user");
-  const [formActive, setFormActive] = useState<"Active" | "Inactive">("Active");
-  const [formPassword, setFormPassword] = useState("123");
+  const [formTenantId, setFormTenantId] = useState<string>("");
+  const [formRoleId, setFormRoleId] = useState<string>("");
+  const [formActive, setFormActive] = useState<"Active" | "Inactive" | "">("");
+  const [formPassword, setFormPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const sessionEmail = useAuthStore((state) => state.userEmail) || "admin@srmtech.com";
@@ -93,30 +100,56 @@ export const RoleAccessLevels: React.FC = () => {
     return () => clearTimeout(handler);
   }, [search]);
 
-  // Load Tenants & Roles Metadata on mount
-  useEffect(() => {
-    let isMounted = true;
-    const loadMetadata = async () => {
-      try {
-        const [tenantsRes, rolesRes] = await Promise.all([
-          fetchGroups(),
-          fetchRoles(),
-        ]);
-        if (isMounted) {
-          const parsedTenants = parseApiResponse<{ TenantID: number; TenantName: string }>(tenantsRes);
-          const parsedRoles = parseApiResponse<{ RoleID: number; RoleName: string }>(rolesRes);
-          if (parsedTenants.length > 0) setTenantsList(parsedTenants);
-          if (parsedRoles.length > 0) setRolesList(parsedRoles);
-        }
-      } catch (err) {
-        console.error("Failed to load metadata:", err);
-      }
-    };
-    loadMetadata();
-    return () => {
-      isMounted = false;
-    };
+  // Load Tenants (Groups) & Roles Metadata dynamically from APIs
+  const loadMetadata = useCallback(async () => {
+    setIsTenantsLoading(true);
+    setIsRolesLoading(true);
+    setTenantsError(null);
+    setRolesError(null);
+
+    const [tenantsResult, rolesResult] = await Promise.allSettled([
+      fetchGroups({ pageNo: 1, recordCount: 100 }),
+      fetchRoles({ pageNo: 1, recordCount: 100 }),
+    ]);
+
+    if (tenantsResult.status === "fulfilled") {
+      const parsed = parseApiResponse<Record<string, unknown>>(tenantsResult.value);
+      const mappedTenants: TenantOption[] = parsed
+        .map((t) => ({
+          TenantID: Number(t.TenantID ?? t.tenantID ?? t.id ?? t.ID ?? 0),
+          TenantName: String(t.TenantName ?? t.tenantName ?? t.name ?? t.Name ?? "").trim(),
+        }))
+        .filter((t) => t.TenantID > 0 && t.TenantName !== "");
+
+      setTenantsList(mappedTenants);
+      setIsTenantsLoading(false);
+    } else {
+      console.error("Failed to load tenants:", tenantsResult.reason);
+      setTenantsError("Unable to load groups");
+      setIsTenantsLoading(false);
+    }
+
+    if (rolesResult.status === "fulfilled") {
+      const parsed = parseApiResponse<Record<string, unknown>>(rolesResult.value);
+      const mappedRoles: RoleOption[] = parsed
+        .map((r) => ({
+          RoleID: Number(r.RoleID ?? r.roleID ?? r.id ?? r.ID ?? 0),
+          RoleName: String(r.RoleName ?? r.roleName ?? r.name ?? r.Name ?? "").trim(),
+        }))
+        .filter((r) => r.RoleID > 0 && r.RoleName !== "");
+
+      setRolesList(mappedRoles);
+      setIsRolesLoading(false);
+    } else {
+      console.error("Failed to load roles:", rolesResult.reason);
+      setRolesError("Unable to load roles");
+      setIsRolesLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadMetadata();
+  }, [loadMetadata]);
 
   // Fetch Users from API
   const loadUsers = useCallback(async () => {
@@ -149,14 +182,15 @@ export const RoleAccessLevels: React.FC = () => {
       } else if (statusFilter === "inactive") {
         params.userActive = false;
       } else {
-        // "all" - pass empty string so backend C# bool? userActive binds to null
         params.userActive = "";
       }
 
-      // Vertical (Tenant) filter
+      // Group (Tenant) filter
       if (verticalFilter !== "all") {
         const match = tenantsList.find(
-          (t) => String(t.TenantID) === verticalFilter || t.TenantName.toLowerCase() === verticalFilter.toLowerCase()
+          (t) =>
+            String(t.TenantID) === verticalFilter ||
+            t.TenantName.toLowerCase() === verticalFilter.toLowerCase()
         );
         if (match) {
           params.tenantID = match.TenantID;
@@ -181,9 +215,14 @@ export const RoleAccessLevels: React.FC = () => {
             (u.RoleName && u.RoleName.toLowerCase() === "admin") ||
             Number(u.RoleID) === 1;
 
+          const rawTenantId =
+            (u as Record<string, unknown>).TenantID ??
+            (u as Record<string, unknown>).tenantID;
+
           return {
             id: String(u.UserID),
             userId: u.UserID,
+            tenantId: typeof rawTenantId === "number" ? rawTenantId : undefined,
             name: u.UserName || u.Email,
             email: u.Email,
             designation: u.Designation || "—",
@@ -263,18 +302,11 @@ export const RoleAccessLevels: React.FC = () => {
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
           <option value="all">All Roles</option>
-          {rolesList.length > 0
-            ? rolesList.map((r) => (
-                <option key={r.RoleID} value={String(r.RoleID)}>
-                  {r.RoleName}
-                </option>
-              ))
-            : (
-                <>
-                  <option value="admin">Admin</option>
-                  <option value="user">User</option>
-                </>
-              )}
+          {rolesList.map((r) => (
+            <option key={r.RoleID} value={String(r.RoleID)}>
+              {r.RoleName}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -295,40 +327,41 @@ export const RoleAccessLevels: React.FC = () => {
 
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-          Business Vertical
+          Group
         </label>
         <select
           value={draftVertical}
           onChange={(e) => setDraftVertical(e.target.value)}
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
-          <option value="all">All Verticals</option>
-          {tenantsList.length > 0
-            ? tenantsList.map((t) => (
-                <option key={t.TenantID} value={String(t.TenantID)}>
-                  {t.TenantName}
-                </option>
-              ))
-            : VERTICALS.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
+          <option value="all">All Groups</option>
+          {tenantsList.map((t) => (
+            <option key={t.TenantID} value={String(t.TenantID)}>
+              {t.TenantName}
+            </option>
+          ))}
         </select>
       </div>
     </div>
   );
 
   // Admin Guard from Prototype
-  const adminGuard = (user: EnterpriseUser, newRole: "admin" | "user", newActive: boolean) => {
+  const adminGuard = (user: EnterpriseUser, newRoleId: number, newActive: boolean) => {
     if (user.email.toLowerCase() === sessionEmail.toLowerCase() && !newActive) {
       return "You cannot deactivate your own administrative account.";
     }
-    const wasActiveAdmin = user.role === "admin" && user.active;
+    const wasActiveAdmin =
+      (user.role === "admin" || user.roleId === 1) && user.active;
+
+    const matchedRole = rolesList.find((r) => r.RoleID === newRoleId);
+    const isNewRoleAdmin =
+      newRoleId === 1 ||
+      matchedRole?.RoleName.toLowerCase() === "admin";
+
     if (
       wasActiveAdmin &&
-      (newRole !== "admin" || !newActive) &&
-      users.filter((u) => u.role === "admin" && u.active).length <= 1
+      (!isNewRoleAdmin || !newActive) &&
+      users.filter((u) => (u.role === "admin" || u.roleId === 1) && u.active).length <= 1
     ) {
       return "At least one active administrator is required to maintain system access.";
     }
@@ -339,7 +372,7 @@ export const RoleAccessLevels: React.FC = () => {
   const handleToggleUser = (user: EnterpriseUser) => {
     const newActive = !user.active;
     if (!newActive) {
-      const guard = adminGuard(user, user.role, false);
+      const guard = adminGuard(user, user.roleId || (user.role === "admin" ? 1 : 2), false);
       if (guard) {
         toast.error(guard);
         return;
@@ -350,15 +383,15 @@ export const RoleAccessLevels: React.FC = () => {
     toast.success(`User ${user.name} ${newActive ? "activated" : "deactivated"}.`);
   };
 
-  // Open modal for Create
+  // Open modal for Create (Add Enterprise User)
   const handleAddUser = () => {
     setEditingUser(null);
     setFormName("");
     setFormEmail("");
     setFormDesignation("");
-    setFormVertical(VERTICALS[1]);
-    setFormRole("user");
-    setFormActive("Active");
+    setFormTenantId("");
+    setFormRoleId("");
+    setFormActive("");
     setFormPassword("123");
     setErrors({});
     setIsModalOpen(true);
@@ -370,8 +403,39 @@ export const RoleAccessLevels: React.FC = () => {
     setFormName(user.name);
     setFormEmail(user.email);
     setFormDesignation(user.designation);
-    setFormVertical(user.vertical);
-    setFormRole(user.role);
+
+    // Match Group (Tenant)
+    const matchedTenant = tenantsList.find(
+      (t) =>
+        (user.tenantId !== undefined && t.TenantID === user.tenantId) ||
+        t.TenantName.toLowerCase() === user.vertical.toLowerCase() ||
+        String(t.TenantID) === String(user.tenantId)
+    );
+    setFormTenantId(
+      matchedTenant
+        ? String(matchedTenant.TenantID)
+        : user.tenantId !== undefined
+          ? String(user.tenantId)
+          : ""
+    );
+
+    // Match Security Role
+    const matchedRole = rolesList.find(
+      (r) =>
+        (user.roleId !== undefined && r.RoleID === user.roleId) ||
+        r.RoleName.toLowerCase() === user.role.toLowerCase() ||
+        (user.roleName && r.RoleName.toLowerCase() === user.roleName.toLowerCase())
+    );
+    setFormRoleId(
+      matchedRole
+        ? String(matchedRole.RoleID)
+        : user.roleId !== undefined
+          ? String(user.roleId)
+          : user.role === "admin"
+            ? "1"
+            : "2"
+    );
+
     setFormActive(user.active ? "Active" : "Inactive");
     setFormPassword("");
     setErrors({});
@@ -386,7 +450,6 @@ export const RoleAccessLevels: React.FC = () => {
     const name = formName.trim();
     const email = formEmail.trim().toLowerCase();
     const designation = formDesignation.trim();
-    const active = formActive === "Active";
 
     if (!name) newErrors.name = "Enter the full name.";
 
@@ -410,10 +473,27 @@ export const RoleAccessLevels: React.FC = () => {
     }
 
     if (!designation) newErrors.designation = "Enter the employee designation.";
-    if (!formVertical) newErrors.vertical = "Select a business vertical.";
 
-    if (editingUser) {
-      const guard = adminGuard(editingUser, formRole, active);
+    // Validate Group selection
+    const tenantID = Number(formTenantId);
+    if (!formTenantId || isNaN(tenantID) || tenantID <= 0) {
+      newErrors.tenant = "Select a group.";
+    }
+
+    // Validate Role selection
+    const roleID = Number(formRoleId);
+    if (!formRoleId || isNaN(roleID) || roleID <= 0) {
+      newErrors.role = "Select a security role.";
+    }
+
+    // Validate Status selection
+    if (!formActive) {
+      newErrors.active = "Select account status.";
+    }
+    const active = formActive === "Active";
+
+    if (editingUser && roleID > 0) {
+      const guard = adminGuard(editingUser, roleID, active);
       if (guard) newErrors.role = guard;
     }
 
@@ -423,34 +503,12 @@ export const RoleAccessLevels: React.FC = () => {
       return;
     }
 
-    // Determine tenantID from selected vertical
-    const matchedTenant = tenantsList.find(
-      (t) =>
-        t.TenantName.toLowerCase() === formVertical.toLowerCase() ||
-        String(t.TenantID) === formVertical
-    );
-    const tenantID = matchedTenant ? matchedTenant.TenantID : (tenantsList[0]?.TenantID || 1);
-
-    // Determine roleID from roles metadata
-    let roleID = formRole === "admin" ? 1 : 2;
-    const matchedRole = rolesList.find(
-      (r) => r.RoleName?.toLowerCase() === formRole.toLowerCase()
-    );
-    if (matchedRole) {
-      roleID = matchedRole.RoleID;
-    } else if (editingUser?.roleId && editingUser.role === formRole) {
-      roleID = editingUser.roleId;
-    }
-
     // Split name into firstName and lastName
     const nameParts = name.split(/\s+/);
     const firstName = nameParts[0] || name;
     const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "";
 
-    const storedUserId = Number(
-      useAuthStore.getState().userId ||
-      1
-    );
+    const storedUserId = Number(useAuthStore.getState().userId || 1);
 
     const payload: SaveUserModel = {
       tenantID,
@@ -491,10 +549,10 @@ export const RoleAccessLevels: React.FC = () => {
         err instanceof Error
           ? err.message
           : err && typeof err === "object" && "message" in err
-          ? String((err as { message: unknown }).message)
-          : editingUser
-          ? "Failed to update user. Please try again."
-          : "Failed to create user. Please try again.";
+            ? String((err as { message: unknown }).message)
+            : editingUser
+              ? "Failed to update user. Please try again."
+              : "Failed to create user. Please try again.";
       toast.error(errorMsg);
     } finally {
       setIsSaving(false);
@@ -506,7 +564,7 @@ export const RoleAccessLevels: React.FC = () => {
       "Full Name": u.name,
       "Official Email": u.email,
       "Designation": u.designation,
-      "Business Vertical": u.vertical,
+      "Group": u.vertical,
       "Role": u.role === "admin" ? "Admin" : "User",
       "Status": u.active ? "Active" : "Inactive",
     }));
@@ -546,7 +604,7 @@ export const RoleAccessLevels: React.FC = () => {
       },
       {
         accessorKey: "vertical",
-        header: "Business Vertical",
+        header: "Group",
         cell: ({ row }) => (
           <span className="text-xs font-medium text-slate-700 whitespace-nowrap min-w-[11rem]">
             {row.original.vertical}
@@ -560,11 +618,10 @@ export const RoleAccessLevels: React.FC = () => {
           const isAdmin = row.original.role === "admin";
           return (
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${
-                isAdmin
-                  ? "bg-purple-50 text-purple-700 border border-purple-200/60"
-                  : "bg-slate-100 text-slate-700 border border-slate-200/60"
-              }`}
+              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${isAdmin
+                ? "bg-purple-50 text-purple-700 border border-purple-200/60"
+                : "bg-slate-100 text-slate-700 border border-slate-200/60"
+                }`}
             >
               {isAdmin ? "Admin" : "User"}
             </span>
@@ -578,16 +635,14 @@ export const RoleAccessLevels: React.FC = () => {
           const isActive = row.original.active;
           return (
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                isActive
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
-                  : "bg-rose-50 text-rose-700 border border-rose-200/60"
-              }`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${isActive
+                ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
+                : "bg-rose-50 text-rose-700 border border-rose-200/60"
+                }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isActive ? "bg-emerald-600" : "bg-rose-600"
-                }`}
+                className={`w-1.5 h-1.5 rounded-full ${isActive ? "bg-emerald-600" : "bg-rose-600"
+                  }`}
               />
               <span>{isActive ? "Active" : "Inactive"}</span>
             </span>
@@ -646,7 +701,7 @@ export const RoleAccessLevels: React.FC = () => {
                 Groups &amp; Users Directory
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Manage employee roles, approval permissions, and organizational verticals
+                Manage employee roles, approval permissions, and organizational groups
               </p>
             </div>
           </div>
@@ -714,7 +769,7 @@ export const RoleAccessLevels: React.FC = () => {
         )}
       </section>
 
-      {/* Add / Edit Enterprise User Modal matching HTML prototype */}
+      {/* Add / Edit Enterprise User Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-100 overflow-hidden max-h-[90vh] flex flex-col">
@@ -747,9 +802,8 @@ export const RoleAccessLevels: React.FC = () => {
                     if (errors.name) setErrors((prev) => ({ ...prev, name: "" }));
                   }}
                   placeholder="Enter full employee name"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                    errors.name ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                  }`}
+                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.name ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
                   required
                 />
                 {errors.name && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.name}</p>}
@@ -769,13 +823,12 @@ export const RoleAccessLevels: React.FC = () => {
                     if (errors.email) setErrors((prev) => ({ ...prev, email: "" }));
                   }}
                   placeholder="name@srmtech.com"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                    editingUser
-                      ? "bg-slate-50 border-slate-200 text-slate-500 cursor-not-allowed"
-                      : errors.email
+                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${editingUser
+                    ? "bg-slate-50 border-slate-200 text-slate-500 cursor-not-allowed"
+                    : errors.email
                       ? "border-rose-400 focus:ring-rose-200"
                       : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                  }`}
+                    }`}
                   required
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
@@ -799,9 +852,8 @@ export const RoleAccessLevels: React.FC = () => {
                     if (errors.designation) setErrors((prev) => ({ ...prev, designation: "" }));
                   }}
                   placeholder="e.g. Senior Project Manager"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                    errors.designation ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                  }`}
+                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.designation ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
                   required
                 />
                 {errors.designation && (
@@ -809,76 +861,137 @@ export const RoleAccessLevels: React.FC = () => {
                 )}
               </div>
 
-              {/* Business Vertical */}
+              {/* Group (Dynamic Tenant API) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Business Vertical <span className="text-rose-500">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="user-group-select" className="block text-xs font-semibold text-slate-700">
+                    Group <span className="text-rose-500">*</span>
+                  </label>
+                  {isTenantsLoading && (
+                    <span className="text-[10px] text-blue-600 flex items-center gap-1 font-normal">
+                      <i className="fa-solid fa-circle-notch fa-spin"></i> Loading groups...
+                    </span>
+                  )}
+                  {tenantsError && (
+                    <span className="text-[10px] text-rose-600 font-normal">{tenantsError}</span>
+                  )}
+                </div>
                 <select
-                  value={formVertical}
-                  onChange={(e) => setFormVertical(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                  id="user-group-select"
+                  value={formTenantId}
+                  disabled={isTenantsLoading || isSaving}
+                  onChange={(e) => {
+                    setFormTenantId(e.target.value);
+                    if (errors.tenant || errors.vertical) {
+                      setErrors((prev) => ({ ...prev, tenant: "", vertical: "" }));
+                    }
+                  }}
+                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition disabled:opacity-60 disabled:cursor-not-allowed ${errors.tenant || errors.vertical
+                    ? "border-rose-400 focus:ring-rose-200"
+                    : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
                   required
                 >
-                  {tenantsList.length > 0
-                    ? tenantsList.map((t) => (
-                        <option key={t.TenantID} value={t.TenantName}>
-                          {t.TenantName}
-                        </option>
-                      ))
-                    : VERTICALS.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
+                  <option value="">
+                    {isTenantsLoading ? "Loading groups..." : "Select"}
+                  </option>
+                  {tenantsList.map((t) => (
+                    <option key={t.TenantID} value={String(t.TenantID)}>
+                      {t.TenantName}
+                    </option>
+                  ))}
                 </select>
+                {(errors.tenant || errors.vertical) && (
+                  <p className="text-[11px] text-rose-600 mt-1 font-medium">
+                    {errors.tenant || errors.vertical}
+                  </p>
+                )}
               </div>
 
               {/* Security Role & Account Status */}
               <div className="grid grid-cols-2 gap-3">
+                {/* Security Role (Dynamic Roles API) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Security Role <span className="text-rose-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="user-role-select" className="block text-xs font-semibold text-slate-700">
+                      Security Role <span className="text-rose-500">*</span>
+                    </label>
+                    {isRolesLoading && (
+                      <span className="text-[10px] text-blue-600 flex items-center gap-1 font-normal">
+                        <i className="fa-solid fa-circle-notch fa-spin"></i> Loading roles...
+                      </span>
+                    )}
+                    {rolesError && (
+                      <span className="text-[10px] text-rose-600 font-normal">{rolesError}</span>
+                    )}
+                  </div>
                   <select
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value as "admin" | "user")}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                    id="user-role-select"
+                    value={formRoleId}
+                    disabled={isRolesLoading || isSaving}
+                    onChange={(e) => {
+                      setFormRoleId(e.target.value);
+                      if (errors.role) setErrors((prev) => ({ ...prev, role: "" }));
+                    }}
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition disabled:opacity-60 disabled:cursor-not-allowed ${errors.role
+                      ? "border-rose-400 focus:ring-rose-200"
+                      : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                      }`}
+                    required
                   >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r === "admin" ? "Admin" : "User"}
+                    <option value="">
+                      {isRolesLoading ? "Loading roles..." : "Select"}
+                    </option>
+                    {rolesList.map((r) => (
+                      <option key={r.RoleID} value={String(r.RoleID)}>
+                        {r.RoleName}
                       </option>
                     ))}
                   </select>
+                  {errors.role && (
+                    <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.role}</p>
+                  )}
                 </div>
 
+                {/* Account Status */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="user-status-select" className="block text-xs font-semibold text-slate-700 mb-1">
                     Account Status <span className="text-rose-500">*</span>
                   </label>
                   <select
+                    id="user-status-select"
                     value={formActive}
-                    onChange={(e) => setFormActive(e.target.value as "Active" | "Inactive")}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
+                    disabled={isSaving}
+                    onChange={(e) => {
+                      setFormActive(e.target.value as "Active" | "Inactive" | "");
+                      if (errors.active) setErrors((prev) => ({ ...prev, active: "" }));
+                    }}
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.active
+                      ? "border-rose-400 focus:ring-rose-200"
+                      : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                      }`}
+                    required
                   >
+                    <option value="">Select</option>
                     <option value="Active">Active</option>
                     <option value="Inactive">Inactive</option>
                   </select>
+                  {errors.active && (
+                    <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.active}</p>
+                  )}
                 </div>
               </div>
-              {errors.role && <p className="text-[11px] text-rose-600 font-medium">{errors.role}</p>}
 
               {/* Demo Password */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {editingUser ? "Reset Demo Password" : "Demo Password"} {!editingUser && <span className="text-rose-500">*</span>}
+                  {editingUser ? " Password" : "Password"} {!editingUser && <span className="text-rose-500">*</span>}
                 </label>
                 <input
                   type="text"
                   value={formPassword}
                   onChange={(e) => setFormPassword(e.target.value)}
-                  placeholder={editingUser ? "Leave blank to preserve current password" : "123"}
+                  placeholder={editingUser ? "Leave blank to preserve current password" : ""}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition font-mono"
                   required={!editingUser}
                 />
@@ -907,8 +1020,8 @@ export const RoleAccessLevels: React.FC = () => {
                       ? "Saving..."
                       : "Save Changes"
                     : isSaving
-                    ? "Creating..."
-                    : "Create User"}
+                      ? "Creating..."
+                      : "Create User"}
                 </button>
               </div>
             </form>
