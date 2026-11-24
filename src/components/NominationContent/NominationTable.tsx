@@ -18,10 +18,13 @@ import {
   fetchDropdown,
   mapRequestListItem,
   parseApiResponse,
+  saveRequestActions,
   type DropdownItem,
   type RequestListItem,
+  type SaveRequestActionsPayload,
 } from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
+import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
 
 interface NominationTableProps {
   activeTab?: string;
@@ -42,6 +45,38 @@ const getDaysLeft = (deadlineStr?: string) => {
   return Math.round((targetDate.getTime() - now.getTime()) / 864e5);
 };
 
+const isRequestActionSuccess = (response: unknown): boolean => {
+  let value = response;
+  for (let depth = 0; depth < 5; depth += 1) {
+    if (typeof value === "number") return Number.isInteger(value) && value >= 1;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (/^-?\d+$/.test(trimmed)) return Number(trimmed) >= 1;
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          value = JSON.parse(trimmed) as unknown;
+          continue;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+    if (Array.isArray(value)) {
+      value = value[0];
+      continue;
+    }
+    if (!value || typeof value !== "object") return false;
+
+    const record = value as Record<string, unknown>;
+    const resultKey = Object.keys(record).find((key) =>
+      ["result", "data"].includes(key.toLowerCase())
+    );
+    if (!resultKey) return false;
+    value = record[resultKey];
+  }
+  return false;
+};
 
 const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const [search, setSearch] = useState("");
@@ -289,7 +324,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
           value={draftStatus}
           onChange={(e) => setDraftStatus(e.target.value)}
         >
-          <option value="all">All Statuses</option>
+          <option value="all">Select Status</option>
           {statusOptions.map((s) => (
             <option key={s.ID} value={s.Name}>
               {s.Name}
@@ -307,7 +342,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
           value={draftCategory}
           onChange={(e) => setDraftCategory(e.target.value)}
         >
-          <option value="">All Categories</option>
+          <option value="">Select Category</option>
           {categoryOptions.map((cat) => (
             <option key={cat.ID} value={cat.Name}>
               {cat.Name}
@@ -382,7 +417,46 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     );
   };
 
-  const handleModifyRequest = (r: Nomination) => {
+  const handleModifyRequest = async (r: Nomination) => {
+    const targetId = Number(r.RequestID || r.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      toast.error("Request not found.");
+      return;
+    }
+
+    const currentUserId = Number(authUserId) > 0 ? Number(authUserId) : 2;
+    const payload: SaveRequestActionsPayload = {
+      requestAction: {
+        requestID: targetId,
+        statusBy: currentUserId,
+        statusReason: "Request reopened for requester modification",
+        updatedBy: currentUserId,
+        assignedTo: 0,
+        assignedBy: 0,
+        assignedAt: new Date().toISOString(),
+        createdBy: 0,
+      },
+      attachments: [],
+    };
+
+    try {
+      const result = await saveRequestActions(
+        REQUEST_ACTION_TYPES.UNDER_MODIFICATION,
+        payload
+      );
+      if (!isRequestActionSuccess(result)) {
+        throw new Error("Request not found or modification action could not be saved.");
+      }
+    } catch (error) {
+      console.error("Save Under Modification Action Error:", error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Modification action could not be saved."
+      );
+      return;
+    }
+
     try {
       sessionStorage.setItem(
         "ea_nav_source",
@@ -391,7 +465,6 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     } catch {
       /* ignore storage failure */
     }
-    const targetId = r.RequestID || r.id;
     navigate(`/modify/${targetId}`);
   };
 

@@ -266,7 +266,7 @@ const ApprovalComponent: React.FC = () => {
           onChange={(e) => setDraftStatus(e.target.value)}
         >
           <option value="awaiting">Active Backlog (Awaiting Action)</option>
-          <option value="">All Statuses</option>
+          <option value="">Select Status</option>
           {statusOptions.map((s) => (
             <option key={s.ID} value={s.Name}>
               {s.Name}
@@ -285,7 +285,7 @@ const ApprovalComponent: React.FC = () => {
           value={draftType}
           onChange={(e) => setDraftType(e.target.value)}
         >
-          <option value="">All Categories</option>
+          <option value="">Select Category</option>
           {categoryOptions.map((t) => (
             <option key={t.ID} value={t.Name}>
               {t.Name}

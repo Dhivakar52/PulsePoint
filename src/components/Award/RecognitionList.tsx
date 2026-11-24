@@ -240,7 +240,7 @@ const RecognitionList = () => {
           <div className="space-y-4">
             <Field label="Certificate Status">
               <SelectField
-                placeholder="All Certificates"
+                placeholder="Select Certificate Status"
                 value={tempFilters.certificate ?? ""}
                 onChange={(val) => setFilterField("certificate", val)}
                 options={["Issued", "Not Issued"]}

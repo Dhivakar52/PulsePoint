@@ -325,7 +325,7 @@ export const RoleAccessLevels: React.FC = () => {
           onChange={(e) => setDraftRole(e.target.value)}
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
-          <option value="all">All Roles</option>
+          <option value="all">Select Role</option>
           {rolesList.map((r) => (
             <option key={r.RoleID} value={String(r.RoleID)}>
               {r.RoleName}
@@ -343,7 +343,7 @@ export const RoleAccessLevels: React.FC = () => {
           onChange={(e) => setDraftStatus(e.target.value)}
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
-          <option value="all">All Statuses</option>
+          <option value="all">Select Status</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </select>
@@ -358,7 +358,7 @@ export const RoleAccessLevels: React.FC = () => {
           onChange={(e) => setDraftVertical(e.target.value)}
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
         >
-          <option value="all">All Groups</option>
+          <option value="all">Select Group</option>
           {tenantsList.map((t) => (
             <option key={t.TenantID} value={String(t.TenantID)}>
               {t.TenantName}

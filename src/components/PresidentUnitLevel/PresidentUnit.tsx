@@ -314,7 +314,7 @@ const PresidentUnit = () => {
         <div className="space-y-4">
           <Field label="Entity">
             <SelectField
-              placeholder="All Entities"
+              placeholder="Select Entity"
               value={tempFilters.entity ?? ""}
               onChange={(val) => setFilterField("entity", val)}
               options={entityOptions}
@@ -322,7 +322,7 @@ const PresidentUnit = () => {
           </Field>
           <Field label="Category">
             <SelectField
-              placeholder="All Categories"
+              placeholder="Select Category"
               value={tempFilters.category ?? ""}
               onChange={(val) => setFilterField("category", val)}
               options={categoryOptions}
@@ -330,7 +330,7 @@ const PresidentUnit = () => {
           </Field>
           <Field label="Final Status">
             <SelectField
-              placeholder="All Statuses"
+              placeholder="Select Status"
               value={tempFilters.status ?? ""}
               onChange={(val) => setFilterField("status", val)}
               options={["Winner", "Runner-up"]}

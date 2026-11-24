@@ -263,7 +263,7 @@ const JuryRoleMapping = () => {
         <div className="space-y-4">
           <Field label="Category">
             <SelectField
-              placeholder="All Categories"
+              placeholder="Select Category"
               value={tempFilters.category ?? ""}
               onChange={(val) => setFilterField("category", val)}
               options={categoryOptions}
@@ -271,7 +271,7 @@ const JuryRoleMapping = () => {
           </Field>
           <Field label="Mapped Entity">
             <SelectField
-              placeholder="All Entities"
+              placeholder="Select Entity"
               value={tempFilters.entity ?? ""}
               onChange={(val) => setFilterField("entity", val)}
               options={entityOptions}

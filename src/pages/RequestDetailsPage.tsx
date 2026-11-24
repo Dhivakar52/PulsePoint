@@ -246,7 +246,7 @@ const mapRequestLog = (data: unknown): TimelineEvent[] =>
     action: String(getApiValue(item, "ActionName") ?? "Request updated"),
     by: String(getApiValue(item, "ActionBy") ?? "—"),
     at: String(getApiValue(item, "ActionAt") ?? ""),
-    status: String(getApiValue(item, "ActionName") ?? ""),
+    status: String(getApiValue(item, "RequestStatus") ?? ""),
     actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
     requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
   }));

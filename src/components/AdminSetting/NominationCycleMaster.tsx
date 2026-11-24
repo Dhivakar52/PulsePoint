@@ -254,7 +254,7 @@ const NominationCycleMaster = () => {
         <div className="space-y-4">
           <Field label="Cycle Status">
             <SelectField
-              placeholder="All Statuses"
+              placeholder="Select Status"
               value={tempFilters.status ?? ""}
               onChange={(val) => setFilterField("status", val)}
               options={["Active", "Completed"]}
