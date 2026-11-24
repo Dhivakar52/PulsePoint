@@ -6,6 +6,7 @@ import {
   UploadCloud,
   ArrowLeft,
   Eye,
+  Check,
 } from 'lucide-react';
 import FilePreviewModal from './FilePreviewModal';
 import {
@@ -49,7 +50,8 @@ export default function SelfNominationComponent() {
     if (window.history.length > 1) {
       navigate(-1);
     } else if (editReq) {
-      navigate(`/my-request/${editReq.number || editReq.id}`);
+      const targetId = editReq.RequestID || id || editReq.id;
+      navigate(`/my-request/${targetId}`);
     } else {
       navigate('/my-request');
     }
@@ -62,6 +64,13 @@ export default function SelfNominationComponent() {
   // 2. To (Recipient Text Input)
   const [toInput, setToInput] = useState('');
   const [toUserID, setToUserID] = useState(0);
+  const [isToValid, setIsToValid] = useState(false);
+  const [toSearchResults, setToSearchResults] = useState<
+    Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>
+  >([]);
+  const [isSearchingTo, setIsSearchingTo] = useState(false);
+  const [isToDropdownOpen, setIsToDropdownOpen] = useState(false);
+  const toContainerRef = useRef<HTMLDivElement>(null);
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
@@ -185,11 +194,11 @@ export default function SelfNominationComponent() {
   }, [groupsList, groupName]);
 
   useEffect(() => {
-    if (!approvalType || categoryOptions.length === 0) return;
+    if ((!approvalType && !categoryID) || categoryOptions.length === 0) return;
     const matched = categoryOptions.find(
       (option) =>
         (categoryID > 0 && option.ID === categoryID) ||
-        option.Name.toLowerCase() === approvalType.toLowerCase()
+        (approvalType && option.Name.toLowerCase() === approvalType.toLowerCase())
     );
     if (matched) {
       setCategoryID(matched.ID);
@@ -198,11 +207,11 @@ export default function SelfNominationComponent() {
   }, [categoryOptions, approvalType, categoryID]);
 
   useEffect(() => {
-    if (!budgeted || budgetOptions.length === 0) return;
+    if ((!budgeted && !budgetedID) || budgetOptions.length === 0) return;
     const matched = budgetOptions.find(
       (option) =>
         (budgetedID > 0 && option.ID === budgetedID) ||
-        option.Name.toLowerCase() === budgeted.toLowerCase()
+        (budgeted && option.Name.toLowerCase() === budgeted.toLowerCase())
     );
     if (matched) {
       setBudgetedID(matched.ID);
@@ -210,9 +219,99 @@ export default function SelfNominationComponent() {
     }
   }, [budgetOptions, budgeted, budgetedID]);
 
+  // Click outside to close To suggestions dropdown
   useEffect(() => {
-    const searchText = (toSearchText || ccSearchText).trim();
-    if (searchText.length < 3) {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (toContainerRef.current && !toContainerRef.current.contains(event.target as Node)) {
+        setIsToDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  // Handle typing in To field
+  const handleToInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setToInput(val);
+    setToSearchText(val);
+    // Clearing or changing the To field resets the previous selected recipient ID
+    setToUserID(0);
+    setIsToValid(false);
+    setIsToDropdownOpen(true);
+    if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
+  };
+
+  // Handle selecting a user from To search results
+  const handleSelectToUser = (user: { UserID: number; UserName: string; Email: string; TenantName?: string }) => {
+    // Display selected user's name in To field
+    setToInput(user.UserName);
+    // Store recipient UserID separately
+    setToUserID(user.UserID);
+    // Mark recipient as valid
+    setIsToValid(true);
+    setIsToDropdownOpen(false);
+    setToSearchResults([]);
+    if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
+  };
+
+  // Debounced recipient search for To field
+  useEffect(() => {
+    const query = toSearchText.trim();
+    if (query.length < 2) {
+      setToSearchResults([]);
+      setIsSearchingTo(false);
+      return;
+    }
+
+    let isMounted = true;
+    setIsSearchingTo(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetchUsersCC({
+          searchText: query,
+          pageNo: 1,
+          recordCount: 100,
+        });
+        if (!isMounted) return;
+        const users = parseApiResponse<Record<string, unknown>>(response)
+          .map((user) => {
+            const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+            const directEmail = String(user.Email ?? user.email ?? '').trim();
+            const emailFromUserName =
+              userName.match(/<([^>]+)>/)?.[1] ||
+              userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
+              '';
+            return {
+              UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+              UserName: userName,
+              Email: directEmail || emailFromUserName,
+              TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+            };
+          })
+          .filter((user) => user.UserID > 0 && user.UserName.trim() !== '');
+
+        setToSearchResults(users);
+      } catch (error) {
+        console.error('Failed to search recipients for To:', error);
+        if (isMounted) setToSearchResults([]);
+      } finally {
+        if (isMounted) setIsSearchingTo(false);
+      }
+    }, 300);
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timer);
+    };
+  }, [toSearchText]);
+
+  // Debounced search for CC field
+  useEffect(() => {
+    const searchText = ccSearchText.trim();
+    if (searchText.length < 2) {
       setUsersCCList([]);
       return;
     }
@@ -238,10 +337,10 @@ export default function SelfNominationComponent() {
             Email: directEmail || emailFromUserName,
             TenantName: String(user.TenantName ?? user.tenantName ?? ''),
           };
-        }).filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+        }).filter((user) => user.UserID > 0 && (user.Email.trim() !== '' || user.UserName.trim() !== ''));
         setUsersCCList(users);
       } catch (error) {
-        console.error("Failed to search users for To/CC:", error);
+        console.error("Failed to search users for CC:", error);
         if (isMounted) setUsersCCList([]);
       }
     }, 300);
@@ -250,7 +349,7 @@ export default function SelfNominationComponent() {
       isMounted = false;
       window.clearTimeout(timer);
     };
-  }, [toSearchText, ccSearchText, group]);
+  }, [ccSearchText]);
 
   // Filter approvers/users based on selected group (Dependent Dropdown logic)
   const filteredUsers = useMemo(() => {
@@ -266,6 +365,9 @@ export default function SelfNominationComponent() {
       setGroupName('');
       setToInput('');
       setToUserID(0);
+      setIsToValid(false);
+      setToSearchResults([]);
+      setIsToDropdownOpen(false);
       setDeadline(getMinDeadlineDate(2));
       setCcEmails([]);
       setCcUsers([]);
@@ -343,8 +445,8 @@ export default function SelfNominationComponent() {
           return undefined;
         };
 
-        const requestCategoryId = Number(getValue('RequestCategoryID', 'CategoryID') ?? 0);
-        const budgetedId = Number(getValue('BudgetedID') ?? 0);
+        const requestCategoryId = Number(getValue('RequestCategoryID', 'CategoryID', 'categoryID', 'categoryId') ?? 0);
+        const budgetedId = Number(getValue('BudgetedID', 'budgetedID', 'budgetedId') ?? 0);
         const reassignmentResponse =
           (root.RessignmentDetails || root.ReassignmentDetails || root.RessignmentDetails || []) as unknown[];
         const reassignmentItems = Array.isArray(reassignmentResponse) ? reassignmentResponse : [];
@@ -368,7 +470,9 @@ export default function SelfNominationComponent() {
         const extraReason = String(getValue('ExtraExpenseReason', 'ReasonForExtraExpense') ?? '');
         const deadline = String(getValue('DeadlineDate', 'Deadline') ?? '');
         const categoryName = String(getValue('RequestCategory', 'Category', 'RequestCategoryName') ?? '');
-        const budgetName = String(getValue('BudgetedStatus', 'BudgetedName', 'BudgetStatus') ?? '');
+        const budgetName = String(
+          getValue('BudgetValue', 'Budgeted', 'BudgetedStatus', 'BudgetedName', 'BudgetStatus') ?? ''
+        );
         const tenantName = String(getValue('TenantName', 'Department', 'Entity', 'RequesterOrg') ?? '');
         const assignedName = String(getValue('AssignedTo', 'AssignedToName', 'AssignedToUserName', 'ApproverName') ?? '');
         const assignedEmail = String(getValue('AssignedToEmail', 'ApproverEmail') ?? '');
@@ -401,8 +505,9 @@ export default function SelfNominationComponent() {
         });
 
         setGroupName(tenantName);
-        setToInput(assignedEmail || assignedName);
+        setToInput(assignedName || assignedEmail);
         setToUserID(assignedToId);
+        setIsToValid(Boolean(assignedToId > 0));
         if (assignedEmail) {
           try {
             const assignedResponse = await fetchUsersCC({
@@ -419,6 +524,7 @@ export default function SelfNominationComponent() {
                   || '';
                 return {
                   UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+                  UserName: userName,
                   Email: String(user.Email ?? user.email ?? emailFromName).trim(),
                   TenantName: String(user.TenantName ?? user.tenantName ?? '').trim(),
                 };
@@ -429,6 +535,10 @@ export default function SelfNominationComponent() {
             ) ?? assignedUsers[0];
             if (exactAssigned) {
               setToUserID(exactAssigned.UserID);
+              setIsToValid(true);
+              if (exactAssigned.UserName) {
+                setToInput(exactAssigned.UserName);
+              }
               if (exactAssigned.TenantName) {
                 setGroupName(exactAssigned.TenantName);
                 const tenant = groupsList.find(
@@ -692,21 +802,55 @@ export default function SelfNominationComponent() {
     const isModifyRequest = Boolean(id);
 
     if (!group && !isModifyRequest) newErrors.group = 'Select a Group.';
-    if (!toInput.trim()) newErrors.to = 'Enter recipient email or details.';
-    if (!toUserID && !isModifyRequest) {
+    if (!toInput.trim()) {
+      newErrors.to = 'Enter recipient email or details.';
+    } else if ((!toUserID || toUserID <= 0) && !isModifyRequest) {
       newErrors.to = 'Select a valid recipient from the To search results.';
     }
     if (!title.trim()) newErrors.title = 'Enter a request title.';
     if (!details.trim()) newErrors.details = 'Provide details of request.';
     if (!promisedDeliverable.trim()) newErrors.promisedDeliverable = 'Promised / Expected Deliverable is required.';
     if (!reason.trim()) newErrors.reason = 'Explain the reason for requirement.';
-    if (!approvalType) newErrors.approvalType = 'Select a request category.';
-    if (!categoryID) newErrors.approvalType = 'Select a valid request category.';
+    // Ensure category and budget selections are synchronized if either name or ID was set
+    let currentCategory = approvalType;
+    let currentCategoryID = categoryID;
+    if ((!currentCategory || !currentCategoryID) && categoryOptions.length > 0) {
+      const matched = categoryOptions.find(
+        (opt) =>
+          (currentCategoryID > 0 && opt.ID === currentCategoryID) ||
+          (currentCategory && opt.Name.toLowerCase() === currentCategory.toLowerCase())
+      );
+      if (matched) {
+        currentCategory = matched.Name;
+        currentCategoryID = matched.ID;
+        setApprovalType(currentCategory);
+        setCategoryID(currentCategoryID);
+      }
+    }
+    if (!currentCategory) newErrors.approvalType = 'Select a request category.';
+    if (!currentCategoryID) newErrors.approvalType = 'Select a valid request category.';
+
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
       newErrors.amount = 'Enter a valid expected amount in INR.';
     }
-    if (!budgeted) newErrors.budgeted = 'Select whether this item is budgeted.';
-    if (!budgetedID) newErrors.budgeted = 'Select a valid budget status.';
+
+    let currentBudgeted = budgeted;
+    let currentBudgetedID = budgetedID;
+    if ((!currentBudgeted || !currentBudgetedID) && budgetOptions.length > 0) {
+      const matched = budgetOptions.find(
+        (opt) =>
+          (currentBudgetedID > 0 && opt.ID === currentBudgetedID) ||
+          (currentBudgeted && opt.Name.toLowerCase() === currentBudgeted.toLowerCase())
+      );
+      if (matched) {
+        currentBudgeted = matched.Name as BudgetOption;
+        currentBudgetedID = matched.ID;
+        setBudgeted(currentBudgeted);
+        setBudgetedID(currentBudgetedID);
+      }
+    }
+    if (!currentBudgeted) newErrors.budgeted = 'Select whether this item is budgeted.';
+    if (!currentBudgetedID) newErrors.budgeted = 'Select a valid budget status.';
     if (isBudgetedOption) {
       if (!amountBudgeted || isNaN(Number(amountBudgeted)) || Number(amountBudgeted) < 0) {
         newErrors.amountBudgeted = 'Enter the amount budgeted in INR.';
@@ -1076,38 +1220,76 @@ export default function SelfNominationComponent() {
             </div>
 
             {/* 2. To */}
-            <div>
+            <div ref={toContainerRef} className="relative">
               <label htmlFor="f-to" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 To <span className="text-rose-500">*</span>
               </label>
-              <input
-                id="f-to"
-                type="text"
-                list="to-suggestions"
-                value={toInput}
-                onChange={(e) => {
-                  setToInput(e.target.value);
-                  const matchedUser = usersCCList.find(
-                    (user) => user.Email.toLowerCase() === e.target.value.trim().toLowerCase()
-                  );
-                  setToUserID(matchedUser?.UserID || 0);
-                  setToSearchText(e.target.value);
-                  setCcSearchText('');
-                  if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
-                }}
-                placeholder="e.g. karthik.subramanian@srmtech.com"
-                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.to
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+              <div className="relative">
+                <input
+                  id="f-to"
+                  type="text"
+                  autoComplete="off"
+                  value={toInput}
+                  onChange={handleToInputChange}
+                  onFocus={() => {
+                    if (toSearchResults.length > 0) setIsToDropdownOpen(true);
+                  }}
+                  placeholder="Search recipient by name or email (e.g. Karthik)..."
+                  className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
+                    errors.to
+                      ? 'border-rose-400 focus:ring-rose-200'
+                      : isToValid
+                      ? 'border-emerald-500 focus:border-emerald-600 focus:ring-emerald-500/20'
+                      : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
-              />
-              <datalist id="to-suggestions">
-                {filteredUsers.map((m) => (
-                  <option key={`to-${m.UserID}-${m.Email}`} value={m.Email}>
-                    {m.UserName} ({m.TenantName})
-                  </option>
-                ))}
-              </datalist>
+                />
+                {isSearchingTo && (
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <span className="inline-block w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
+                  </div>
+                )}
+                {isToValid && !isSearchingTo && (
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-600">
+                    <Check className="w-4 h-4 text-emerald-600" />
+                  </div>
+                )}
+              </div>
+
+              {/* Suggestions Dropdown */}
+              {isToDropdownOpen && toSearchResults.length > 0 && (
+                <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-lg bg-white border border-slate-200 shadow-xl py-1 text-xs">
+                  {toSearchResults.map((user) => (
+                    <button
+                      key={`to-user-${user.UserID}`}
+                      type="button"
+                      onClick={() => handleSelectToUser(user)}
+                      className="w-full text-left px-3 py-2 hover:bg-emerald-50 focus:bg-emerald-50 focus:outline-none transition cursor-pointer flex flex-col border-b border-slate-50 last:border-0"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800">{user.UserName}</span>
+                        {user.TenantName && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                            {user.TenantName}
+                          </span>
+                        )}
+                      </div>
+                      {user.Email && (
+                        <span className="text-[11px] text-slate-500 font-mono mt-0.5">
+                          {user.Email}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Empty Search Results Message */}
+              {isToDropdownOpen && !isSearchingTo && toSearchText.trim().length >= 2 && toSearchResults.length === 0 && (
+                <div className="absolute z-50 left-0 right-0 mt-1 p-3 rounded-lg bg-white border border-slate-200 shadow-lg text-center text-xs text-slate-500">
+                  No matching recipients found for &quot;{toSearchText.trim()}&quot;
+                </div>
+              )}
+
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
 
@@ -1549,7 +1731,8 @@ export default function SelfNominationComponent() {
               type="button"
               onClick={() => {
                 if (isEditMode && editReq) {
-                  navigate(`/my-request/${editReq.number || editReq.id}`);
+                  const targetId = editReq.RequestID || id || editReq.id;
+                  navigate(`/my-request/${targetId}`);
                 } else {
                   navigate('/my-request');
                 }

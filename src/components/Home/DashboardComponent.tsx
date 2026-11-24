@@ -522,7 +522,8 @@ export const DashboardComponent: React.FC = () => {
     } catch {
       // Ignore storage errors
     }
-    navigate(`/my-request/${r.number || r.id}`);
+    const targetId = r.RequestID || r.id;
+    navigate(`/my-request/${targetId}`);
   };
 
   const handleRemindApprover = (r: Nomination) => {
@@ -543,7 +544,8 @@ export const DashboardComponent: React.FC = () => {
     } catch {
       // Ignore storage errors
     }
-    navigate(`/modify/${r.number || r.id}`);
+    const targetId = r.RequestID || r.id;
+    navigate(`/modify/${targetId}`);
   };
 
   const handleWithdrawRequest = (r: Nomination) => {

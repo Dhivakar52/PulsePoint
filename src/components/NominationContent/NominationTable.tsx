@@ -370,7 +370,8 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     } catch {
       /* ignore storage failure */
     }
-    navigate(`/my-request/${r.id || r.RequestID}`);
+    const targetId = r.RequestID || r.id;
+    navigate(`/my-request/${targetId}`);
   };
 
   const handleRemindApprover = (r: Nomination) => {
@@ -390,7 +391,8 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     } catch {
       /* ignore storage failure */
     }
-    navigate(`/modify/${r.id || r.RequestID || r.number}`);
+    const targetId = r.RequestID || r.id;
+    navigate(`/modify/${targetId}`);
   };
 
   const handleWithdrawRequest = (r: Nomination) => {

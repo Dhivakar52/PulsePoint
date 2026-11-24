@@ -6,6 +6,8 @@ import {
   fetchRequests,
   fetchUsersCC,
   fetchRequestLog,
+  fetchRequestVersions,
+  type RequestVersionItem,
   fetchRequestComments,
   saveRequestComment,
   updateRequestComment,
@@ -32,6 +34,13 @@ function fmtINR(val: unknown): string {
   const num = Number(val) || 0;
   return "₹ " + num.toLocaleString("en-IN");
 }
+
+export const parseVersionNumber = (v?: string | number | null): number => {
+  if (typeof v === "number") return v;
+  if (!v) return 1;
+  const match = String(v).match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : 1;
+};
 
 function isRequestActionSuccess(response: unknown): boolean {
   let value = response;
@@ -308,25 +317,109 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
       newNumber: String(getApiValue(item, "NewRequestNo") ?? ""),
       reason: String(getApiValue(item, "ReassignedReason", "StatusReason") ?? ""),
     }));
-  const attachmentRecords = getApiArray(
-    root,
-    "SupportingDocuments",
-    "Attachments",
-    "RequestAttachments",
-  );
-  const attachments = attachmentRecords
-    .filter((item): item is RequestApiRecord => Boolean(item && typeof item === "object"))
-    .map((item, index) => {
-      const size = getApiValue(item, "AttachmentSize", "Size");
-      return {
-        id: String(getApiValue(item, "AttachmentID", "attachmentID", "ID") ?? `attachment-${index}`),
-        fileNameGUID: String(getApiValue(item, "AttachmentNameGUID", "fileNameGUID", "FileNameGUID") ?? ""),
-        name: String(getApiValue(item, "OriginalAttachmentName", "AttachmentName", "Name") ?? ""),
-        size: Number(String(size ?? "").replace(/[^0-9.]/g, "")) * 1024 || 0,
-        type: String(getApiValue(item, "AttachmentFileType", "Type") ?? ""),
-        url: String(getApiValue(item, "AttachmentPath", "Path", "Url") ?? ""),
-      };
-    });
+  const rawAttachmentRecords = [
+    ...getApiArray(
+      root,
+      "SupportingDocuments",
+      "Attachments",
+      "RequestAttachments",
+      "attachments",
+      "supportingDocuments"
+    ),
+    ...getApiArray(
+      requestRecord,
+      "SupportingDocuments",
+      "Attachments",
+      "RequestAttachments",
+      "attachments",
+      "supportingDocuments"
+    ),
+  ];
+
+  // Deduplicate attachments
+  const seenAttachmentKeys = new Set<string>();
+  const attachmentRecords: RequestApiRecord[] = [];
+  rawAttachmentRecords.forEach((item, index) => {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const rec = item as RequestApiRecord;
+      const key = String(
+        getApiValue(rec, "AttachmentID", "attachmentID", "ID") ??
+        getApiValue(rec, "AttachmentNameGUID", "fileNameGUID", "FileNameGUID", "attachmentNameGUID") ??
+        getApiValue(rec, "OriginalAttachmentName", "AttachmentName", "Name", "originalAttachmentName") ??
+        index
+      );
+      if (!seenAttachmentKeys.has(key)) {
+        seenAttachmentKeys.add(key);
+        attachmentRecords.push(rec);
+      }
+    }
+  });
+
+  const attachments = attachmentRecords.map((item, index) => {
+    const size = getApiValue(item, "AttachmentSize", "Size", "attachmentSize", "fileSize");
+    const rawPath = String(
+      getApiValue(
+        item,
+        "AttachmentPath",
+        "attachmentPath",
+        "Path",
+        "path",
+        "Url",
+        "url",
+        "fileUrl"
+      ) ?? ""
+    );
+    const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || "" : "";
+    const rawGuid = String(
+      getApiValue(
+        item,
+        "AttachmentNameGUID",
+        "attachmentNameGUID",
+        "fileNameGUID",
+        "FileNameGUID",
+        "FileGUID",
+        "fileGUID",
+        "GUID",
+        "guid"
+      ) ?? ""
+    );
+    const fileNameGUID = rawGuid || pathFileName;
+    const rawName = String(
+      getApiValue(
+        item,
+        "OriginalAttachmentName",
+        "originalAttachmentName",
+        "AttachmentName",
+        "attachmentName",
+        "Name",
+        "name",
+        "FileName",
+        "fileName"
+      ) ?? ""
+    );
+    const name = rawName || pathFileName || fileNameGUID || `Attachment-${index + 1}`;
+    const type = String(
+      getApiValue(
+        item,
+        "AttachmentFileType",
+        "attachmentFileType",
+        "FileType",
+        "fileType",
+        "Type",
+        "type"
+      ) ?? ""
+    );
+
+    return {
+      id: String(getApiValue(item, "AttachmentID", "attachmentID", "ID") ?? `attachment-${index}`),
+      fileNameGUID,
+      name,
+      size: Number(String(size ?? "").replace(/[^0-9.]/g, "")) * 1024 || 0,
+      type,
+      url: rawPath,
+      path: rawPath,
+    };
+  });
 
   const rawAmount = getValue("ExpectedAmount", "Amount");
   const rawAllocatedAmount = getValue("AllocatedAmount", "AmountBudgeted", "BudgetAllocated");
@@ -467,6 +560,54 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [reassignErrors, setReassignErrors] = useState<Record<string, string>>({});
   const [isSubmittingReassign, setIsSubmittingReassign] = useState<boolean>(false);
 
+  // Supporting attachments download tracking state (supports multiple independently)
+  const [downloadingFileKeys, setDownloadingFileKeys] = useState<Record<string, boolean>>({});
+
+  const handleDownloadAttachment = async (file: SupportingDocument, index: number) => {
+    const fileKey = file.id || file.fileNameGUID || `att-${index}`;
+    if (downloadingFileKeys[fileKey]) {
+      return; // Prevent duplicate requests while download is in progress
+    }
+
+    const guid = file.fileNameGUID?.trim() || "";
+    const path = (file.url || file.path || "").trim();
+    const pathFileName = path ? path.split(/[/\\]/).pop() || "" : "";
+    const originalName = file.name?.trim() || "";
+
+    const primaryIdentifier = guid || pathFileName || path || originalName;
+    if (!primaryIdentifier) {
+      toast.error(`No file identifier is available to download ${originalName || "this attachment"}.`);
+      return;
+    }
+
+    const fallbacks: string[] = [];
+    if (guid && guid !== primaryIdentifier) fallbacks.push(guid);
+    if (pathFileName && pathFileName !== primaryIdentifier) fallbacks.push(pathFileName);
+    if (path && path !== primaryIdentifier) fallbacks.push(path);
+    if (originalName && originalName !== primaryIdentifier) fallbacks.push(originalName);
+
+    // If primary has no extension, but originalName does, add candidate with extension
+    if (!primaryIdentifier.includes(".") && originalName.includes(".")) {
+      const ext = originalName.split(".").pop();
+      if (ext) fallbacks.push(`${primaryIdentifier}.${ext}`);
+    }
+
+    setDownloadingFileKeys((prev) => ({ ...prev, [fileKey]: true }));
+    try {
+      await downloadUploadedFile(primaryIdentifier, originalName || primaryIdentifier, fallbacks);
+      toast.success(`Downloaded ${originalName || primaryIdentifier}.`);
+    } catch (error) {
+      console.error("Failed to download attachment:", error);
+      toast.error(error instanceof Error ? error.message : `Unable to download ${originalName || "attachment"}.`);
+    } finally {
+      setDownloadingFileKeys((prev) => {
+        const next = { ...prev };
+        delete next[fileKey];
+        return next;
+      });
+    }
+  };
+
   // Dynamic groups and users for reassign
   const [reassignGroupsList, setReassignGroupsList] = useState<Array<{ TenantID: number; TenantName: string }>>([]);
   const [reassignUsersList, setReassignUsersList] = useState<Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>>([]);
@@ -512,67 +653,184 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const currentUserRole = (storeUserRole || "").toLowerCase().trim();
   const currentUserName = storeUserName || "";
 
-  // Version Selection State
-  const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
-  const [isVersionDropdownOpen, setIsVersionDropdownOpen] = useState<boolean>(false);
-  const versionDropdownRef = useRef<HTMLDivElement>(null);
+  // Dynamic Request Versions from /api/requestversion/{userid}/{requestid}
+  const [versionsList, setVersionsList] = useState<RequestVersionItem[]>([]);
+  const [selectedVersionNo, setSelectedVersionNo] = useState<string | null>(null);
 
-  // Available versions list ordered descending
-  const versionsList = useMemo(() => {
-    if (!req) return [];
-    return nominationService.getRequestVersions(req.id);
-  }, [req]);
+  // Sorted versions in descending order: Version-3, Version-2, Version-1
+  const sortedVersions = useMemo(() => {
+    if (!versionsList || versionsList.length === 0) return [];
+    return [...versionsList].sort((a, b) => {
+      const numA = parseVersionNumber(a.VersionNo);
+      const numB = parseVersionNumber(b.VersionNo);
+      return numB - numA;
+    });
+  }, [versionsList]);
 
-  const availableVersions = useMemo(() => {
-    if (versionsList.length > 0) {
-      return versionsList.map((v) => v.version).sort((a, b) => b - a);
+  // Display versions list for dropdown
+  const displayVersions = useMemo(() => {
+    if (sortedVersions.length > 0) return sortedVersions;
+    const defaultVersionNo = req?.version ? `Version-${req.version}` : "Version-1";
+    return [{ VersionNo: defaultVersionNo, RequestJSON: {} as Record<string, unknown> }];
+  }, [sortedVersions, req?.version]);
+
+  // Latest version is the top item in descending sort
+  const latestVersionNo = useMemo(() => {
+    return sortedVersions[0]?.VersionNo || displayVersions[0]?.VersionNo || "Version-1";
+  }, [sortedVersions, displayVersions]);
+
+  // Current selected VersionNo (defaults to latest)
+  const currentSelectedVersionNo = useMemo(() => {
+    if (selectedVersionNo && displayVersions.some((v) => v.VersionNo === selectedVersionNo)) {
+      return selectedVersionNo;
     }
-    return [req?.version || 1];
-  }, [versionsList, req?.version]);
+    return latestVersionNo;
+  }, [selectedVersionNo, displayVersions, latestVersionNo]);
 
-  const latestVersion = useMemo(() => {
-    return availableVersions[0] || req?.version || 1;
-  }, [availableVersions, req?.version]);
-
+  const isLatestVersion = currentSelectedVersionNo === latestVersionNo;
   const currentSelectedVersion = useMemo(() => {
-    if (selectedVersion !== null && availableVersions.includes(selectedVersion)) {
-      return selectedVersion;
-    }
-    return latestVersion;
-  }, [selectedVersion, availableVersions, latestVersion]);
+    return parseVersionNumber(currentSelectedVersionNo);
+  }, [currentSelectedVersionNo]);
+  const latestVersion = useMemo(() => {
+    return parseVersionNumber(latestVersionNo);
+  }, [latestVersionNo]);
 
-  const isLatestVersion = currentSelectedVersion === latestVersion;
-
-  // Active version snapshot data
+  // Active version snapshot data based on selected version's RequestJSON
   const activeData = useMemo(() => {
     if (!req) return null;
-    if (isLatestVersion) {
-      return req;
+    if (versionsList.length === 0) return req;
+
+    const matchedVersion = versionsList.find((v) => v.VersionNo === currentSelectedVersionNo);
+    if (!matchedVersion) return req;
+
+    let jsonRecord: Record<string, unknown> | null = null;
+    if (typeof matchedVersion.RequestJSON === "string") {
+      try {
+        jsonRecord = JSON.parse(matchedVersion.RequestJSON);
+      } catch (err) {
+        console.error("Failed to parse RequestJSON string:", err);
+      }
+    } else if (typeof matchedVersion.RequestJSON === "object" && matchedVersion.RequestJSON !== null) {
+      jsonRecord = matchedVersion.RequestJSON as Record<string, unknown>;
     }
-    const snap = nominationService.getRequestByVersion(req.id, currentSelectedVersion);
-    return snap ? { ...req, ...snap } : req;
-  }, [req, isLatestVersion, currentSelectedVersion]);
+
+    if (!jsonRecord) return req;
+
+    // Map CCDetails
+    const ccRecords = Array.isArray(jsonRecord.CCDetails) ? jsonRecord.CCDetails : [];
+    const ccEmail = ccRecords.length > 0
+      ? ccRecords
+          .map((c: Record<string, unknown>) => c.ccEmail || c.Email || c.CCEmail)
+          .filter(Boolean)
+          .join(", ")
+      : req.ccEmail;
+
+    // Map AttachmentDetails
+    const rawAtts = Array.isArray(jsonRecord.AttachmentDetails)
+      ? jsonRecord.AttachmentDetails
+      : Array.isArray(jsonRecord.Attachments)
+        ? jsonRecord.Attachments
+        : null;
+
+    let mappedAttachments = req.attachments;
+    if (rawAtts) {
+      mappedAttachments = rawAtts.map((att: Record<string, unknown>, idx: number) => {
+        const rawPath = String(att.AttachmentPath ?? att.Path ?? att.Url ?? "");
+        const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || "" : "";
+        const rawGuid = String(att.AttachmentNameGUID ?? att.fileNameGUID ?? att.FileNameGUID ?? "");
+        const fileNameGUID = rawGuid || pathFileName;
+        const name = String(att.OriginalAttachmentName ?? att.AttachmentName ?? att.Name ?? pathFileName ?? fileNameGUID ?? `Attachment-${idx + 1}`);
+        const size = att.AttachmentSize ?? att.Size ?? "0";
+        const type = String(att.AttachmentFileType ?? att.FileType ?? "");
+
+        return {
+          id: String(att.AttachmentID ?? `att-${idx}`),
+          fileNameGUID,
+          name,
+          size: Number(String(size).replace(/[^0-9.]/g, "")) * 1024 || 0,
+          type,
+          url: rawPath,
+          path: rawPath,
+        };
+      });
+    }
+
+    const versionNum = parseVersionNumber(matchedVersion.VersionNo);
+    const rawAmount = jsonRecord.ExpectedAmount !== undefined ? jsonRecord.ExpectedAmount : req.amount;
+    const rawAllocated = jsonRecord.AllocatedAmount !== undefined ? jsonRecord.AllocatedAmount : req.allocatedAmount;
+    const rawDesc = String(jsonRecord.Description ?? req.description ?? "");
+
+    return {
+      ...req,
+      number: String(jsonRecord.RequestNo ?? req.number ?? ""),
+      title: String(jsonRecord.Title ?? req.title ?? ""),
+      details: String(jsonRecord.RequestDetails ?? req.details ?? ""),
+      description: rawDesc,
+      promisedDeliverable: rawDesc || req.promisedDeliverable,
+      expectedDeliverable: rawDesc || req.expectedDeliverable,
+      reason: String(jsonRecord.RequestReason ?? req.reason ?? ""),
+      businessCase: String(jsonRecord.RequestReason ?? req.businessCase ?? ""),
+      extraReason: String(jsonRecord.ExtraExpenseReason ?? req.extraReason ?? ""),
+      reasonForExtraExpense: String(jsonRecord.ExtraExpenseReason ?? req.reasonForExtraExpense ?? ""),
+      amount: rawAmount,
+      amountBudgeted: rawAllocated,
+      budgetAllocated: rawAllocated,
+      allocatedAmount: rawAllocated,
+      budgeted: String(jsonRecord.BudgetValue ?? req.budgeted ?? ""),
+      isBudgeted: String(jsonRecord.BudgetValue ?? req.isBudgeted ?? ""),
+      budgetedID: Number(jsonRecord.BudgetedID) || req.budgetedID,
+      category: String(jsonRecord.RequestCategory ?? req.category ?? ""),
+      type: String(jsonRecord.RequestCategory ?? req.type ?? ""),
+      deadline: String(jsonRecord.DeadlineDate ?? req.deadline ?? ""),
+      ccEmail,
+      attachments: mappedAttachments,
+      supportingDocuments: mappedAttachments,
+      version: versionNum,
+      versionNo: matchedVersion.VersionNo,
+    };
+  }, [req, versionsList, currentSelectedVersionNo]);
 
   // Previous version snapshot for strikethrough comparison
   const prevVersionData = useMemo(() => {
-    if (!req || currentSelectedVersion <= 1) return null;
-    return nominationService.getRequestByVersion(req.id, currentSelectedVersion - 1) || null;
-  }, [req, currentSelectedVersion]);
+    if (!req || versionsList.length <= 1) return null;
+    const currentIndex = versionsList.findIndex((v) => v.VersionNo === currentSelectedVersionNo);
+    if (currentIndex < 0 || currentIndex >= versionsList.length - 1) return null;
+    const prevItem = versionsList[currentIndex + 1];
+    if (!prevItem?.RequestJSON) return null;
 
-  // Close version dropdown when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (versionDropdownRef.current && !versionDropdownRef.current.contains(e.target as Node)) {
-        setIsVersionDropdownOpen(false);
+    let jsonRecord: Record<string, unknown> | null = null;
+    if (typeof prevItem.RequestJSON === "string") {
+      try {
+        jsonRecord = JSON.parse(prevItem.RequestJSON);
+      } catch {
+        return null;
       }
-    };
-    if (isVersionDropdownOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
+    } else if (typeof prevItem.RequestJSON === "object" && prevItem.RequestJSON !== null) {
+      jsonRecord = prevItem.RequestJSON as Record<string, unknown>;
     }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+    if (!jsonRecord) return null;
+
+    const rawDesc = String(jsonRecord.Description ?? "");
+    return {
+      title: String(jsonRecord.Title ?? ""),
+      details: String(jsonRecord.RequestDetails ?? ""),
+      description: rawDesc,
+      promisedDeliverable: rawDesc,
+      expectedDeliverable: rawDesc,
+      reason: String(jsonRecord.RequestReason ?? ""),
+      businessCase: String(jsonRecord.RequestReason ?? ""),
+      extraReason: String(jsonRecord.ExtraExpenseReason ?? ""),
+      reasonForExtraExpense: String(jsonRecord.ExtraExpenseReason ?? ""),
+      category: String(jsonRecord.RequestCategory ?? ""),
+      type: String(jsonRecord.RequestCategory ?? ""),
+      amount: jsonRecord.ExpectedAmount,
+      budgeted: String(jsonRecord.BudgetValue ?? ""),
+      budgetAllocated: jsonRecord.AllocatedAmount,
+      amountBudgeted: jsonRecord.AllocatedAmount,
+      version: parseVersionNumber(prevItem.VersionNo),
+      versionNo: prevItem.VersionNo,
     };
-  }, [isVersionDropdownOpen]);
+  }, [req, versionsList, currentSelectedVersionNo]);
 
   // Facebook-Style Comment Form States
   const [commentText, setCommentText] = useState<string>("");
@@ -741,7 +999,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
 
     try {
-      const response = await fetchRequests(userId, requestId);
+      const [response, versionRes] = await Promise.all([
+        fetchRequests(userId, requestId),
+        fetchRequestVersions(userId, requestId).catch((err) => {
+          console.warn("Failed to fetch request versions:", err);
+          return [] as RequestVersionItem[];
+        }),
+      ]);
       const item = mapRequestDetails(response, requestId);
       if (item) {
         try {
@@ -752,6 +1016,21 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         }
       }
       if (isMountedRef.current) setReq(item);
+
+      const parsedVersions = parseApiResponse<RequestVersionItem>(versionRes);
+      if (Array.isArray(parsedVersions) && parsedVersions.length > 0) {
+        const sorted = [...parsedVersions].sort((a, b) => {
+          const numA = parseVersionNumber(a.VersionNo);
+          const numB = parseVersionNumber(b.VersionNo);
+          return numB - numA;
+        });
+        if (isMountedRef.current) {
+          setVersionsList(sorted);
+          setSelectedVersionNo(sorted[0].VersionNo);
+        }
+      } else if (isMountedRef.current) {
+        setVersionsList([]);
+      }
     } catch (error) {
       console.error("Failed to fetch request details:", error);
       if (isMountedRef.current) {
@@ -1414,64 +1693,32 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             )}
 
             {/* Version Dropdown immediately next to the Due Date badge */}
-            <div className="relative inline-flex items-center" ref={versionDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setIsVersionDropdownOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold border transition shadow-2xs cursor-pointer ${isLatestVersion
+            <div className="relative inline-flex items-center">
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold border transition shadow-2xs ${isLatestVersion
                   ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
                   : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
                   }`}
-                title="Select Version"
-                aria-haspopup="listbox"
-                aria-expanded={isVersionDropdownOpen}
               >
                 <i className="fa-solid fa-code-branch text-[10px] text-slate-500"></i>
-                <span className="text-slate-500 font-normal">Version:</span>
-                <span className="font-bold">V{currentSelectedVersion}</span>
-                {isLatestVersion && (
-                  <span className="text-[10px] text-emerald-600 font-medium hidden sm:inline">(Latest)</span>
-                )}
-                <i className={`fa-solid fa-chevron-down text-[9px] text-slate-400 transition-transform ${isVersionDropdownOpen ? "rotate-180" : ""}`}></i>
-              </button>
-
-              {isVersionDropdownOpen && (
-                <div className="absolute left-0 top-full mt-1 w-36 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-30 animate-in fade-in zoom-in-95 duration-100">
-                  <div className="px-3 py-1 text-[10px] uppercase font-bold text-slate-400 tracking-wider border-b border-slate-100">
-                    Available Versions
-                  </div>
-                  {availableVersions.map((v) => {
-                    const isSel = v === currentSelectedVersion;
-                    const isLatest = v === latestVersion;
-                    return (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => {
-                          setSelectedVersion(v);
-                          setIsVersionDropdownOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between transition cursor-pointer ${isSel ? "font-bold text-blue-600 bg-blue-50/70" : "text-slate-700 font-medium hover:bg-slate-50"
-                          }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          <span className={`w-1.5 h-1.5 rounded-full ${isLatest ? "bg-emerald-500" : "bg-slate-300"}`}></span>
-                          <span>V{v}</span>
-                        </span>
-                        {isLatest ? (
-                          <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                            Latest
-                          </span>
-                        ) : (
-                          <span className="text-[9px] px-1 py-0.2 rounded bg-slate-100 text-slate-500 font-normal">
-                            Read-Only
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                <label htmlFor="version-select" className="text-slate-500 font-normal cursor-pointer">
+                  Version:
+                </label>
+                <select
+                  id="version-select"
+                  aria-label="Version"
+                  value={currentSelectedVersionNo}
+                  onChange={(e) => setSelectedVersionNo(e.target.value)}
+                  className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer pr-4 appearance-none"
+                >
+                  {displayVersions.map((v) => (
+                    <option key={v.VersionNo} value={v.VersionNo} className="text-slate-800 font-medium bg-white">
+                      {v.VersionNo}
+                    </option>
+                  ))}
+                </select>
+                <i className="fa-solid fa-chevron-down text-[9px] text-slate-400 absolute right-2 pointer-events-none"></i>
+              </div>
             </div>
           </div>
 
@@ -1614,7 +1861,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             <div className="flex items-center gap-2">
               <i className="fa-solid fa-clock-rotate-left text-amber-600 text-base shrink-0"></i>
               <div>
-                <span className="font-bold">Viewing Historical Version V{currentSelectedVersion} (Read-Only)</span>
+                <span className="font-bold">Viewing Historical Version {currentSelectedVersionNo} (Read-Only)</span>
                 <p className="text-amber-800 text-[11px] mt-0.5">
                   Historical version record is preserved for audit compliance. Modifying and sign-off actions are locked.
                 </p>
@@ -1622,10 +1869,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             </div>
             <button
               type="button"
-              onClick={() => setSelectedVersion(latestVersion)}
+              onClick={() => setSelectedVersionNo(latestVersionNo)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition cursor-pointer self-start sm:self-auto shrink-0 shadow-2xs"
             >
-              <i className="fa-solid fa-arrow-rotate-right text-[10px]"></i> View Latest (V{latestVersion})
+              <i className="fa-solid fa-arrow-rotate-right text-[10px]"></i> View Latest ({latestVersionNo})
             </button>
           </div>
         )}
@@ -1751,7 +1998,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     (prevVersionData.details || prevVersionData.description || prevVersionData.title) !== (effectiveItem.details || effectiveItem.description || effectiveItem.title) && (
                       <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                         <span className="font-semibold text-slate-600 block mb-0.5">
-                          Previous Value (V{currentSelectedVersion - 1}):
+                          Previous Value ({prevVersionData.versionNo || `V${currentSelectedVersion - 1}`}):
                         </span>
                         <span className="line-through text-slate-400 italic whitespace-pre-wrap">
                           {prevVersionData.details || prevVersionData.description || prevVersionData.title}
@@ -1772,7 +2019,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     (prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable) !== (effectiveItem.promisedDeliverable || effectiveItem.expectedDeliverable) && (
                       <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                         <span className="font-semibold text-slate-600 block mb-0.5">
-                          Previous Value (V{currentSelectedVersion - 1}):
+                          Previous Value ({prevVersionData.versionNo || `V${currentSelectedVersion - 1}`}):
                         </span>
                         <span className="line-through text-slate-400 italic whitespace-pre-wrap">
                           {prevVersionData.promisedDeliverable || prevVersionData.expectedDeliverable}
@@ -1793,7 +2040,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     (prevVersionData.reason || prevVersionData.businessCase) !== (effectiveItem.reason || effectiveItem.businessCase) && (
                       <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                         <span className="font-semibold text-slate-600 block mb-0.5">
-                          Previous Value (V{currentSelectedVersion - 1}):
+                          Previous Value ({prevVersionData.versionNo || `V${currentSelectedVersion - 1}`}):
                         </span>
                         <span className="line-through text-slate-400 italic whitespace-pre-wrap">
                           {prevVersionData.reason || prevVersionData.businessCase}
@@ -1824,7 +2071,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <div>
                   <span className="text-slate-500 block">Active Version</span>
                   <span className={`font-semibold ${isLatestVersion ? "text-emerald-700" : "text-amber-700"}`}>
-                    V{currentSelectedVersion} {isLatestVersion ? "(Latest)" : "(Read-Only)"}
+                    {currentSelectedVersionNo} {isLatestVersion ? "(Latest)" : "(Read-Only)"}
                   </span>
                 </div>
               </div>
@@ -1924,41 +2171,53 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               {effectiveItem.attachments && effectiveItem.attachments.length > 0 ? (
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {effectiveItem.attachments.map((file: SupportingDocument, idx: number) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs flex-shrink-0">
-                          <i className="fa-regular fa-file-lines"></i>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-800 truncate text-xs">{file.name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">
-                            {((file.size || 0) / 1024).toFixed(1)} KB
+                  {effectiveItem.attachments.map((file: SupportingDocument, idx: number) => {
+                    const fileKey = file.id || file.fileNameGUID || `file-${idx}`;
+                    const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                    return (
+                      <div
+                        key={fileKey}
+                        className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
+                      >
+                        <div
+                          className="flex items-center gap-2 min-w-0 cursor-pointer group"
+                          onClick={() => !isDownloading && handleDownloadAttachment(file, idx)}
+                          title={`Click to download ${file.name}`}
+                        >
+                          <div className="w-7 h-7 rounded bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs flex-shrink-0 group-hover:bg-blue-100 transition">
+                            <i className="fa-regular fa-file-lines"></i>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-800 truncate text-xs group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                              {file.name}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {((file.size || 0) / 1024).toFixed(1)} KB
+                            </div>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          disabled={isDownloading}
+                          onClick={() => handleDownloadAttachment(file, idx)}
+                          className="px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                          title={`Download ${file.name}`}
+                        >
+                          {isDownloading ? (
+                            <>
+                              <i className="fa-solid fa-circle-notch fa-spin"></i>
+                              <span>Downloading...</span>
+                            </>
+                          ) : (
+                            <>
+                              <i className="fa-solid fa-download"></i>
+                              <span>Download</span>
+                            </>
+                          )}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!file.fileNameGUID) {
-                            toast.error(`No file GUID is available for ${file.name}.`);
-                            return;
-                          }
-                          try {
-                            await downloadUploadedFile(file.fileNameGUID, file.name);
-                          } catch (error) {
-                            toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
-                          }
-                        }}
-                        className="px-2 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2"
-                      >
-                        <i className="fa-solid fa-download mr-1"></i> View
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="p-3 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">

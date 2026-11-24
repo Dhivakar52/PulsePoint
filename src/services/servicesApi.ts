@@ -104,32 +104,113 @@ export const uploadFiles = async (files: File[]): Promise<UploadedFile[]> => {
     }
 };
 
-export const fetchUploadedFile = async (fileNameGUID: string): Promise<Blob> => {
-    if (!fileNameGUID.trim()) {
-        throw new Error('A file GUID is required to download the attachment.');
+export const fetchUploadedFile = async (
+    fileNameGUID: string,
+    fallbackIdentifiers: string[] = []
+): Promise<Blob> => {
+    const rawCandidates = [fileNameGUID, ...fallbackIdentifiers]
+        .map((c) => c?.trim())
+        .filter((c): c is string => Boolean(c));
+
+    if (rawCandidates.length === 0) {
+        throw new Error('A file GUID or identifier is required to download the attachment.');
     }
 
-    try {
-        const response = await axiosInstance.get<Blob>('/api/download', {
-            params: { fileName: fileNameGUID },
-            responseType: 'blob',
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Download File Error:', error);
-        throw error;
+    // Build unique candidate list including basenames if paths were provided
+    const candidates: string[] = [];
+    for (const item of rawCandidates) {
+        if (!candidates.includes(item)) {
+            candidates.push(item);
+        }
+        const basename = item.split(/[/\\]/).pop();
+        if (basename && !candidates.includes(basename)) {
+            candidates.push(basename);
+        }
     }
+
+    let lastError: unknown;
+
+    for (const candidate of candidates) {
+        try {
+            const response = await axiosInstance.get<Blob>('/api/download', {
+                params: { fileName: candidate },
+                responseType: 'blob',
+            });
+
+            // If the server returned an error JSON wrapped in a blob, inspect and throw
+            if (response.data instanceof Blob && response.data.type?.includes('application/json')) {
+                try {
+                    const text = await response.data.text();
+                    const parsed = JSON.parse(text);
+                    const errorMessage = parsed.message || parsed.Message || parsed.error || parsed.Error;
+                    if (errorMessage) {
+                        throw new Error(errorMessage);
+                    }
+                } catch (parseErr) {
+                    if (parseErr instanceof Error && parseErr.message && !parseErr.message.includes('Unexpected')) {
+                        throw parseErr;
+                    }
+                }
+            }
+
+            return response.data;
+        } catch (error) {
+            lastError = error;
+            console.warn(`Download attempt failed for "${candidate}":`, error);
+        }
+    }
+
+    console.error('Download File Error after trying all candidates:', lastError);
+    throw lastError || new Error('Failed to download file from server.');
 };
 
 export const downloadUploadedFile = async (
     fileNameGUID: string,
-    originalFileName: string
+    originalFileName: string,
+    fallbackIdentifiers: string[] = []
 ): Promise<void> => {
-    const blob = await fetchUploadedFile(fileNameGUID);
+    let downloadName = originalFileName?.trim() || fileNameGUID?.trim() || 'attachment';
+
+    // If downloadName doesn't have an extension, try to preserve extension from candidates
+    if (!downloadName.includes('.')) {
+        for (const candidate of [fileNameGUID, ...fallbackIdentifiers]) {
+            if (candidate && candidate.includes('.')) {
+                const ext = candidate.split('.').pop()?.trim();
+                if (ext && ext.length > 0 && ext.length <= 5) {
+                    downloadName = `${downloadName}.${ext}`;
+                    break;
+                }
+            }
+        }
+    }
+
+    const blob = await fetchUploadedFile(fileNameGUID, fallbackIdentifiers);
+
+    // If still no extension and blob has a recognized MIME type, append standard extension
+    if (!downloadName.includes('.') && blob.type) {
+        const mimeMap: Record<string, string> = {
+            'application/pdf': 'pdf',
+            'image/jpeg': 'jpg',
+            'image/png': 'png',
+            'image/gif': 'gif',
+            'image/webp': 'webp',
+            'application/msword': 'doc',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+            'application/vnd.ms-excel': 'xls',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+            'text/plain': 'txt',
+            'text/csv': 'csv',
+        };
+        const ext = mimeMap[blob.type.toLowerCase()];
+        if (ext) {
+            downloadName = `${downloadName}.${ext}`;
+        }
+    }
+
     const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = objectUrl;
-    link.download = originalFileName;
+    link.download = downloadName;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -996,6 +1077,39 @@ export const fetchRequestLog = async (
     }
 };
 
+export interface RequestVersionItem {
+    TotalCount?: number;
+    RequestID?: number;
+    VersionNo: string;
+    RequestJSON: Record<string, unknown> | string;
+    [key: string]: unknown;
+}
+
+export const fetchRequestVersions = async (
+    userID: number,
+    requestID: number,
+    versionNo?: string
+): Promise<RequestVersionItem[]> => {
+    try {
+        if (!Number.isInteger(userID) || userID <= 0) {
+            throw new Error('Valid UserID is required to fetch request versions.');
+        }
+        if (!Number.isInteger(requestID) || requestID <= 0) {
+            throw new Error('Valid RequestID is required to fetch request versions.');
+        }
+
+        const response = await axiosInstance.get(
+            `/api/requestversion/${userID}/${requestID}`,
+            { params: versionNo ? { versionno: versionNo } : undefined }
+        );
+
+        return response.data;
+    } catch (error) {
+        console.error('Fetch Request Versions Error:', error);
+        throw error;
+    }
+};
+
 export interface SaveRequestCommentsPayload {
     RequestCommentID: number;
     RequestID: number;
@@ -1227,9 +1341,27 @@ export const fetchDashboard = async (
     }
 };
 
+export interface NotificationLogItem {
+    TotalRowCount?: number;
+    NotificationID: number;
+    RequestID?: number;
+    Title: string;
+    NotificationContent: string;
+    IsRead: string | boolean;
+    ReadAt?: string;
+    TimeAgo?: string;
+    CreatedAt?: string;
+    [key: string]: unknown;
+}
+
 export interface NotificationLogParams extends PaginationParams {
     notificationID?: number;
-    isUnRead: boolean;
+    NotificationID?: number;
+    isUnRead?: boolean;
+    IsUnRead?: boolean;
+    pageNo?: number;
+    recordCount?: number;
+    searchText?: string;
 }
 
 const resolveNotificationUserID = (userID?: string | number): number => {
@@ -1242,28 +1374,33 @@ const resolveNotificationUserID = (userID?: string | number): number => {
 };
 
 export const fetchNotificationLog = async (
-    userID: string | number | undefined,
-    params: NotificationLogParams
+    userID?: string | number,
+    params?: NotificationLogParams
 ) => {
     const id = resolveNotificationUserID(userID);
-    const query = new URLSearchParams({ IsUnRead: String(params.isUnRead) });
-    if (params.notificationID !== undefined) {
-        query.set('NotificationID', String(params.notificationID));
+    const query = new URLSearchParams();
+    const isUnRead = params?.IsUnRead !== undefined ? params.IsUnRead : params?.isUnRead;
+    if (isUnRead !== undefined) {
+        query.set('IsUnRead', String(isUnRead));
     }
-    if (params.pageNo !== undefined) {
+    const notifID = params?.NotificationID ?? params?.notificationID;
+    if (notifID !== undefined) {
+        query.set('NotificationID', String(notifID));
+    }
+    if (params?.pageNo !== undefined) {
         query.set('pageNo', String(params.pageNo));
     }
-    if (params.recordCount !== undefined) {
+    if (params?.recordCount !== undefined) {
         query.set('recordCount', String(params.recordCount));
     }
-    if (params.searchText !== undefined) {
-        query.set('searchText', params.searchText);
+    if (params?.searchText !== undefined && params.searchText.trim() !== '') {
+        query.set('searchText', params.searchText.trim());
     }
 
     try {
-        const response = await axiosInstance.get(
-            `/api/notificationlog/${id}?${query.toString()}`
-        );
+        const queryString = query.toString();
+        const url = `/api/notificationlog/${id}${queryString ? `?${queryString}` : ''}`;
+        const response = await axiosInstance.get(url);
         return response.data;
     } catch (error) {
         console.error('Fetch Notification Log Error:', error);
@@ -1374,6 +1511,7 @@ const servicesApi = {
     saveRequest,
     updateRequest,
     fetchRequestLog,
+    fetchRequestVersions,
     fetchRequestComments,
 
     saveRequestActions,

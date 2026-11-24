@@ -65,7 +65,8 @@ const ApprovalComponent: React.FC = () => {
     } catch {
       // ignore storage failure
     }
-    navigate(`/approvals/${r.id || r.RequestID}`);
+    const targetId = r.RequestID || r.id;
+    navigate(`/approvals/${targetId}`);
   }, [navigate]);
 
   // Load dropdowns dynamically from backend

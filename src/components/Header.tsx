@@ -1,14 +1,20 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   PanelLeft,
   ChevronDown,
   LogOut,
   Home as HomeIcon,
+  Loader2,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import NotificationModal from './Notification/NotificationModal';
-import { nominationService } from '../services/nominationService';
+import CustomPanel from '../common/CustomPanel';
+import {
+  fetchNotificationLog,
+  parseApiResponse,
+  type NotificationLogItem,
+} from '../services/servicesApi';
 import { useAuthStore } from '../store/useAuthStore';
 
 export interface HeaderProps {
@@ -54,38 +60,66 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(3);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState<NotificationLogItem[]>([]);
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   const profileRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
+  const userId = useAuthStore((state) => state.userId);
   const userRole = useAuthStore((state) => state.userRole);
   const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
 
+  const isItemRead = (item: NotificationLogItem): boolean => {
+    const val = String(item.IsRead ?? '').trim().toLowerCase();
+    return val === 'yes' || val === 'true' || val === '1' || item.IsRead === true;
+  };
+
+  const loadNotifications = async (showLoading = false) => {
+    if (!userId || Number(userId) <= 0) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    if (showLoading) setIsLoadingNotifications(true);
+    setNotificationError(null);
+    try {
+      const response = await fetchNotificationLog(userId, {
+        IsUnRead: true,
+        pageNo: 1,
+        recordCount: 100,
+      });
+      const records = parseApiResponse<NotificationLogItem>(response);
+      setNotifications(records);
+
+      const unread = records.filter((r) => !isItemRead(r)).length;
+      setUnreadCount(unread);
+    } catch (err) {
+      console.error('Failed to load notifications:', err);
+      setNotificationError('Unable to load notifications.');
+    } finally {
+      if (showLoading) setIsLoadingNotifications(false);
+    }
+  };
+
   useEffect(() => {
-    const updateCount = () => {
-      try {
-        const notifs = nominationService.getNotifications();
-        setUnreadCount(notifs.filter((n) => !n.read).length);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    updateCount();
-    window.addEventListener('easyapprove_notifications_updated', updateCount);
-    return () => window.removeEventListener('easyapprove_notifications_updated', updateCount);
-  }, []);
-
-  // Keyboard shortcut '/' to focus global search
-
+    loadNotifications(false);
+    const handleUpdate = () => loadNotifications(false);
+    window.addEventListener('easyapprove_notifications_updated', handleUpdate);
+    return () => window.removeEventListener('easyapprove_notifications_updated', handleUpdate);
+  }, [userId]);
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (profileRef.current && !profileRef.current.contains(target)) {
         setIsProfileOpen(false);
       }
     };
@@ -176,10 +210,13 @@ export const Header: React.FC<HeaderProps> = ({
           />
         </form> */}
 
-        {/* Notification Bell with Ping */}
+        {/* Notification Bell */}
         <button
           type="button"
-          onClick={() => setIsNotificationOpen(true)}
+          onClick={() => {
+            setIsNotificationOpen(true);
+            loadNotifications(true);
+          }}
           className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
           aria-label="Notifications"
           title="Notifications"
@@ -187,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
           <Bell className="h-4 w-4" />
           {unreadCount > 0 && (
             <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white shadow-xs">
-              {unreadCount}
+              {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
         </button>
@@ -293,17 +330,137 @@ export const Header: React.FC<HeaderProps> = ({
         </button> */}
       </div>
 
-      {/* Notification Modal */}
-      <NotificationModal
-        isOpen={isNotificationOpen}
-        onClose={() => setIsNotificationOpen(false)}
-      />
+      {/* Existing CustomPanel for Notifications mounted in document.body to prevent containing block trap */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <CustomPanel
+            isOpen={isNotificationOpen}
+            title="Notifications"
+            onClose={() => setIsNotificationOpen(false)}
+            width="440px"
+            showFooter={true}
+            footer={
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => loadNotifications(true)}
+                  className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
+                >
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNotificationOpen(false);
+                    navigate('/notifications');
+                  }}
+                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                >
+                  View all notifications &rarr;
+                </button>
+              </div>
+            }
+          >
+            {isLoadingNotifications ? (
+              <div className="flex flex-col items-center justify-center py-16 text-slate-500">
+                <Loader2 className="h-6 w-6 animate-spin text-emerald-600 mb-2" />
+                <span className="text-xs">Loading notifications...</span>
+              </div>
+            ) : notificationError ? (
+              <div className="py-12 text-center">
+                <p className="text-xs text-rose-600 mb-3">{notificationError}</p>
+                <button
+                  type="button"
+                  onClick={() => loadNotifications(true)}
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 rounded-md hover:bg-emerald-700 transition"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : notifications.length === 0 ? (
+              <div className="py-16 text-center text-slate-400">
+                <Bell className="h-8 w-8 mx-auto mb-2 opacity-40 text-slate-400" />
+                <p className="text-xs font-medium text-slate-500">No notifications available</p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 -mx-6 -my-6">
+                {notifications.map((item, idx) => {
+                  const read = isItemRead(item);
+                  const timeDisplay =
+                    item.TimeAgo ||
+                    (item.CreatedAt ? new Date(item.CreatedAt).toLocaleDateString() : '');
+                  const reqId = Number(item.RequestID);
+                  const hasValidRequestId = Number.isInteger(reqId) && reqId > 0;
 
-      {/* Email Delivery Outbox Modal */}
-      {/* <EmailOutboxModal
-        isOpen={isOutboxOpen}
-        onClose={() => setIsOutboxOpen(false)}
-      /> */}
+                  return (
+                    <div
+                      key={item.NotificationID || idx}
+                      onClick={() => {
+                        if (hasValidRequestId) {
+                          navigate(`/my-request/${reqId}`);
+                        }
+                        setIsNotificationOpen(false);
+                      }}
+                      className={`flex items-start gap-3 p-4 transition-colors cursor-pointer ${
+                        read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                      }`}
+                    >
+                      {/* Status dot */}
+                      <div className="mt-1 shrink-0">
+                        {!read ? (
+                          <span
+                            className="block h-2.5 w-2.5 rounded-full bg-emerald-600 shadow-xs"
+                            title="Unread"
+                          />
+                        ) : (
+                          <span
+                            className="block h-2.5 w-2.5 rounded-full bg-slate-300"
+                            title="Read"
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p
+                            className={`text-xs truncate ${
+                              !read ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'
+                            }`}
+                          >
+                            {item.Title || 'Notification'}
+                          </p>
+                          {timeDisplay && (
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {timeDisplay}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 line-clamp-3 mt-1 leading-relaxed">
+                          {item.NotificationContent}
+                        </p>
+                        <div className="flex items-center gap-2 mt-2">
+                          {hasValidRequestId && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Request #{reqId}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-medium ${
+                              !read ? 'text-emerald-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {!read ? 'Unread' : 'Read'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CustomPanel>,
+          document.body
+        )}
     </header>
   );
 };

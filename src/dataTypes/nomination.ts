@@ -26,6 +26,7 @@ export interface SupportingDocument {
   uploadedAt?: string;
   dataUrl?: string;
   url?: string;
+  path?: string;
   rawFile?: File;
 }
 
@@ -116,6 +117,7 @@ export interface RequestComment {
   updatedAt?: string | number;
   parentId?: string | null;
   version?: number;
+  versionNo?: string;
 }
 
 export interface NominationVersion {
@@ -203,6 +205,7 @@ export interface Nomination {
   createdAt?: string | number;
   updatedAt?: string | number;
   version?: number;
+  versionNo?: string;
   details?: string;
   promisedDeliverable?: string;
   expectedDeliverable?: string;

@@ -21,6 +21,20 @@ import {
 } from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
 
+const VERTICALS = [
+  "SRM Hospital",
+  "SRM University",
+  "Global Holdings",
+  "SRM Tech",
+  "Puthiya Thalaimurai",
+  "SRM MHS",
+  "SRMAP",
+  "SRM Research",
+  "SRM Holdings",
+  "PT",
+];
+const ROLES = ["admin", "user"] as const;
+
 export interface EnterpriseUser {
   id: string;
   userId?: number;
@@ -225,10 +239,12 @@ export const RoleAccessLevels: React.FC = () => {
           const rawTenantId =
             (u as Record<string, unknown>).TenantID ??
             (u as Record<string, unknown>).tenantID;
+          const tenantId = Number(rawTenantId);
 
           return {
             id: String(u.UserID),
             userId: u.UserID,
+            tenantId: Number.isInteger(tenantId) && tenantId > 0 ? tenantId : undefined,
             name: [firstName, lastName].filter(Boolean).join(" ") || userName,
             firstName,
             lastName,
@@ -422,12 +438,8 @@ export const RoleAccessLevels: React.FC = () => {
         t.TenantName.toLowerCase() === user.vertical.toLowerCase() ||
         String(t.TenantID) === String(user.tenantId)
     );
-    setFormTenantId(
-      matchedTenant
-        ? String(matchedTenant.TenantID)
-        : user.tenantId !== undefined
-          ? String(user.tenantId)
-          : ""
+    setFormVertical(
+      matchedTenant?.TenantName ?? (user.vertical === "—" ? "" : user.vertical)
     );
 
     // Match Security Role
@@ -437,14 +449,10 @@ export const RoleAccessLevels: React.FC = () => {
         r.RoleName.toLowerCase() === user.role.toLowerCase() ||
         (user.roleName && r.RoleName.toLowerCase() === user.roleName.toLowerCase())
     );
-    setFormRoleId(
-      matchedRole
-        ? String(matchedRole.RoleID)
-        : user.roleId !== undefined
-          ? String(user.roleId)
-          : user.role === "admin"
-            ? "1"
-            : "2"
+    setFormRole(
+      matchedRole?.RoleName.toLowerCase() === "admin" || user.role === "admin"
+        ? "admin"
+        : "user"
     );
 
     setFormActive(user.active ? "Active" : "Inactive");
@@ -487,12 +495,18 @@ export const RoleAccessLevels: React.FC = () => {
     }
 
     if (!designation) newErrors.designation = "Enter the employee designation.";
-    if (!formVertical) newErrors.vertical = "Select a business vertical.";
+    if (!formVertical) newErrors.vertical = "Select a group.";
     if (!formRole) newErrors.role = "Select a security role.";
     if (!formActive) newErrors.active = "Select an account status.";
 
+    const active = formActive === "Active";
+    const selectedRole = rolesList.find(
+      (r) => r.RoleName.toLowerCase() === formRole.toLowerCase()
+    );
+    const selectedRoleId = selectedRole?.RoleID ?? (formRole === "admin" ? 1 : 2);
+
     if (editingUser && formRole) {
-      const guard = adminGuard(editingUser, formRole, active);
+      const guard = adminGuard(editingUser, selectedRoleId, active);
       if (guard) newErrors.role = guard;
     }
 
@@ -823,9 +837,8 @@ export const RoleAccessLevels: React.FC = () => {
                       if (errors.firstName) setErrors((prev) => ({ ...prev, firstName: "" }));
                     }}
                     placeholder="Enter first name"
-                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                      errors.firstName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                    }`}
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.firstName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                      }`}
                     required
                   />
                   {errors.firstName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.firstName}</p>}
@@ -843,9 +856,8 @@ export const RoleAccessLevels: React.FC = () => {
                       if (errors.lastName) setErrors((prev) => ({ ...prev, lastName: "" }));
                     }}
                     placeholder="Enter last name"
-                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                      errors.lastName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                    }`}
+                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.lastName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                      }`}
                     required
                   />
                   {errors.lastName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.lastName}</p>}
@@ -928,18 +940,24 @@ export const RoleAccessLevels: React.FC = () => {
                   className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
                   required
                 >
-                  <option value="">Select Business Vertical</option>
+                  <option value="">Select</option>
                   {tenantsList.length > 0
                     ? tenantsList.map((t) => (
-                        <option key={t.TenantID} value={t.TenantName}>
-                          {t.TenantName}
-                        </option>
-                      ))
+                      <option key={t.TenantID} value={t.TenantName}>
+                        {t.TenantName}
+                      </option>
+                    ))
                     : VERTICALS.map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  {editingUser &&
+                    formVertical &&
+                    !tenantsList.some((t) => t.TenantName === formVertical) &&
+                    !VERTICALS.includes(formVertical) && (
+                      <option value={formVertical}>{formVertical}</option>
+                    )}
                 </select>
                 {errors.vertical && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.vertical}</p>}
               </div>
@@ -970,12 +988,21 @@ export const RoleAccessLevels: React.FC = () => {
                     className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
                     required
                   >
-                    <option value="">Select Security Role</option>
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r === "admin" ? "Admin" : "User"}
-                      </option>
-                    ))}
+                    <option value="">Select</option>
+                    {rolesList.length > 0
+                      ? rolesList.map((r) => {
+                          const val = r.RoleName.toLowerCase() === "admin" ? "admin" : "user";
+                          return (
+                            <option key={r.RoleID} value={val}>
+                              {r.RoleName}
+                            </option>
+                          );
+                        })
+                      : ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r === "admin" ? "Admin" : "User"}
+                          </option>
+                        ))}
                   </select>
                   {errors.role && (
                     <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.role}</p>
@@ -997,7 +1024,7 @@ export const RoleAccessLevels: React.FC = () => {
                     className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
                     required
                   >
-                    <option value="">Select Account Status</option>
+                    <option value="">Select</option>
                     <option value="Active">Active</option>
                     <option value="Inactive">Inactive</option>
                   </select>
