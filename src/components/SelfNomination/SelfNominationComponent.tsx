@@ -75,12 +75,12 @@ export default function SelfNominationComponent() {
   // 6. Request Reason
   const [reason, setReason] = useState('');
   // 7. Request Category
-  const [approvalType, setApprovalType] = useState('Expense Request');
+  const [approvalType, setApprovalType] = useState('');
   const [categoryID, setCategoryID] = useState<number>(0);
   // 8. Expected Amount
   const [amount, setAmount] = useState<string>('');
   // 9. Is This Budgeted in FY Allocation?
-  const [budgeted, setBudgeted] = useState<BudgetOption>('Yes');
+  const [budgeted, setBudgeted] = useState<BudgetOption | ''>('');
   const [budgetedID, setBudgetedID] = useState<number>(0);
   // 10. Amount Budgeted (INR)
   const [amountBudgeted, setAmountBudgeted] = useState<string>('');
@@ -140,13 +140,6 @@ export default function SelfNominationComponent() {
           const parsedStatuses = parseApiResponse<DropdownItem>(statusRes.value);
           if (parsedStatuses.length > 0) {
             setStatusOptions(parsedStatuses);
-            setStatusID((prev) => {
-              if (prev > 0) return prev;
-              const pendingOpt = parsedStatuses.find(
-                (s) => s.Name.toLowerCase() === 'pending' || s.Name.toLowerCase().includes('pending')
-              ) || parsedStatuses[0];
-              return pendingOpt ? pendingOpt.ID : 0;
-            });
           }
         } else {
           console.error("Failed to load status dropdown:", statusRes.reason);
@@ -156,13 +149,6 @@ export default function SelfNominationComponent() {
           const parsedCats = parseApiResponse<DropdownItem>(catRes.value);
           if (parsedCats.length > 0) {
             setCategoryOptions(parsedCats);
-            setCategoryID((prev) => {
-              const matched = parsedCats.find(
-                (opt) => (prev > 0 && opt.ID === prev) || opt.Name.toLowerCase() === approvalType.toLowerCase()
-              ) || parsedCats[0];
-              if (matched) setApprovalType(matched.Name);
-              return matched ? matched.ID : prev;
-            });
           }
         } else {
           console.error("Failed to load category dropdown:", catRes.reason);
@@ -172,13 +158,6 @@ export default function SelfNominationComponent() {
           const parsedBudgets = parseApiResponse<DropdownItem>(budgetRes.value);
           if (parsedBudgets.length > 0) {
             setBudgetOptions(parsedBudgets);
-            setBudgetedID((prev) => {
-              const matched = parsedBudgets.find(
-                (opt) => (prev > 0 && opt.ID === prev) || opt.Name.toLowerCase() === budgeted.toLowerCase()
-              ) || parsedBudgets[0];
-              if (matched) setBudgeted(matched.Name as BudgetOption);
-              return matched ? matched.ID : prev;
-            });
           }
         } else {
           console.error("Failed to load budget dropdown:", budgetRes.reason);
@@ -206,7 +185,7 @@ export default function SelfNominationComponent() {
   }, [groupsList, groupName]);
 
   useEffect(() => {
-    if (categoryOptions.length === 0) return;
+    if (!approvalType || categoryOptions.length === 0) return;
     const matched = categoryOptions.find(
       (option) =>
         (categoryID > 0 && option.ID === categoryID) ||
@@ -216,10 +195,10 @@ export default function SelfNominationComponent() {
       setCategoryID(matched.ID);
       setApprovalType(matched.Name);
     }
-  }, [categoryOptions, approvalType]);
+  }, [categoryOptions, approvalType, categoryID]);
 
   useEffect(() => {
-    if (budgetOptions.length === 0) return;
+    if (!budgeted || budgetOptions.length === 0) return;
     const matched = budgetOptions.find(
       (option) =>
         (budgetedID > 0 && option.ID === budgetedID) ||
@@ -229,7 +208,7 @@ export default function SelfNominationComponent() {
       setBudgetedID(matched.ID);
       setBudgeted(matched.Name as BudgetOption);
     }
-  }, [budgetOptions, budgeted]);
+  }, [budgetOptions, budgeted, budgetedID]);
 
   useEffect(() => {
     const searchText = (toSearchText || ccSearchText).trim();
@@ -295,9 +274,12 @@ export default function SelfNominationComponent() {
       setDetails('');
       setPromisedDeliverable('');
       setReason('');
-      setApprovalType('Expense Request');
+      setApprovalType('');
+      setCategoryID(0);
       setAmount('');
-      setBudgeted('Yes');
+      setBudgeted('');
+      setBudgetedID(0);
+      setStatusID(0);
       setAmountBudgeted('');
       setExtraReason('');
       setFiles([]);
@@ -1044,6 +1026,7 @@ export default function SelfNominationComponent() {
                   onChange={(e) => setStatusID(Number(e.target.value))}
                   className="text-xs py-1.5 px-3 rounded-lg border border-slate-300 bg-white font-medium text-slate-800 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
                 >
+                  <option value={0}>Select Status</option>
                   {statusOptions.map((s) => (
                     <option key={s.ID} value={s.ID}>
                       {s.Name}
@@ -1227,7 +1210,7 @@ export default function SelfNominationComponent() {
                   const selectedId = Number(e.target.value);
                   setCategoryID(selectedId);
                   const selectedOption = categoryOptions.find((option) => option.ID === selectedId);
-                  if (selectedOption) setApprovalType(selectedOption.Name);
+                  setApprovalType(selectedOption?.Name ?? '');
                   if (errors.approvalType) setErrors((prev) => ({ ...prev, approvalType: '' }));
                 }}
                 className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.approvalType
@@ -1235,15 +1218,12 @@ export default function SelfNominationComponent() {
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                   }`}
               >
-                {categoryOptions.length === 0 ? (
-                  <option value={categoryID}>{approvalType || 'Select Request Category'}</option>
-                ) : (
-                  categoryOptions.map((t) => (
-                    <option key={t.ID} value={t.ID}>
-                      {t.Name}
-                    </option>
-                  ))
-                )}
+                <option value={0}>Select Request Category</option>
+                {categoryOptions.map((t) => (
+                  <option key={t.ID} value={t.ID}>
+                    {t.Name}
+                  </option>
+                ))}
               </select>
               {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
             </div>
@@ -1315,6 +1295,8 @@ export default function SelfNominationComponent() {
                     const selectedOption = budgetOptions.find((opt) => opt.ID === selectedId);
                     if (selectedOption) {
                       handleBudgetedChange(selectedOption.Name as BudgetOption);
+                    } else {
+                      setBudgeted('');
                     }
                     if (errors.budgeted) setErrors((prev) => ({ ...prev, budgeted: '' }));
                   }}
@@ -1323,15 +1305,12 @@ export default function SelfNominationComponent() {
                     : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                     }`}
                 >
-                  {budgetOptions.length === 0 ? (
-                    <option value={budgetedID}>{budgeted || 'Select Budget Status'}</option>
-                  ) : (
-                    budgetOptions.map((opt) => (
-                      <option key={opt.ID} value={opt.ID}>
-                        {opt.Name}
-                      </option>
-                    ))
-                  )}
+                  <option value={0}>Select Budget Status</option>
+                  {budgetOptions.map((opt) => (
+                    <option key={opt.ID} value={opt.ID}>
+                      {opt.Name}
+                    </option>
+                  ))}
                 </select>
                 {errors.budgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.budgeted}</p>}
               </div>

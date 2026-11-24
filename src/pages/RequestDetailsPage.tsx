@@ -5,6 +5,7 @@ import {
   fetchGroups,
   fetchRequests,
   fetchUsersCC,
+  fetchRequestLog,
   fetchRequestComments,
   saveRequestComment,
   updateRequestComment,
@@ -199,6 +200,48 @@ const getApiArray = (record: RequestApiRecord, ...keys: string[]): unknown[] => 
   return Array.isArray(value) ? value : [];
 };
 
+const getRequestLogRecords = (data: unknown): RequestApiRecord[] => {
+  let value = data;
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value) as unknown;
+        continue;
+      } catch {
+        return [];
+      }
+    }
+    if (Array.isArray(value)) {
+      return value.filter(
+        (item): item is RequestApiRecord =>
+          typeof item === "object" && item !== null && !Array.isArray(item)
+      );
+    }
+    if (!value || typeof value !== "object") return [];
+
+    const record = value as RequestApiRecord;
+    const wrapperKey = Object.keys(record).find((key) =>
+      ["requestlog", "data", "result", "items"].includes(key.toLowerCase())
+    );
+    if (wrapperKey) {
+      value = record[wrapperKey];
+      continue;
+    }
+    return getApiValue(record, "RequestLogID") !== undefined ? [record] : [];
+  }
+  return [];
+};
+
+const mapRequestLog = (data: unknown): TimelineEvent[] =>
+  getRequestLogRecords(data).map((item) => ({
+    action: String(getApiValue(item, "ActionName") ?? "Request updated"),
+    by: String(getApiValue(item, "ActionBy") ?? "—"),
+    at: String(getApiValue(item, "ActionAt") ?? ""),
+    status: String(getApiValue(item, "ActionName") ?? ""),
+    actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
+    requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
+  }));
+
 function mapRequestDetails(response: unknown, requestId: number): Nomination | null {
   let parsed = response;
 
@@ -245,19 +288,6 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
   const category = String(getValue("RequestCategory", "RequestCategoryName", "Category") ?? "");
   const assignedTo = String(getValue("AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
   const assignedToEmail = String(getValue("AssignedToEmail", "ApproverEmail") ?? "");
-  const requestLog = getApiArray(root, "RequestLog").filter(
-    (item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item)
-  );
-  const timeline = requestLog.length > 0
-    ? requestLog.map((item) => ({
-      action: String(getApiValue(item, "ActionName") ?? "Request updated"),
-      by: String(getApiValue(item, "ActionBy") ?? "—"),
-      at: String(getApiValue(item, "ActionAt") ?? ""),
-      status: String(getApiValue(item, "ActionName") ?? ""),
-      actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
-      requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
-    }))
-    : getApiArray(root, "Timeline", "RequestTimeline") as Nomination["timeline"];
   const clarificationRecords = getApiArray(root, "ClarificationComments")
     .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
     .map((item) => ({
@@ -352,7 +382,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     version: rawVersion > 0 ? rawVersion : undefined,
     attachments,
     supportingDocuments: attachments,
-    timeline,
+    timeline: [],
     clarifications: clarificationRecords,
     clarification: clarificationRecords.length > 0
       ? {
@@ -386,6 +416,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   const [req, setReq] = useState<Nomination | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isRequestLogLoading, setIsRequestLogLoading] = useState(false);
   const isMountedRef = useRef(false);
   const refreshRequestComments = useCallback(async (requestId: number) => {
     const response = await fetchRequestComments({ requestID: requestId });
@@ -788,6 +819,57 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       window.removeEventListener("easyapprove_nominations_updated", handleUpdate);
     };
   }, [id, mode, location.pathname, loadData]);
+
+  const requestLogRequestId = Number(req?.RequestID ?? req?.id ?? 0);
+
+  useEffect(() => {
+    if (!requestLogRequestId) {
+      setIsRequestLogLoading(false);
+      return;
+    }
+
+    const requestId = requestLogRequestId;
+    const userId = Number(storeUserId || 0);
+    if (!Number.isInteger(requestId) || requestId <= 0 || !Number.isInteger(userId) || userId <= 0) {
+      setIsRequestLogLoading(false);
+      return;
+    }
+
+    let isCurrent = true;
+    setIsRequestLogLoading(true);
+    setReq((current) => (
+      current && Number(current.RequestID ?? current.id) === requestId && current.timeline?.length
+        ? { ...current, timeline: [] }
+        : current
+    ));
+
+    const loadRequestLog = async () => {
+      try {
+        const response = await fetchRequestLog(userId, requestId, String(currentSelectedVersion));
+        if (isApiMutationFailure(response)) {
+          throw new Error("The server could not fetch request activity.");
+        }
+        const timeline = mapRequestLog(response);
+        if (isCurrent) {
+          setReq((current) => (
+            current && Number(current.RequestID ?? current.id) === requestId
+              ? { ...current, timeline }
+              : current
+          ));
+        }
+      } catch (error) {
+        console.error("Failed to fetch request activity:", error);
+        if (isCurrent) toast.error("Unable to load request activity.");
+      } finally {
+        if (isCurrent) setIsRequestLogLoading(false);
+      }
+    };
+
+    void loadRequestLog();
+    return () => {
+      isCurrent = false;
+    };
+  }, [requestLogRequestId, storeUserId, currentSelectedVersion]);
 
   if (loading) {
     return (
@@ -2333,7 +2415,9 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 pt-1.5 scroll-smooth">
                 <ol className="relative border-l border-slate-200 ml-2.5 space-y-3 pt-1">
-                  {effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
+                  {isRequestLogLoading ? (
+                    <li className="ml-3 text-xs text-slate-400">Loading request activity...</li>
+                  ) : effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
                     effectiveItem.timeline.map((event: TimelineEvent, idx: number) => {
                       const evConfig = getStatusConfig(event.status || event.action || "");
                       return (
