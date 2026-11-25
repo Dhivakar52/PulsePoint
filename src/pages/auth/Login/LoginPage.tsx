@@ -1,6 +1,6 @@
 // src/pages/auth/Login/LoginPage.tsx
 import React, { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import srmLogo from "../../../assets/images/srm_login_logo.png";
 import loginBg from "../../../assets/images/login_left_img.png";
 import { USER_ROLES, normalizeRole, type UserRole } from "../../../dataTypes/roles";
@@ -39,9 +39,8 @@ export default function LoginPage({ setUserRole }: LoginProps) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const navigate = useNavigate();
-  const location = useLocation();
 
-  // Helper to authenticate user and redirect to intended destination (optional fallback)
+  // Helper to authenticate user and redirect directly to Dashboard
   const _authenticateUser = (targetEmail: string, targetRole: UserRole) => {
     let targetName = "Demo User";
     if (targetRole === USER_ROLES.ADMIN) {
@@ -63,11 +62,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
       setUserRole(targetRole);
     }
 
-    const fromState = (location.state as any)?.from;
-    const returnPath = fromState ? `${fromState.pathname || ""}${fromState.search || ""}` : null;
-    const targetPath = returnPath && returnPath !== "/" ? returnPath : "/home";
-
-    navigate(targetPath, { replace: true });
+    navigate("/dashboard", { replace: true });
   };
   void _authenticateUser;
 
@@ -256,18 +251,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
 
       toast.success("Login successful");
 
-      const fromState = (location.state as any)?.from;
-      const returnPath = fromState
-        ? `${fromState.pathname || ""}${fromState.search || ""}`
-        : null;
-
-      if (returnPath && returnPath !== "/") {
-        navigate(returnPath, { replace: true });
-      } else if (role === USER_ROLES.ADMIN) {
-        navigate("/admin", { replace: true });
-      } else {
-        navigate("/home", { replace: true });
-      }
+      navigate("/dashboard", { replace: true });
     } catch (error: any) {
       toast.error(
         error?.response?.data?.message || "Invalid OTP"

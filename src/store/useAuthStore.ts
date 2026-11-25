@@ -72,7 +72,12 @@ export const useAuthStore = create<AuthState>()(
 
       setLoading: (isLoading) => set({ isLoading }),
 
-      logout: () =>
+      logout: () => {
+        try {
+          sessionStorage.removeItem('ea_nav_source');
+        } catch {
+          // ignore storage errors
+        }
         set({
           isAuthenticated: false,
           authToken: null,
@@ -83,7 +88,8 @@ export const useAuthStore = create<AuthState>()(
           userEmail: null,
           userName: null,
           isLoading: false,
-        }),
+        });
+      },
     }),
     {
       name: 'auth-storage',

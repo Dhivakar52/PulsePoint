@@ -57,14 +57,6 @@ const ApprovalComponent: React.FC = () => {
   const authUserId = useAuthStore((state) => state.userId);
 
   const handleOpenDetails = useCallback((r: Nomination) => {
-    try {
-      sessionStorage.setItem(
-        "ea_nav_source",
-        JSON.stringify({ page: "approvals", label: "Approval List", url: "/approvals" })
-      );
-    } catch {
-      // ignore storage failure
-    }
     const targetId = r.RequestID || r.id;
     navigate(`/approvals/${targetId}`);
   }, [navigate]);
@@ -443,13 +435,12 @@ const ApprovalComponent: React.FC = () => {
           return (
             <div>
               <span
-                className={`text-xs font-mono ${
-                  isOverdue
+                className={`text-xs font-mono ${isOverdue
                     ? "text-rose-600 font-semibold"
                     : isDueSoon
                       ? "text-amber-700 font-semibold"
                       : "text-slate-600"
-                }`}
+                  }`}
               >
                 {r.deadline || ""}
               </span>

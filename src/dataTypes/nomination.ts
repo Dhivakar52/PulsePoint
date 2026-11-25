@@ -28,6 +28,8 @@ export interface SupportingDocument {
   url?: string;
   path?: string;
   rawFile?: File;
+  downloadUrl?: string;
+  requestId?: number;
 }
 
 export interface ReassignmentRecord {
@@ -66,6 +68,8 @@ export interface TimelineEvent {
   status?: string;
   actionTypeId?: number;
   requestLogId?: number;
+  attachments?: SupportingDocument[];
+  files?: SupportingDocument[];
 }
 
 export interface ClarificationRecord {
@@ -77,6 +81,7 @@ export interface ClarificationRecord {
   revision?: number;
   comments?: string;
   files?: SupportingDocument[];
+  attachments?: SupportingDocument[];
 }
 
 export interface DecisionRecord {
@@ -87,7 +92,8 @@ export interface DecisionRecord {
   reason: string;
   approvalRef?: string;
   revision?: number;
-  files?: Array<{ name: string; size: number; type?: string; dataUrl?: string }>;
+  files?: SupportingDocument[] | Array<{ name: string; size: number; type?: string; dataUrl?: string }>;
+  attachments?: SupportingDocument[];
 }
 
 export interface ReassignmentItem {
@@ -102,6 +108,7 @@ export interface ReassignmentItem {
   reason: string;
   deadline?: string;
   files?: SupportingDocument[];
+  attachments?: SupportingDocument[];
 }
 
 export interface RequestComment {
@@ -218,6 +225,9 @@ export interface Nomination {
   withdrawReason?: string;
   reassignments?: ReassignmentItem[];
   attachments?: SupportingDocument[];
+  statusAttachments?: SupportingDocument[];
+  clarificationAttachments?: SupportingDocument[];
+  reassignmentAttachments?: SupportingDocument[];
   vertical?: string;
   ccEmail?: string;
   reassignCount?: number;
@@ -248,6 +258,10 @@ export interface Nomination {
   NoofReassigned?: number;
   BudgetValue?: string;
   TotalCount?: number;
+  StatusAttachments?: unknown;
+  ClarificationAttachments?: unknown;
+  ReassignmentAttachments?: unknown;
+  SupportingDocuments?: unknown;
 }
 
 export type { Nomination as default };

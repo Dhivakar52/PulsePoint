@@ -126,9 +126,8 @@ const TruncatedNotificationMessage: React.FC<TruncatedNotificationMessageProps> 
             onBlur={() => setOpen(false)}
             tabIndex={0}
             title={isOverflowing ? message : undefined}
-            className={`truncate block text-xs sm:text-sm leading-normal cursor-default outline-none transition-colors ${
-              isUnread ? "font-semibold text-slate-900" : "text-slate-700"
-            }`}
+            className={`truncate block text-xs sm:text-sm leading-normal cursor-default outline-none transition-colors ${isUnread ? "font-semibold text-slate-900" : "text-slate-700"
+              }`}
           >
             {message}
           </p>
@@ -273,17 +272,6 @@ export const NotificationTable: React.FC = () => {
       notif.title?.toLowerCase().includes("delegated") ||
       notif.title?.toLowerCase().includes("clarification needed");
 
-    try {
-      sessionStorage.setItem(
-        "ea_nav_source",
-        JSON.stringify({
-          page: "notifications",
-          label: "Notifications",
-          url: "/notifications",
-        })
-      );
-    } catch { }
-
     if (isApprovalRelated) {
       navigate(`/approvals/${reqId}`);
     } else {
@@ -384,22 +372,22 @@ export const NotificationTable: React.FC = () => {
           const actions = [
             ...(n.requestId
               ? [
-                  {
-                    label: "View Details",
-                    icon: <Eye className="w-4 h-4 text-blue-600 mr-2" />,
-                    onClick: () => handleViewDetails(n),
-                  },
-                ]
+                {
+                  label: "View Details",
+                  icon: <Eye className="w-4 h-4 text-blue-600 mr-2" />,
+                  onClick: () => handleViewDetails(n),
+                },
+              ]
               : []),
             ...(isUnread && n.id
               ? [
-                  {
-                    label: "Mark Read",
-                    icon: <Check className="w-4 h-4 text-emerald-600 mr-2" />,
-                    variant: "success" as const,
-                    onClick: () => handleMarkAsRead(n.id),
-                  },
-                ]
+                {
+                  label: "Mark Read",
+                  icon: <Check className="w-4 h-4 text-emerald-600 mr-2" />,
+                  variant: "success" as const,
+                  onClick: () => handleMarkAsRead(n.id),
+                },
+              ]
               : []),
           ];
 
@@ -433,22 +421,20 @@ export const NotificationTable: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleFilterChange("all")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  filter === "all"
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${filter === "all"
                     ? "bg-white text-slate-900 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
-                }`}
+                  }`}
               >
                 All Notifications
               </button>
               <button
                 type="button"
                 onClick={() => handleFilterChange("unread")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  filter === "unread"
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${filter === "unread"
                     ? "bg-white text-slate-900 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
-                }`}
+                  }`}
               >
                 <span>Unread</span>
                 {unreadCount > 0 && (

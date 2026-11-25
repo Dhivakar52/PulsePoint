@@ -20,7 +20,7 @@ import {
   type SaveRequestCommentsPayload,
 } from "@/services/servicesApi";
 import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
-import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem } from "../dataTypes/nomination";
+import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem, DecisionRecord } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "sonner";
@@ -174,7 +174,7 @@ const mapRequestComments = (data: unknown, requestId: number): RequestComment[] 
     return {
       id: String(commentId ?? `comment-${index}`),
       requestId: String(getValue("RequestID") ?? requestId),
-      authorName: String(getValue("CommentedByName", "UserName", "AuthorName", "CreatedByName") ?? (userId ? `User ${userId}` : "User")),
+      authorName: String(getValue("CommentedByName", "UserName", "AuthorName", "CreatedByName") ?? (userId ? ` ${userId}` : "User")),
       authorEmail: String(getValue("CommentedByEmail", "Email", "AuthorEmail") ?? ""),
       authorRole: String(getValue("RoleName", "AuthorRole") ?? ""),
       commentedBy: Number(userId) || undefined,
@@ -241,15 +241,76 @@ const getRequestLogRecords = (data: unknown): RequestApiRecord[] => {
   return [];
 };
 
+const mapActionAttachments = (records: unknown): SupportingDocument[] => {
+  if (!records || !Array.isArray(records)) return [];
+  const list: SupportingDocument[] = [];
+  records.forEach((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return;
+    const rec = item as RequestApiRecord;
+    const originalName = String(
+      getApiValue(rec, "OriginalAttachmentName", "AttachmentName", "originalAttachmentName", "name", "Name") ?? `Attachment-${index + 1}`
+    );
+    const sizeVal = getApiValue(rec, "AttachmentSize", "attachmentSize", "Size", "size");
+    const rawSizeStr = String(sizeVal ?? "0");
+    const numericSize = Number(rawSizeStr.replace(/[^0-9.]/g, "")) || 0;
+    const bytes = rawSizeStr.toLowerCase().includes("mb") ? numericSize * 1024 * 1024 : numericSize * 1024;
+    const rawPath = String(getApiValue(rec, "AttachmentPath", "attachmentPath", "Path", "path") ?? "");
+    const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || "" : "";
+    const rawGuid = String(getApiValue(rec, "AttachmentNameGUID", "attachmentNameGUID", "fileNameGUID", "FileNameGUID") ?? "");
+    const fileNameGUID = rawGuid || pathFileName;
+    const type = String(getApiValue(rec, "AttachmentFileType", "attachmentFileType", "FileType", "type") ?? "");
+    const attachmentId = Number(getApiValue(rec, "AttachmentID", "attachmentID", "ID", "id") ?? index + 1);
+    const reqId = Number(getApiValue(rec, "RequestID", "requestID") ?? 0);
+    list.push({
+      id: String(attachmentId),
+      name: originalName,
+      size: bytes,
+      type,
+      url: rawPath,
+      path: rawPath,
+      fileNameGUID: fileNameGUID || undefined,
+      downloadUrl: rawPath,
+      requestId: reqId || undefined,
+    });
+  });
+  return list;
+};
+
 const mapRequestLog = (data: unknown): TimelineEvent[] =>
-  getRequestLogRecords(data).map((item) => ({
-    action: String(getApiValue(item, "ActionName") ?? "Request updated"),
-    by: String(getApiValue(item, "ActionBy") ?? "—"),
-    at: String(getApiValue(item, "ActionAt") ?? ""),
-    status: String(getApiValue(item, "RequestStatus") ?? ""),
-    actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
-    requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
-  }));
+  getRequestLogRecords(data).map((item) => {
+    const actionName = String(getApiValue(item, "ActionName") ?? "Request updated");
+    const statusAttachments = mapActionAttachments(getApiValue(item, "StatusAttachments", "statusAttachments"));
+    const clarificationAttachments = mapActionAttachments(getApiValue(item, "ClarificationAttachments", "clarificationAttachments"));
+    const reassignmentAttachments = mapActionAttachments(getApiValue(item, "ReassignmentAttachments", "reassignmentAttachments"));
+
+    let attachments: SupportingDocument[] = [];
+    const act = actionName.toLowerCase();
+    const reqStatus = String(getApiValue(item, "RequestStatus") ?? "").toLowerCase();
+
+    if (act.includes("approve") || act.includes("reject") || reqStatus.includes("approve") || reqStatus.includes("reject")) {
+      attachments = statusAttachments;
+    } else if (act.includes("clarif") || reqStatus.includes("clarif")) {
+      attachments = clarificationAttachments;
+    } else if (act.includes("reassign") || act.includes("delegate") || reqStatus.includes("reassign")) {
+      attachments = reassignmentAttachments;
+    } else {
+      if (statusAttachments.length > 0) attachments = statusAttachments;
+      else if (clarificationAttachments.length > 0) attachments = clarificationAttachments;
+      else if (reassignmentAttachments.length > 0) attachments = reassignmentAttachments;
+    }
+
+    return {
+      action: actionName,
+      by: String(getApiValue(item, "ActionBy") ?? "—"),
+      at: String(getApiValue(item, "ActionAt") ?? ""),
+      status: String(getApiValue(item, "RequestStatus") ?? ""),
+      note: String(getApiValue(item, "ActionReason", "StatusReason", "Reason", "Note") ?? ""),
+      actionTypeId: Number(getApiValue(item, "ActionTypeID")) || undefined,
+      requestLogId: Number(getApiValue(item, "RequestLogID")) || undefined,
+      attachments,
+      files: attachments,
+    };
+  });
 
 function mapRequestDetails(response: unknown, requestId: number): Nomination | null {
   let parsed = response;
@@ -297,41 +358,63 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
   const category = String(getValue("RequestCategory", "RequestCategoryName", "Category") ?? "");
   const assignedTo = String(getValue("AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
   const assignedToEmail = String(getValue("AssignedToEmail", "ApproverEmail") ?? "");
+
+  // Action-wise attachments mapped from their respective API response properties
+  const statusAttachments = mapActionAttachments(
+    getApiValue(requestRecord, "StatusAttachments", "statusAttachments") ??
+    getApiValue(root, "StatusAttachments", "statusAttachments")
+  );
+  const clarificationAttachments = mapActionAttachments(
+    getApiValue(requestRecord, "ClarificationAttachments", "clarificationAttachments") ??
+    getApiValue(root, "ClarificationAttachments", "clarificationAttachments")
+  );
+  const reassignmentAttachments = mapActionAttachments(
+    getApiValue(requestRecord, "ReassignmentAttachments", "reassignmentAttachments") ??
+    getApiValue(root, "ReassignmentAttachments", "reassignmentAttachments")
+  );
+
   const clarificationRecords = getApiArray(root, "ClarificationComments")
     .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
-    .map((item) => ({
-      by: String(getApiValue(item, "ClarifyCommentedBy") ?? "—"),
-      text: String(getApiValue(item, "ClarificationDetails") ?? ""),
-      at: String(getApiValue(item, "ClarifyCommentedAt") ?? ""),
-    }))
+    .map((item) => {
+      const itemAtts = mapActionAttachments(getApiValue(item, "ClarificationAttachments", "clarificationAttachments"));
+      return {
+        by: String(getApiValue(item, "ClarifyCommentedBy") ?? "—"),
+        text: String(getApiValue(item, "ClarificationDetails") ?? ""),
+        at: String(getApiValue(item, "ClarifyCommentedAt") ?? ""),
+        files: itemAtts.length > 0 ? itemAtts : clarificationAttachments,
+        attachments: itemAtts.length > 0 ? itemAtts : clarificationAttachments,
+      };
+    })
     .filter((item) => item.text.trim() !== "");
+
   const reassignmentRecords = getApiArray(root, "RessignmentDetails", "ReassignmentDetails")
     .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
-    .map((item) => ({
-      at: String(getApiValue(item, "AssignedAt") ?? ""),
-      fromName: String(getApiValue(item, "AssignedBy") ?? "—"),
-      fromEmail: String(getApiValue(item, "AssignedByEmail") ?? ""),
-      toName: String(getApiValue(item, "AssignedTo") ?? "—"),
-      toEmail: String(getApiValue(item, "AssignedToEmail") ?? ""),
-      oldNumber: String(getApiValue(item, "OldRequestNo") ?? ""),
-      newNumber: String(getApiValue(item, "NewRequestNo") ?? ""),
-      reason: String(getApiValue(item, "ReassignedReason", "StatusReason") ?? ""),
-    }));
+    .map((item) => {
+      const itemAtts = mapActionAttachments(getApiValue(item, "ReassignmentAttachments", "reassignmentAttachments"));
+      return {
+        at: String(getApiValue(item, "AssignedAt") ?? ""),
+        fromName: String(getApiValue(item, "AssignedBy") ?? "—"),
+        fromEmail: String(getApiValue(item, "AssignedByEmail") ?? ""),
+        toName: String(getApiValue(item, "AssignedTo") ?? "—"),
+        toEmail: String(getApiValue(item, "AssignedToEmail") ?? ""),
+        oldNumber: String(getApiValue(item, "OldRequestNo") ?? ""),
+        newNumber: String(getApiValue(item, "NewRequestNo") ?? ""),
+        reason: String(getApiValue(item, "ReassignedReason", "StatusReason") ?? ""),
+        files: itemAtts.length > 0 ? itemAtts : reassignmentAttachments,
+        attachments: itemAtts.length > 0 ? itemAtts : reassignmentAttachments,
+      };
+    });
+
+  // Base request supporting documents only - NOT substituted for action-specific attachments
   const rawAttachmentRecords = [
     ...getApiArray(
       root,
       "SupportingDocuments",
-      "Attachments",
-      "RequestAttachments",
-      "attachments",
       "supportingDocuments"
     ),
     ...getApiArray(
       requestRecord,
       "SupportingDocuments",
-      "Attachments",
-      "RequestAttachments",
-      "attachments",
       "supportingDocuments"
     ),
   ];
@@ -432,6 +515,25 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     .filter(Boolean)
     .join(", ");
 
+  const reqStatusStr = String(getValue("RequestStatus", "Status") ?? "");
+  const isApproved = reqStatusStr.toLowerCase() === "approved";
+  const isRejected = reqStatusStr.toLowerCase() === "rejected";
+  const statusBy = String(getValue("StatusBy", "ApprovedBy", "RejectedBy") ?? "");
+  const statusReason = String(getValue("StatusReason", "Reason", "ApprovalRemarks", "RejectionRemarks") ?? "");
+  const statusAt = String(getValue("StatusAt", "ApprovedAt", "RejectedAt", "UpdatedAt") ?? "");
+
+  const decision: DecisionRecord | undefined = (isApproved || isRejected || statusAttachments.length > 0)
+    ? {
+      type: isApproved ? "Approved" : "Rejected",
+      by: statusBy || assignedTo || "Approver",
+      at: statusAt || String(getValue("UpdatedAt") ?? ""),
+      reason: statusReason,
+      approvalRef: String(getValue("ApprovalRef", "ApprovalReference") ?? ""),
+      files: statusAttachments,
+      attachments: statusAttachments,
+    }
+    : undefined;
+
   return {
     id: String(actualRequestId),
     RequestID: actualRequestId,
@@ -475,6 +577,10 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     version: rawVersion > 0 ? rawVersion : undefined,
     attachments,
     supportingDocuments: attachments,
+    statusAttachments,
+    clarificationAttachments,
+    reassignmentAttachments,
+    decision,
     timeline: [],
     clarifications: clarificationRecords,
     clarification: clarificationRecords.length > 0
@@ -720,9 +826,9 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     const ccRecords = Array.isArray(jsonRecord.CCDetails) ? jsonRecord.CCDetails : [];
     const ccEmail = ccRecords.length > 0
       ? ccRecords
-          .map((c: Record<string, unknown>) => c.ccEmail || c.Email || c.CCEmail)
-          .filter(Boolean)
-          .join(", ")
+        .map((c: Record<string, unknown>) => c.ccEmail || c.Email || c.CCEmail)
+        .filter(Boolean)
+        .join(", ")
       : req.ccEmail;
 
     // Map AttachmentDetails
@@ -760,6 +866,24 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     const rawAllocated = jsonRecord.AllocatedAmount !== undefined ? jsonRecord.AllocatedAmount : req.allocatedAmount;
     const rawDesc = String(jsonRecord.Description ?? req.description ?? "");
 
+    const statusAttachments = jsonRecord.StatusAttachments !== undefined
+      ? mapActionAttachments(jsonRecord.StatusAttachments)
+      : req.statusAttachments;
+    const clarificationAttachments = jsonRecord.ClarificationAttachments !== undefined
+      ? mapActionAttachments(jsonRecord.ClarificationAttachments)
+      : req.clarificationAttachments;
+    const reassignmentAttachments = jsonRecord.ReassignmentAttachments !== undefined
+      ? mapActionAttachments(jsonRecord.ReassignmentAttachments)
+      : req.reassignmentAttachments;
+
+    const activeDecision = req.decision
+      ? {
+        ...req.decision,
+        files: statusAttachments && statusAttachments.length > 0 ? statusAttachments : req.decision.files,
+        attachments: statusAttachments && statusAttachments.length > 0 ? statusAttachments : req.decision.attachments,
+      }
+      : undefined;
+
     return {
       ...req,
       number: String(jsonRecord.RequestNo ?? req.number ?? ""),
@@ -785,6 +909,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       ccEmail,
       attachments: mappedAttachments,
       supportingDocuments: mappedAttachments,
+      statusAttachments,
+      clarificationAttachments,
+      reassignmentAttachments,
+      decision: activeDecision || req.decision,
       version: versionNum,
       versionNo: matchedVersion.VersionNo,
     };
@@ -960,18 +1088,31 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     }
   };
 
-  // Nav Source from session storage
-  const [navSource, setNavSource] = useState<{ page: string; label: string; url: string }>({
-    page: "approvals",
-    label: "Approval List",
-    url: "/approvals",
-  });
+  // Back navigation target derived directly from route mode/path
+  const navSource = useMemo<{ page: string; label: string; url: string }>(() => {
+    if (
+      mode === "my-requests" ||
+      location.pathname.startsWith("/my-request") ||
+      location.pathname.startsWith("/my-nominations")
+    ) {
+      return {
+        page: "my-requests",
+        label: "My Requests",
+        url: "/my-request",
+      };
+    }
+    return {
+      page: "dashboard",
+      label: "Dashboard",
+      url: "/dashboard",
+    };
+  }, [mode, location.pathname]);
 
   // Determine if this is an approval flow or requester flow
   const isApprovalMode =
     mode === "approvals" ||
     location.pathname.startsWith("/approvals") ||
-    (mode !== "my-requests" && !location.pathname.startsWith("/my-request") && !location.pathname.startsWith("/my-nominations") && navSource.page === "approvals");
+    (!location.pathname.startsWith("/my-request") && !location.pathname.startsWith("/my-nominations") && mode !== "my-requests");
 
   const loadData = useCallback(async () => {
     if (isMountedRef.current) {
@@ -1044,49 +1185,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   useEffect(() => {
     isMountedRef.current = true;
-    // Determine back button navigation source
-    try {
-      const stored = sessionStorage.getItem("ea_nav_source");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (
-          parsed.page === "my-requests" ||
-          parsed.page === "my-nominations" ||
-          mode === "my-requests" ||
-          location.pathname.startsWith("/my-request") ||
-          location.pathname.startsWith("/my-nominations")
-        ) {
-          setNavSource({
-            page: "my-requests",
-            label: "My Requests",
-            url: "/my-request",
-          });
-        } else {
-          setNavSource({
-            page: "approvals",
-            label: "Approval List",
-            url: "/approvals",
-          });
-        }
-      } else {
-        if (mode === "my-requests" || location.pathname.startsWith("/my-request") || location.pathname.startsWith("/my-nominations")) {
-          setNavSource({
-            page: "my-requests",
-            label: "My Requests",
-            url: "/my-request",
-          });
-        } else {
-          setNavSource({
-            page: "approvals",
-            label: "Approval List",
-            url: "/approvals",
-          });
-        }
-      }
-    } catch {
-      // default is approvals
-    }
-
     void loadData();
 
     const handleUpdate = () => {
@@ -1235,9 +1333,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       by: item.by,
       at: item.at,
       note: item.text,
+      attachments: item.files || item.attachments || [],
     }))
     : (effectiveItem.timeline || []).filter(
-      (ev: { action?: string; by?: string; at?: string | number; note?: string }) =>
+      (ev: TimelineEvent) =>
         ev.action === "Clarification Requested" ||
         ev.action === "Clarification Provided" ||
         ev.action?.toLowerCase().includes("clarification")
@@ -1944,21 +2043,58 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             )}
             <div className="mt-1 whitespace-pre-wrap leading-relaxed">{effectiveItem.decision.reason}</div>
             {effectiveItem.decision.files && effectiveItem.decision.files.length > 0 && (
-              <div className="mt-2 pt-1.5 border-t border-rose-200/60">
-                <span className="font-bold block mb-1">Supporting Rejection Documents:</span>
+              <div className={`mt-2 pt-1.5 border-t ${effectiveItem.decision.type === "Approved" ? "border-emerald-200/60" : "border-rose-200/60"}`}>
+                <span className="font-bold block mb-1">
+                  {effectiveItem.decision.type === "Approved" ? "Supporting Approval Documents:" : "Supporting Rejection Documents:"}
+                </span>
                 <div className="grid gap-1.5 sm:grid-cols-2">
-                  {effectiveItem.decision.files.map((file: { name?: string; size?: number }, idx: number) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-2 p-1.5 rounded bg-white border border-rose-200 text-xs"
-                    >
-                      <i className="fa-regular fa-file-pdf text-rose-600"></i>
-                      <span className="truncate font-medium text-slate-800 flex-1">{file.name}</span>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {((file.size || 0) / 1024).toFixed(1)} KB
-                      </span>
-                    </div>
-                  ))}
+                  {effectiveItem.decision.files.map((file: SupportingDocument, idx: number) => {
+                    const fileKey = file.id || file.fileNameGUID || `decision-file-${idx}`;
+                    const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                    return (
+                      <div
+                        key={fileKey}
+                        className={`flex items-center justify-between p-1.5 rounded bg-white border text-xs shadow-2xs ${effectiveItem.decision?.type === "Approved" ? "border-emerald-200" : "border-rose-200"
+                          }`}
+                      >
+                        <div
+                          className="flex items-center gap-2 min-w-0 cursor-pointer group flex-1"
+                          onClick={() => !isDownloading && handleDownloadAttachment(file, idx)}
+                          title={`Click to download ${file.name}`}
+                        >
+                          <i className={`fa-regular fa-file-lines shrink-0 ${effectiveItem.decision?.type === "Approved" ? "text-emerald-600" : "text-rose-600"
+                            }`}></i>
+                          <div className="min-w-0 flex-1">
+                            <span className="truncate font-medium text-slate-800 block group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                              {file.name}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-mono">
+                              {((file.size || 0) / 1024).toFixed(1)} KB
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isDownloading}
+                          onClick={() => handleDownloadAttachment(file, idx)}
+                          className="px-2 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                          title={`Download ${file.name}`}
+                        >
+                          {isDownloading ? (
+                            <>
+                              <i className="fa-solid fa-circle-notch fa-spin text-[10px]"></i>
+                              <span className="text-[10px]">Downloading...</span>
+                            </>
+                          ) : (
+                            <>
+                              <i className="fa-solid fa-download text-[10px]"></i>
+                              <span className="text-[10px]">Download</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2238,15 +2374,114 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {clarifyEvents.map((ev: { by?: string; at?: string | number; note?: string }, idx: number) => (
-                    <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
-                      <div className="flex items-center justify-between flex-wrap gap-1 mb-1">
-                        <span className="font-bold text-slate-800">{ev.by}</span>
-                        <span className="text-[10px] text-slate-400 font-mono">{fmtDateTime(ev.at)}</span>
+                  {clarifyEvents.map((ev: { by?: string; at?: string | number; note?: string; attachments?: SupportingDocument[] }, idx: number) => {
+                    const eventAtts = ev.attachments || [];
+                    return (
+                      <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
+                        <div className="flex items-center justify-between flex-wrap gap-1 mb-1">
+                          <span className="font-bold text-slate-800">{ev.by}</span>
+                          <span className="text-[10px] text-slate-400 font-mono">{fmtDateTime(ev.at)}</span>
+                        </div>
+                        <div className="text-slate-700 whitespace-pre-wrap leading-relaxed">{ev.note}</div>
+                        {eventAtts.length > 0 && (
+                          <div className="mt-2 pt-1.5 border-t border-slate-100">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                              Attachments:
+                            </span>
+                            <div className="grid gap-1 sm:grid-cols-2">
+                              {eventAtts.map((file: SupportingDocument, aIdx: number) => {
+                                const fileKey = file.id || file.fileNameGUID || `clarif-att-${idx}-${aIdx}`;
+                                const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                                return (
+                                  <div
+                                    key={fileKey}
+                                    className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
+                                  >
+                                    <div
+                                      className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                      onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                      title={`Click to download ${file.name}`}
+                                    >
+                                      <i className="fa-regular fa-file text-amber-600 shrink-0"></i>
+                                      <div className="min-w-0 flex-1">
+                                        <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                          {file.name}
+                                        </span>
+                                        <span className="text-[9px] text-slate-400 font-mono">
+                                          {((file.size || 0) / 1024).toFixed(1)} KB
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={isDownloading}
+                                      onClick={() => handleDownloadAttachment(file, aIdx)}
+                                      className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                      title={`Download ${file.name}`}
+                                    >
+                                      {isDownloading ? (
+                                        <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                      ) : (
+                                        <i className="fa-solid fa-download"></i>
+                                      )}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <div className="text-slate-700 whitespace-pre-wrap leading-relaxed">{ev.note}</div>
+                    );
+                  })}
+                  {effectiveItem.clarificationAttachments && effectiveItem.clarificationAttachments.length > 0 && !clarifyEvents.some((e: { attachments?: SupportingDocument[] }) => e.attachments && e.attachments.length > 0) && (
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                        Clarification Attachments:
+                      </span>
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {effectiveItem.clarificationAttachments.map((file: SupportingDocument, aIdx: number) => {
+                          const fileKey = file.id || file.fileNameGUID || `clarif-top-att-${aIdx}`;
+                          const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                          return (
+                            <div
+                              key={fileKey}
+                              className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
+                            >
+                              <div
+                                className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                title={`Click to download ${file.name}`}
+                              >
+                                <i className="fa-regular fa-file text-amber-600 shrink-0"></i>
+                                <div className="min-w-0 flex-1">
+                                  <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                    {file.name}
+                                  </span>
+                                  <span className="text-[9px] text-slate-400 font-mono">
+                                    {((file.size || 0) / 1024).toFixed(1)} KB
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isDownloading}
+                                onClick={() => handleDownloadAttachment(file, aIdx)}
+                                className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                title={`Download ${file.name}`}
+                              >
+                                {isDownloading ? (
+                                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                ) : (
+                                  <i className="fa-solid fa-download"></i>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             )}
@@ -2263,24 +2498,123 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </span>
                 </div>
                 <div className="space-y-2">
-                  {effectiveItem.reassignments.map((r: ReassignmentItem, idx: number) => (
-                    <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
-                      <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
-                        <span>{fmtDateTime(r.at)}</span>
-                        {(r.oldNumber || r.newNumber) && (
-                          <span className="font-bold text-slate-700">
-                            {r.oldNumber} → {r.newNumber}
-                          </span>
+                  {effectiveItem.reassignments.map((r: ReassignmentItem, idx: number) => {
+                    const rAtts = r.attachments || r.files || [];
+                    return (
+                      <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
+                        <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
+                          <span>{fmtDateTime(r.at)}</span>
+                          {(r.oldNumber || r.newNumber) && (
+                            <span className="font-bold text-slate-700">
+                              {r.oldNumber} → {r.newNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-slate-800 font-medium">
+                          <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
+                          <i className="fa-solid fa-arrow-right text-[10px] text-slate-400 mx-1.5"></i>
+                          <span className="text-slate-500">To:</span> <b>{r.toName}</b>
+                        </div>
+                        {r.reason && <div className="text-slate-600 mt-1 italic">"{r.reason}"</div>}
+                        {rAtts.length > 0 && (
+                          <div className="mt-2 pt-1.5 border-t border-slate-100">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                              Attachments:
+                            </span>
+                            <div className="grid gap-1 sm:grid-cols-2">
+                              {rAtts.map((file: SupportingDocument, aIdx: number) => {
+                                const fileKey = file.id || file.fileNameGUID || `reassign-att-${idx}-${aIdx}`;
+                                const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                                return (
+                                  <div
+                                    key={fileKey}
+                                    className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
+                                  >
+                                    <div
+                                      className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                      onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                      title={`Click to download ${file.name}`}
+                                    >
+                                      <i className="fa-regular fa-file text-indigo-600 shrink-0"></i>
+                                      <div className="min-w-0 flex-1">
+                                        <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                          {file.name}
+                                        </span>
+                                        <span className="text-[9px] text-slate-400 font-mono">
+                                          {((file.size || 0) / 1024).toFixed(1)} KB
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={isDownloading}
+                                      onClick={() => handleDownloadAttachment(file, aIdx)}
+                                      className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                      title={`Download ${file.name}`}
+                                    >
+                                      {isDownloading ? (
+                                        <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                      ) : (
+                                        <i className="fa-solid fa-download"></i>
+                                      )}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
                         )}
                       </div>
-                      <div className="text-slate-800 font-medium">
-                        <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
-                        <i className="fa-solid fa-arrow-right text-[10px] text-slate-400 mx-1.5"></i>
-                        <span className="text-slate-500">To:</span> <b>{r.toName}</b>
+                    );
+                  })}
+                  {effectiveItem.reassignmentAttachments && effectiveItem.reassignmentAttachments.length > 0 && !effectiveItem.reassignments.some((r: ReassignmentItem) => (r.attachments && r.attachments.length > 0) || (r.files && r.files.length > 0)) && (
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
+                        Reassignment Attachments:
+                      </span>
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {effectiveItem.reassignmentAttachments.map((file: SupportingDocument, aIdx: number) => {
+                          const fileKey = file.id || file.fileNameGUID || `reassign-top-att-${aIdx}`;
+                          const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                          return (
+                            <div
+                              key={fileKey}
+                              className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
+                            >
+                              <div
+                                className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                title={`Click to download ${file.name}`}
+                              >
+                                <i className="fa-regular fa-file text-indigo-600 shrink-0"></i>
+                                <div className="min-w-0 flex-1">
+                                  <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                    {file.name}
+                                  </span>
+                                  <span className="text-[9px] text-slate-400 font-mono">
+                                    {((file.size || 0) / 1024).toFixed(1)} KB
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isDownloading}
+                                onClick={() => handleDownloadAttachment(file, aIdx)}
+                                className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                title={`Download ${file.name}`}
+                              >
+                                {isDownloading ? (
+                                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                ) : (
+                                  <i className="fa-solid fa-download"></i>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
-                      {r.reason && <div className="text-slate-600 mt-1 italic">"{r.reason}"</div>}
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             )}
@@ -2697,6 +3031,54 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                           {event.note && (
                             <div className="text-xs text-slate-600 bg-white p-2 rounded mt-1 border border-slate-200/80 leading-relaxed whitespace-pre-wrap">
                               {event.note}
+                            </div>
+                          )}
+                          {event.attachments && event.attachments.length > 0 && (
+                            <div className="mt-1.5 space-y-1">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">
+                                Action Attachments:
+                              </span>
+                              <div className="grid gap-1 sm:grid-cols-2">
+                                {event.attachments.map((file: SupportingDocument, aIdx: number) => {
+                                  const fileKey = file.id || file.fileNameGUID || `timeline-file-${idx}-${aIdx}`;
+                                  const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                                  return (
+                                    <div
+                                      key={fileKey}
+                                      className="flex items-center justify-between p-1.5 rounded bg-white border border-slate-200 text-xs shadow-2xs"
+                                    >
+                                      <div
+                                        className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                        onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                        title={`Click to download ${file.name}`}
+                                      >
+                                        <i className="fa-regular fa-file text-slate-500 shrink-0"></i>
+                                        <div className="min-w-0 flex-1">
+                                          <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                            {file.name}
+                                          </span>
+                                          <span className="text-[9px] text-slate-400 font-mono">
+                                            {((file.size || 0) / 1024).toFixed(1)} KB
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={isDownloading}
+                                        onClick={() => handleDownloadAttachment(file, aIdx)}
+                                        className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                        title={`Download ${file.name}`}
+                                      >
+                                        {isDownloading ? (
+                                          <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                        ) : (
+                                          <i className="fa-solid fa-download"></i>
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
                         </li>
