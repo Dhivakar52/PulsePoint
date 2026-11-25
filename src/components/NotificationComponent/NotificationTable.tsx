@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
-import { fetchNotificationLog, saveNotificationRead } from "@/services/servicesApi";
+import { fetchNotificationLog, getNotificationTargetPath, saveNotificationRead } from "@/services/servicesApi";
 import type { SystemNotification } from "@/mocks/notifications.mock";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -126,7 +126,7 @@ const TruncatedNotificationMessage: React.FC<TruncatedNotificationMessageProps> 
             onBlur={() => setOpen(false)}
             tabIndex={0}
             title={isOverflowing ? message : undefined}
-            className={`truncate block text-xs sm:text-sm leading-normal cursor-default outline-none transition-colors ${isUnread ? "font-semibold text-slate-900" : "text-slate-700"
+            className={`truncate block text-xs sm:text-sm leading-normal cursor-pointer outline-none transition-colors ${isUnread ? "font-semibold text-slate-900" : "text-slate-700"
               }`}
           >
             {message}
@@ -259,24 +259,13 @@ export const NotificationTable: React.FC = () => {
   };
 
   const handleViewDetails = (notif: SystemNotification) => {
-    const reqId = notif.requestId;
-    if (!reqId) {
+    const targetPath = getNotificationTargetPath(notif.requestId, notif.title, notif.type);
+    if (!targetPath) {
       toast.info("No linked request found for this notification.");
       return;
     }
 
-    const isApprovalRelated =
-      notif.type?.toLowerCase().includes("approval required") ||
-      notif.type?.toLowerCase().includes("referral request") ||
-      notif.title?.toLowerCase().includes("approval") ||
-      notif.title?.toLowerCase().includes("delegated") ||
-      notif.title?.toLowerCase().includes("clarification needed");
-
-    if (isApprovalRelated) {
-      navigate(`/approvals/${reqId}`);
-    } else {
-      navigate(`/my-request/${reqId}`);
-    }
+    navigate(targetPath);
   };
 
   // Filter list by tab and search query
@@ -394,7 +383,10 @@ export const NotificationTable: React.FC = () => {
           if (actions.length === 0) return null;
 
           return (
-            <div className="flex items-center justify-center w-full">
+            <div
+              className="flex items-center justify-center w-full"
+              onClick={(e) => e.stopPropagation()}
+            >
               <ActionMenu item={n} actions={actions} />
             </div>
           );
@@ -482,6 +474,7 @@ export const NotificationTable: React.FC = () => {
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
           cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
+          onRowClick={handleViewDetails}
           rowClassName={(row) =>
             !row.read
               ? "bg-blue-50/40 hover:bg-blue-50/60 transition"

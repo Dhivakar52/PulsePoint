@@ -729,19 +729,35 @@ export default function SelfNominationComponent() {
   const handleProcessFiles = async (fileList: FileList | File[]) => {
     if (isUploadingFiles) return;
     const uploaded = Array.from(fileList);
-    if (files.length + uploaded.length > 4) {
-      toast.error('You can upload a maximum of 4 files.');
-      return;
-    }
+    const isCreateRequest = !isModifyMode;
+    const maxFileSizeBytes = isCreateRequest ? 2 * 1024 * 1024 : 10 * 1024 * 1024;
 
+    let hasOversizedFile = false;
     const validFiles = uploaded.filter((file) => {
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(`File ${file.name} exceeds 10MB limit.`);
+      if (file.size > maxFileSizeBytes) {
+        if (!isCreateRequest) {
+          toast.error(`File ${file.name} exceeds 10MB limit.`);
+        }
+        hasOversizedFile = true;
         return false;
       }
       return true;
     });
+
+    if (hasOversizedFile && isCreateRequest) {
+      const sizeError = 'Each file must not exceed 2 MB.';
+      setErrors((prev) => ({ ...prev, files: sizeError }));
+      toast.error(sizeError);
+    } else {
+      setErrors((prev) => ({ ...prev, files: '' }));
+    }
+
     if (validFiles.length === 0) return;
+
+    if (files.length + validFiles.length > 4) {
+      toast.error('You can upload a maximum of 4 files.');
+      return;
+    }
 
     setIsUploadingFiles(true);
     try {
@@ -1606,7 +1622,7 @@ export default function SelfNominationComponent() {
                   Click to browse or drag and drop supporting documentation
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Accepts PDF, Excel, Word, CSV, and image files up to 10 MB each.
+                  Accepts PDF, Excel, Word, CSV, and image files up to {isModifyMode ? '10 MB' : '2 MB'} each.
                 </p>
                 <input
                   ref={fileInputRef}
@@ -1620,6 +1636,7 @@ export default function SelfNominationComponent() {
                   }}
                 />
               </div>
+              {errors.files && <p className="text-[11px] text-rose-600 mt-1.5">{errors.files}</p>}
 
               {/* Uploaded File List */}
               {files.length > 0 && (

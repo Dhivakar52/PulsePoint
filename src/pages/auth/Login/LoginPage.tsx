@@ -317,10 +317,10 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         {/* Center Promotional Graphic and Copy */}
         <div className="relative z-10 my-auto py-10 sm:py-16">
           <h1 className="text-3xl sm:text-4xl lg:text-[40px] font-bold text-white tracking-tight leading-tight mb-4">
-            Welcome to the Easy Approve <br className="hidden sm:inline" />
+            Welcome to  Sameeksha <br className="hidden sm:inline" />
           </h1>
           <p className="text-sm sm:text-base text-white/90 leading-relaxed max-w-lg font-normal">
-            Discover, manage, and streamline approvals with EasyApprove.
+            Discover, manage, and streamline approvals with Sameeksha. <br />
             Submit requests, track approval progress, collaborate with
             approvers, and simplify your organization's approval workflow
             — all in one place.

@@ -128,21 +128,21 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-          <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-slate-500">
-              Sample OTP (<span className="font-mono font-semibold text-slate-700">123456</span>) &bull; Valid for {OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES} minutes &bull; Do not share your OTP with anyone. Read-only preview (no email sent).
-            </p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
+        <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-slate-500">
+            Sample OTP (<span className="font-mono font-semibold text-slate-700">123456</span>) &bull; Valid for {OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES} minutes &bull; Do not share your OTP with anyone. Read-only preview (no email sent).
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+          >
+            Close
+          </button>
         </div>
       </div>
-      );
+    </div>
+  );
 };
 
-      export default OtpEmailPreviewModal;
+export default OtpEmailPreviewModal;

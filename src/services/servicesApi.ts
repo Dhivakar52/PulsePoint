@@ -1223,8 +1223,27 @@ export const saveRequestActions = async (
             }
         );
 
+        console.log('[TEMP REASSIGN DEBUG] saveRequestActions response:', {
+            actionTypeID,
+            status: response.status,
+            statusText: response.statusText,
+            dataType: typeof response.data,
+            data: response.data,
+        });
+
+        if (response.status < 200 || response.status >= 300) {
+            throw new Error(`Request action failed with status ${response.status}.`);
+        }
+
         return response.data;
     } catch (error) {
+        const axiosErr = error as { response?: { status?: number; data?: unknown }; message?: string };
+        console.error('[TEMP REASSIGN DEBUG] Save Request Actions Catch:', {
+            actionTypeID,
+            status: axiosErr?.response?.status,
+            responseData: axiosErr?.response?.data,
+            message: axiosErr?.message ?? error,
+        });
         console.error('Save Request Actions Error:', error);
         throw error;
     }
@@ -1353,6 +1372,31 @@ export interface NotificationLogItem {
     CreatedAt?: string;
     [key: string]: unknown;
 }
+
+/**
+ * Resolves the target route (/approvals/:id vs /my-request/:id) from notification metadata.
+ */
+export const getNotificationTargetPath = (
+    requestId: unknown,
+    title?: string,
+    type?: string
+): string | null => {
+    const parsedId = Number(requestId);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        return null;
+    }
+
+    const normalizedType = String(type ?? '').toLowerCase();
+    const normalizedTitle = String(title ?? '').toLowerCase();
+    const isApprovalRelated =
+        normalizedType.includes('approval required') ||
+        normalizedType.includes('referral request') ||
+        normalizedTitle.includes('approval') ||
+        normalizedTitle.includes('delegated') ||
+        normalizedTitle.includes('clarification needed');
+
+    return isApprovalRelated ? `/approvals/${parsedId}` : `/my-request/${parsedId}`;
+};
 
 export interface NotificationLogParams extends PaginationParams {
     notificationID?: number;

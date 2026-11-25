@@ -14,6 +14,7 @@ import CustomPanel from '../common/CustomPanel';
 import HeaderEmailPreview, { type EmailPreviewRecord } from './HeaderEmailPreview';
 import {
   fetchNotificationLog,
+  getNotificationTargetPath,
   parseApiResponse,
   type NotificationLogItem,
 } from '../services/servicesApi';
@@ -410,17 +411,37 @@ export const Header: React.FC<HeaderProps> = ({
                     (item.CreatedAt ? new Date(item.CreatedAt).toLocaleDateString() : '');
                   const reqId = Number(item.RequestID);
                   const hasValidRequestId = Number.isInteger(reqId) && reqId > 0;
+                  const notificationType =
+                    typeof item.NotificationType === 'string'
+                      ? item.NotificationType
+                      : typeof item.Type === 'string'
+                        ? item.Type
+                        : undefined;
+                  const targetPath = getNotificationTargetPath(
+                    reqId,
+                    item.Title,
+                    notificationType
+                  );
+
+                  const handleNotificationClick = () => {
+                    if (!targetPath) return;
+                    navigate(targetPath);
+                    setIsNotificationOpen(false);
+                  };
 
                   return (
                     <div
                       key={item.NotificationID || idx}
-                      onClick={() => {
-                        if (hasValidRequestId) {
-                          navigate(`/my-request/${reqId}`);
+                      role="button"
+                      tabIndex={targetPath ? 0 : undefined}
+                      onClick={handleNotificationClick}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleNotificationClick();
                         }
-                        setIsNotificationOpen(false);
                       }}
-                      className={`flex items-start gap-3 p-4 transition-colors cursor-pointer ${read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                      className={`flex items-start gap-3 p-4 transition-colors ${targetPath ? 'cursor-pointer' : 'cursor-default'} ${read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
                         }`}
                     >
                       {/* Status dot */}

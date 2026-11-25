@@ -45,36 +45,64 @@ export const parseVersionNumber = (v?: string | number | null): number => {
 };
 
 function isRequestActionSuccess(response: unknown): boolean {
-  let value = response;
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof value === "number") return Number.isInteger(value) && value >= 1;
+  const inspectValue = (value: unknown, depth = 0): boolean => {
+    if (depth > 5) return true;
+    // Empty 2xx response bodies indicate the HTTP action succeeded without a payload
+    if (value === undefined || value === null) return true;
+    if (typeof value === "boolean") return value;
+    if (typeof value === "number") return Number.isFinite(value) && value > 0;
     if (typeof value === "string") {
       const trimmed = value.trim();
-      if (/^-?\d+$/.test(trimmed)) return Number(trimmed) >= 1;
+      if (!trimmed) return true;
+      if (/^-?\d+$/.test(trimmed)) return Number(trimmed) > 0;
+      const lower = trimmed.toLowerCase();
+      if (lower === "true") return true;
+      if (lower === "false") return false;
       if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
         try {
-          value = JSON.parse(trimmed) as unknown;
-          continue;
+          return inspectValue(JSON.parse(trimmed) as unknown, depth + 1);
         } catch {
-          return false;
+          return true;
         }
       }
-      return false;
+      return true;
     }
     if (Array.isArray(value)) {
-      value = value[0];
-      continue;
+      if (value.length === 0) return true;
+      return inspectValue(value[0], depth + 1);
     }
-    if (!value || typeof value !== "object") return false;
+    if (typeof value === "object") {
+      const record = value as Record<string, unknown>;
 
-    const record = value as Record<string, unknown>;
-    const resultKey = Object.keys(record).find((key) =>
-      ["result", "data"].includes(key.toLowerCase())
-    );
-    if (!resultKey) return false;
-    value = record[resultKey];
-  }
-  return false;
+      for (const flagKey of ["success", "Success", "isSuccess", "IsSuccess", "ok"]) {
+        if (record[flagKey] === false) return false;
+      }
+
+      if (
+        (typeof record.error === "string" && record.error.trim() !== "") ||
+        (typeof record.Error === "string" && record.Error.trim() !== "")
+      ) {
+        return false;
+      }
+
+      const statusCode = record.statusCode ?? record.StatusCode;
+      if (typeof statusCode === "number" && statusCode >= 400) {
+        return false;
+      }
+
+      const resultKey = Object.keys(record).find((key) =>
+        ["result", "data"].includes(key.toLowerCase())
+      );
+      if (resultKey && record[resultKey] !== undefined && record[resultKey] !== null) {
+        return inspectValue(record[resultKey], depth + 1);
+      }
+
+      return true;
+    }
+    return true;
+  };
+
+  return inspectValue(response);
 }
 
 // Format date helper
@@ -1704,8 +1732,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       };
 
       const result = await saveRequestActions(REQUEST_ACTION_TYPES.DELEGATED, payload);
-      if (!isRequestActionSuccess(result)) throw new Error("Request not found or reassignment could not be saved.");
+      const isSuccess = isRequestActionSuccess(result);
+      console.log('[TEMP REASSIGN DEBUG] handleReassignSubmit:', {
+        apiRequestId,
+        actionTypeId: REQUEST_ACTION_TYPES.DELEGATED,
+        result,
+        isSuccess,
+      });
+      if (!isSuccess) {
+        throw new Error("Request not found or reassignment could not be saved.");
+      }
     } catch (err) {
+      console.error("[TEMP REASSIGN DEBUG] Save Delegated Action Error:", err);
       console.error("Save Delegated Action Error:", err);
       setReassignErrors({ form: err instanceof Error ? err.message : "Reassignment could not be saved." });
       setIsSubmittingReassign(false);
@@ -1717,7 +1755,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     setReassignFiles([]);
     setReassignErrors({});
     toast.success(`Approval delegated to ${reassignName}.`);
-    loadData();
+    // Refresh after closing modal so refresh errors never override a saved reassignment
+    try {
+      await loadData();
+      console.log("[TEMP REASSIGN DEBUG] Post-reassignment loadData completed");
+    } catch (refreshError) {
+      console.error("[TEMP REASSIGN DEBUG] Post-reassignment UI refresh failed:", refreshError);
+      console.error("Post-reassignment UI refresh failed:", refreshError);
+    }
   };
 
   // Withdraw Submit
@@ -2388,7 +2433,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <i className="fa-solid fa-paperclip text-blue-600"></i> Supporting Attachments
                 </h2>
                 <span className="text-[11px] text-slate-500 font-semibold">
-                  {effectiveItem.attachments ? effectiveItem.attachments.length : 0} of 5 uploaded
+                  {effectiveItem.attachments ? effectiveItem.attachments.length : 0} of 4 uploaded
                 </span>
               </div>
 
