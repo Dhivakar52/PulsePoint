@@ -125,11 +125,11 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
             <Filter className="h-3.5 w-3.5 text-slate-500" />
             <span>Filter</span>
             {activeFilterCount && activeFilterCount > 0 ? (
-              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                 {activeFilterCount}
               </span>
             ) : hasActiveFilters ? (
-              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
             ) : null}
           </button>
         )}
@@ -151,11 +151,11 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
               <SlidersHorizontal className="h-4 w-4" />
               {/* <span>Actions</span> */}
               {activeFilterCount && activeFilterCount > 0 ? (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                   {activeFilterCount}
                 </span>
               ) : hasActiveFilters ? (
-                <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
               ) : null}
             </button>
 
@@ -180,11 +180,11 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
                     <Filter className="w-4 h-4 text-slate-500" />
                     {/* <span>Filter</span> */}
                     {activeFilterCount && activeFilterCount > 0 ? (
-                      <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                      <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                         {activeFilterCount}
                       </span>
                     ) : hasActiveFilters ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
                     ) : null}
                   </button>
                 )}
@@ -236,7 +236,7 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
           <button
             type="button"
             onClick={onAdd}
-            className="h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center justify-center shadow-xs transition-colors"
+            className="h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center justify-center shadow-xs transition-colors"
             title={addTitle}
             aria-label={addTitle}
           >
@@ -252,7 +252,7 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
             onClick={btn.onClick}
             className={
               btn.className ||
-              "h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-blue-600 hover:bg-blue-700 rounded-md flex items-center justify-center shadow-xs transition-colors"
+              "h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-blue-700 rounded-md flex items-center justify-center shadow-xs transition-colors"
             }
             title={btn.title}
             aria-label={btn.title}

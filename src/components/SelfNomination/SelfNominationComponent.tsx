@@ -246,8 +246,8 @@ export default function SelfNominationComponent() {
 
   // Handle selecting a user from To search results
   const handleSelectToUser = (user: { UserID: number; UserName: string; Email: string; TenantName?: string }) => {
-    // Display selected user's name in To field
-    setToInput(user.UserName);
+    // Display only selected user's email in To field
+    setToInput(user.Email);
     // Store recipient UserID separately
     setToUserID(user.UserID);
     // Mark recipient as valid
@@ -279,7 +279,7 @@ export default function SelfNominationComponent() {
         const users = parseApiResponse<Record<string, unknown>>(response)
           .map((user) => {
             const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
-            const directEmail = String(user.Email ?? user.email ?? '').trim();
+            const directEmail = String(user.Email ?? user.email ?? user.UserEmail ?? user.userEmail ?? '').trim();
             const emailFromUserName =
               userName.match(/<([^>]+)>/)?.[1] ||
               userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
@@ -291,7 +291,7 @@ export default function SelfNominationComponent() {
               TenantName: String(user.TenantName ?? user.tenantName ?? ''),
             };
           })
-          .filter((user) => user.UserID > 0 && user.UserName.trim() !== '');
+          .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
 
         setToSearchResults(users);
       } catch (error) {
@@ -1235,13 +1235,12 @@ export default function SelfNominationComponent() {
                     if (toSearchResults.length > 0) setIsToDropdownOpen(true);
                   }}
                   placeholder="Search recipient by name or email (e.g. Karthik)..."
-                  className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${
-                    errors.to
-                      ? 'border-rose-400 focus:ring-rose-200'
-                      : isToValid
+                  className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.to
+                    ? 'border-rose-400 focus:ring-rose-200'
+                    : isToValid
                       ? 'border-emerald-500 focus:border-emerald-600 focus:ring-emerald-500/20'
                       : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                  }`}
+                    }`}
                 />
                 {isSearchingTo && (
                   <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -1263,21 +1262,9 @@ export default function SelfNominationComponent() {
                       key={`to-user-${user.UserID}`}
                       type="button"
                       onClick={() => handleSelectToUser(user)}
-                      className="w-full text-left px-3 py-2 hover:bg-emerald-50 focus:bg-emerald-50 focus:outline-none transition cursor-pointer flex flex-col border-b border-slate-50 last:border-0"
+                      className="w-full text-left px-3 py-2 hover:bg-emerald-50 focus:bg-emerald-50 focus:outline-none transition cursor-pointer flex items-center border-b border-slate-50 last:border-0"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-800">{user.UserName}</span>
-                        {user.TenantName && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-                            {user.TenantName}
-                          </span>
-                        )}
-                      </div>
-                      {user.Email && (
-                        <span className="text-[11px] text-slate-500 font-mono mt-0.5">
-                          {user.Email}
-                        </span>
-                      )}
+                      <span className="font-medium text-slate-800">{user.Email}</span>
                     </button>
                   ))}
                 </div>

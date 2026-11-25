@@ -8,11 +8,19 @@
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-html, body {
+html,
+body {
   font-family: var(--font-sans) !important;
 }
 
-button, input, select, textarea, table, th, td, [class*="radix"] {
+button,
+input,
+select,
+textarea,
+table,
+th,
+td,
+[class*="radix"] {
   font-family: inherit;
 }
 
@@ -24,13 +32,18 @@ button, input, select, textarea, table, th, td, [class*="radix"] {
   border-color: #00000033 !important;
 }
 
-.btn-theme{
-    background: linear-gradient(90deg, rgb(8, 128, 94) 16%, rgb(24, 97, 174) 100%);
-    border-left: 4px solid white;
-    color: white;
-    border-radius: 9px;
+.btn-theme {
+  background: linear-gradient(90deg, rgb(8, 128, 94) 16%, rgb(24, 97, 174) 100%);
+  border-left: 4px solid white;
+  color: white;
+  border-radius: 9px;
 }
 
-table td{
+table td {
   font-size: 13px;
+}
+
+table th {
+  color: #ffff !important;
+  background-color: #047457 !important;
 }

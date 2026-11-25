@@ -232,7 +232,7 @@ const ApprovalPanel = ({
                 type="button"
                 disabled={isUpdating || nomination.status === "In Review"}
                 onClick={() => handleAction("In Review")}
-                className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="py-2 px-3 bg-emerald-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Clock size={15} /> Move to In Review
               </button>

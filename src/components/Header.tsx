@@ -238,7 +238,7 @@ export const Header: React.FC<HeaderProps> = ({
           title="View Sent Emails & Action Links"
         >
           <Send className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white shadow-xs">
+          <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-bold text-white shadow-xs">
             3
           </span>
         </button> */}
@@ -401,9 +401,8 @@ export const Header: React.FC<HeaderProps> = ({
                         }
                         setIsNotificationOpen(false);
                       }}
-                      className={`flex items-start gap-3 p-4 transition-colors cursor-pointer ${
-                        read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
-                      }`}
+                      className={`flex items-start gap-3 p-4 transition-colors cursor-pointer ${read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                        }`}
                     >
                       {/* Status dot */}
                       <div className="mt-1 shrink-0">
@@ -423,9 +422,8 @@ export const Header: React.FC<HeaderProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <p
-                            className={`text-xs truncate ${
-                              !read ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'
-                            }`}
+                            className={`text-xs truncate ${!read ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'
+                              }`}
                           >
                             {item.Title || 'Notification'}
                           </p>
@@ -445,9 +443,8 @@ export const Header: React.FC<HeaderProps> = ({
                             </span>
                           )}
                           <span
-                            className={`text-[10px] font-medium ${
-                              !read ? 'text-emerald-700' : 'text-slate-400'
-                            }`}
+                            className={`text-[10px] font-medium ${!read ? 'text-emerald-700' : 'text-slate-400'
+                              }`}
                           >
                             {!read ? 'Unread' : 'Read'}
                           </span>
