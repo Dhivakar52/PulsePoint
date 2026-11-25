@@ -12,21 +12,27 @@ interface OtpEmailPreviewModalProps {
 export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
   isOpen,
   onClose,
-  recipientEmail = 'dhiva@gmail.com',
+  recipientEmail = 'user@srmtech.com',
 }) => {
   const [deviceView, setDeviceView] = useState<'desktop' | 'mobile'>('desktop');
 
   if (!isOpen) return null;
 
-  const targetEmail = recipientEmail || 'dhiva@gmail.com';
+  const targetEmail = (recipientEmail || '').trim() || 'user@srmtech.com';
+  const safeTargetEmail = targetEmail
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-  // Render HTML template using safe placeholder representation (no actual secret OTP exposed)
+  // Render HTML template using clearly labelled sample OTP (never exposes real user OTP)
   const emailHtml = renderOtpEmail({
-    otp: '1 1 1 1',
+    otp: '1111',
     expiryMinutes: OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES,
-    email: targetEmail,
-    recipientEmail: targetEmail,
-    purpose: 'EasyApprove Online Access',
+    email: safeTargetEmail,
+    recipientEmail: safeTargetEmail,
+    purpose: OTP_EMAIL_CONFIG.DEFAULT_PURPOSE,
     supportEmail: OTP_EMAIL_CONFIG.SUPPORT_EMAIL,
   });
 
@@ -50,7 +56,7 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
                   OTP Email Template Preview
                 </h3>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  <ShieldCheck size={11} /> Template Preview Only
+                  <ShieldCheck size={11} /> Sample OTP: 123456 (Read-Only)
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
@@ -65,9 +71,8 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setDeviceView('desktop')}
-                className={`p-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1 ${
-                  deviceView === 'desktop' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'
-                }`}
+                className={`p-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1 ${deviceView === 'desktop' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'
+                  }`}
                 title="Desktop View"
               >
                 <Monitor size={14} />
@@ -75,9 +80,8 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={() => setDeviceView('mobile')}
-                className={`p-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1 ${
-                  deviceView === 'mobile' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'
-                }`}
+                className={`p-1.5 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1 ${deviceView === 'mobile' ? 'bg-white text-slate-900 shadow-xs' : 'hover:text-slate-900'
+                  }`}
                 title="Mobile View"
               >
                 <Smartphone size={14} />
@@ -99,11 +103,11 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
         <div className="px-5 py-2.5 bg-slate-100/70 border-b border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 truncate">
             <span className="font-semibold text-slate-800 truncate">
-              Subject: Verify Your Email — EasyApprove
+              Subject: Your OTP for Identity Verification — {OTP_EMAIL_CONFIG.APP_NAME}
             </span>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
-            <span>From: <strong>EasyApprove Security &lt;no-reply@srmtech.com&gt;</strong></span>
+            <span>From: <strong>{OTP_EMAIL_CONFIG.APP_NAME} &lt;no-reply@srmtech.com&gt;</strong></span>
             <span>To: <strong>{targetEmail}</strong></span>
           </div>
         </div>
@@ -111,9 +115,8 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
         {/* Email Body Iframe Preview */}
         <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-auto flex items-center justify-center">
           <div
-            className={`h-full bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden transition-all duration-200 ${
-              deviceView === 'mobile' ? 'w-[375px]' : 'w-full max-w-[620px]'
-            }`}
+            className={`h-full bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden transition-all duration-200 ${deviceView === 'mobile' ? 'w-[375px]' : 'w-full max-w-[620px]'
+              }`}
           >
             <iframe
               title="OTP Email Preview"
@@ -125,21 +128,21 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3 border-t border-slate-200 bg-white flex items-center justify-between">
-          <p className="text-[11px] text-slate-500">
-            * Opening this preview does not dispatch an email. Placeholders are dynamically populated in production.
-          </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
-          >
-            Close Preview
-          </button>
+          <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">
+              Sample OTP (<span className="font-mono font-semibold text-slate-700">123456</span>) &bull; Valid for {OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES} minutes &bull; Do not share your OTP with anyone. Read-only preview (no email sent).
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  );
+      );
 };
 
-export default OtpEmailPreviewModal;
+      export default OtpEmailPreviewModal;

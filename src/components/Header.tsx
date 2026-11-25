@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Bell,
+  Mail,
   PanelLeft,
   ChevronDown,
   LogOut,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import CustomPanel from '../common/CustomPanel';
+import HeaderEmailPreview, { type EmailPreviewRecord } from './HeaderEmailPreview';
 import {
   fetchNotificationLog,
   parseApiResponse,
@@ -59,6 +61,9 @@ export const Header: React.FC<HeaderProps> = ({
   onMobileMenuToggle,
 }) => {
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [isEmailPreviewOpen, setIsEmailPreviewOpen] = useState(false);
+  const [selectedEmailPreview, setSelectedEmailPreview] = useState<EmailPreviewRecord | null>(null);
+  const [emailRefreshKey, setEmailRefreshKey] = useState(0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<NotificationLogItem[]>([]);
@@ -227,6 +232,20 @@ export const Header: React.FC<HeaderProps> = ({
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}
+        </button>
+
+        {/* Email Preview */}
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedEmailPreview(null);
+            setIsEmailPreviewOpen(true);
+          }}
+          className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+          aria-label="Email Preview"
+          title="Email Preview"
+        >
+          <Mail className="h-4 w-4" />
         </button>
 
         {/* Email Outbox & Notification Center */}
@@ -455,6 +474,61 @@ export const Header: React.FC<HeaderProps> = ({
                 })}
               </div>
             )}
+          </CustomPanel>,
+          document.body
+        )}
+
+      {/* Email Preview CustomPanel */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <CustomPanel
+            isOpen={isEmailPreviewOpen}
+            title={selectedEmailPreview ? 'Email Content Preview' : 'Email Preview'}
+            onClose={() => {
+              setIsEmailPreviewOpen(false);
+              setSelectedEmailPreview(null);
+            }}
+            width={selectedEmailPreview ? '640px' : '480px'}
+            showFooter={true}
+            footer={
+              <div className="flex items-center justify-between">
+                {selectedEmailPreview ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmailPreview(null)}
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                  >
+                    &larr; Back to Emails
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEmailRefreshKey((k) => k + 1)}
+                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEmailPreviewOpen(false);
+                    setSelectedEmailPreview(null);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-100 transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            }
+          >
+            <HeaderEmailPreview
+              userId={userId}
+              isOpen={isEmailPreviewOpen}
+              selectedEmail={selectedEmailPreview}
+              onSelectEmail={setSelectedEmailPreview}
+              refreshKey={emailRefreshKey}
+            />
           </CustomPanel>,
           document.body
         )}

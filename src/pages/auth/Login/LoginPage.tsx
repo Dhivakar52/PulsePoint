@@ -559,9 +559,20 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                 <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 mb-4">
                   <ShieldCheck className="w-6 h-6 text-[#008744]" />
                 </div>
-                <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 mb-1.5">
-                  Verify your identity
-                </h2>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900">
+                    Verify your identity
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setIsEmailPreviewOpen(true)}
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#008744] transition cursor-pointer shrink-0"
+                    title="Preview OTP Email"
+                    aria-label="Preview OTP Email"
+                  >
+                    <Mail className="w-4 h-4" />
+                  </button>
+                </div>
                 <p className="text-sm text-slate-500 leading-relaxed">
                   Enter the 4-digit code sent to{" "}
                   <span className="font-semibold text-slate-800 break-all">{email}</span>

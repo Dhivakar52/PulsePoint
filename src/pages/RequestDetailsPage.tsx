@@ -508,7 +508,8 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
 
   const rawAmount = getValue("ExpectedAmount", "Amount");
   const rawAllocatedAmount = getValue("AllocatedAmount", "AmountBudgeted", "BudgetAllocated");
-  const rawVersion = Number(getValue("Version", "VersionNo"));
+  const rawVersionNo = String(getValue("VersionNo") ?? "");
+  const rawVersion = Number(getValue("Version")) || (rawVersionNo ? parseVersionNumber(rawVersionNo) : 0);
   const ccRecords = getApiArray(root, "CCDetails", "RequestCC", "RequestCc");
   const ccEmail = ccRecords
     .map((item) => item && typeof item === "object"
@@ -577,6 +578,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     submittedAt: String(getValue("SubmissionDate", "SubmittedAt") ?? ""),
     updatedAt: String(getValue("UpdatedAt", "ModifiedDate") ?? ""),
     version: rawVersion > 0 ? rawVersion : undefined,
+    versionNo: rawVersionNo || (rawVersion > 0 ? `Version-${rawVersion}` : undefined),
     attachments,
     supportingDocuments: attachments,
     statusAttachments,
@@ -781,6 +783,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Dynamic Request Versions from /api/requestversion/{userid}/{requestid}
   const [versionsList, setVersionsList] = useState<RequestVersionItem[]>([]);
   const [selectedVersionNo, setSelectedVersionNo] = useState<string | null>(null);
+  const versionFetchIdRef = useRef(0);
 
   // Sorted versions in descending order: Version-3, Version-2, Version-1
   const sortedVersions = useMemo(() => {
@@ -792,17 +795,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     });
   }, [versionsList]);
 
-  // Display versions list for dropdown
-  const displayVersions = useMemo(() => {
-    if (sortedVersions.length > 0) return sortedVersions;
-    const defaultVersionNo = req?.version ? `Version-${req.version}` : "Version-1";
-    return [{ VersionNo: defaultVersionNo, RequestJSON: {} as Record<string, unknown> }];
-  }, [sortedVersions, req?.version]);
-
-  // Latest version is the top item in descending sort
+  // The request endpoint contains the latest data; the version endpoint contains historical snapshots.
   const latestVersionNo = useMemo(() => {
-    return sortedVersions[0]?.VersionNo || displayVersions[0]?.VersionNo || "Version-1";
-  }, [sortedVersions, displayVersions]);
+    return req?.versionNo || (req?.version ? `Version-${req.version}` : sortedVersions[0]?.VersionNo || "Version-1");
+  }, [req?.versionNo, req?.version, sortedVersions]);
+
+  // Include the latest request version even when it is not present in the historical version API response.
+  const displayVersions = useMemo(() => {
+    const hasLatestVersion = sortedVersions.some((version) => version.VersionNo === latestVersionNo);
+    const versions = hasLatestVersion || !req
+      ? sortedVersions
+      : [...sortedVersions, { VersionNo: latestVersionNo, RequestJSON: {} }];
+    if (versions.length === 0) {
+      return [{ VersionNo: latestVersionNo, RequestJSON: {} as Record<string, unknown> }];
+    }
+    return [...versions].sort((a, b) => parseVersionNumber(b.VersionNo) - parseVersionNumber(a.VersionNo));
+  }, [sortedVersions, latestVersionNo, req]);
 
   // Current selected VersionNo (defaults to latest)
   const currentSelectedVersionNo = useMemo(() => {
@@ -823,6 +831,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Active version snapshot data based on selected version's RequestJSON
   const activeData = useMemo(() => {
     if (!req) return null;
+    if (currentSelectedVersionNo === latestVersionNo) return req;
     if (versionsList.length === 0) return req;
 
     const matchedVersion = versionsList.find((v) => v.VersionNo === currentSelectedVersionNo);
@@ -935,7 +944,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       version: versionNum,
       versionNo: matchedVersion.VersionNo,
     };
-  }, [req, versionsList, currentSelectedVersionNo]);
+  }, [req, versionsList, currentSelectedVersionNo, latestVersionNo]);
 
   // Previous version snapshot for strikethrough comparison
   const prevVersionData = useMemo(() => {
@@ -1134,6 +1143,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     (!location.pathname.startsWith("/my-request") && !location.pathname.startsWith("/my-nominations") && mode !== "my-requests");
 
   const loadData = useCallback(async () => {
+    versionFetchIdRef.current += 1;
     if (isMountedRef.current) {
       setLoading(true);
       setReq(null);
@@ -1186,10 +1196,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         });
         if (isMountedRef.current) {
           setVersionsList(sorted);
-          setSelectedVersionNo(sorted[0].VersionNo);
+          setSelectedVersionNo(item?.versionNo || sorted[0].VersionNo);
         }
       } else if (isMountedRef.current) {
         setVersionsList([]);
+        setSelectedVersionNo(item?.versionNo || null);
       }
     } catch (error) {
       console.error("Failed to fetch request details:", error);
@@ -1201,6 +1212,63 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       if (isMountedRef.current) setLoading(false);
     }
   }, [id, storeUserId, refreshRequestComments]);
+
+  const handleVersionChange = async (versionNo: string) => {
+    setSelectedVersionNo(versionNo);
+    const fetchId = ++versionFetchIdRef.current;
+    const requestId = Number(id);
+    const userId = Number(storeUserId || 0);
+
+    if (!Number.isInteger(requestId) || requestId <= 0 || !Number.isInteger(userId) || userId <= 0) {
+      console.error("Cannot fetch request version without valid request and user IDs.");
+      toast.error("Unable to load the selected request version.");
+      return;
+    }
+
+    if (versionNo === latestVersionNo) {
+      try {
+        const response = await fetchRequests(userId, requestId);
+        const latestRequest = mapRequestDetails(response, requestId);
+        if (!latestRequest) {
+          throw new Error("The server did not return the latest request.");
+        }
+        if (!isMountedRef.current || fetchId !== versionFetchIdRef.current) return;
+
+        setReq((current) => ({
+          ...latestRequest,
+          comments: current?.comments ?? latestRequest.comments,
+          timeline: current?.timeline ?? latestRequest.timeline,
+        }));
+        setSelectedVersionNo(latestRequest.versionNo || versionNo);
+      } catch (error) {
+        console.error("Failed to fetch the latest request:", error);
+        if (isMountedRef.current && fetchId === versionFetchIdRef.current) {
+          toast.error("Unable to load the latest request.");
+        }
+      }
+      return;
+    }
+
+    try {
+      const response = await fetchRequestVersions(userId, requestId, versionNo);
+      const selectedVersion = parseApiResponse<RequestVersionItem>(response)
+        .find((version) => version.VersionNo === versionNo);
+
+      if (!selectedVersion) {
+        throw new Error(`The server did not return ${versionNo}.`);
+      }
+      if (!isMountedRef.current || fetchId !== versionFetchIdRef.current) return;
+
+      setVersionsList((current) => current.map((version) => (
+        version.VersionNo === versionNo ? selectedVersion : version
+      )));
+    } catch (error) {
+      console.error(`Failed to fetch request version ${versionNo}:`, error);
+      if (isMountedRef.current && fetchId === versionFetchIdRef.current) {
+        toast.error("Unable to load the selected request version.");
+      }
+    }
+  };
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1826,7 +1894,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   id="version-select"
                   aria-label="Version"
                   value={currentSelectedVersionNo}
-                  onChange={(e) => setSelectedVersionNo(e.target.value)}
+                  onChange={(e) => void handleVersionChange(e.target.value)}
                   className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer pr-4 appearance-none"
                 >
                   {displayVersions.map((v) => (
