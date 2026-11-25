@@ -1923,7 +1923,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <>
                     <button
                       type="button"
-                      onClick={() => navigate(`/modify/${req.RequestID || req.id}`)}
+                      onClick={handleStartModify}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
                     >
                       <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v

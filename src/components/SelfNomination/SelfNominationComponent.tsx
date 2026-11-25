@@ -69,8 +69,6 @@ export default function SelfNominationComponent() {
     Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>
   >([]);
   const [isSearchingTo, setIsSearchingTo] = useState(false);
-  const [isToDropdownOpen, setIsToDropdownOpen] = useState(false);
-  const toContainerRef = useRef<HTMLDivElement>(null);
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
@@ -219,48 +217,23 @@ export default function SelfNominationComponent() {
     }
   }, [budgetOptions, budgeted, budgetedID]);
 
-  // Click outside to close To suggestions dropdown
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (toContainerRef.current && !toContainerRef.current.contains(event.target as Node)) {
-        setIsToDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, []);
-
   // Handle typing in To field
   const handleToInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setToInput(val);
     setToSearchText(val);
-    // Clearing or changing the To field resets the previous selected recipient ID
-    setToUserID(0);
-    setIsToValid(false);
-    setIsToDropdownOpen(true);
-    if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
-  };
-
-  // Handle selecting a user from To search results
-  const handleSelectToUser = (user: { UserID: number; UserName: string; Email: string; TenantName?: string }) => {
-    // Display only selected user's email in To field
-    setToInput(user.Email);
-    // Store recipient UserID separately
-    setToUserID(user.UserID);
-    // Mark recipient as valid
-    setIsToValid(true);
-    setIsToDropdownOpen(false);
-    setToSearchResults([]);
+    const selectedUser = toSearchResults.find(
+      (user) => user.Email.toLowerCase() === val.trim().toLowerCase()
+    );
+    setToUserID(selectedUser?.UserID || 0);
+    setIsToValid(Boolean(selectedUser));
     if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
   };
 
   // Debounced recipient search for To field
   useEffect(() => {
     const query = toSearchText.trim();
-    if (query.length < 2) {
+    if (!group || query.length < 2) {
       setToSearchResults([]);
       setIsSearchingTo(false);
       return;
@@ -274,6 +247,7 @@ export default function SelfNominationComponent() {
           searchText: query,
           pageNo: 1,
           recordCount: 100,
+          tenantID: group ? Number(group) : undefined,
         });
         if (!isMounted) return;
         const users = parseApiResponse<Record<string, unknown>>(response)
@@ -306,12 +280,12 @@ export default function SelfNominationComponent() {
       isMounted = false;
       window.clearTimeout(timer);
     };
-  }, [toSearchText]);
+  }, [toSearchText, group]);
 
   // Debounced search for CC field
   useEffect(() => {
     const searchText = ccSearchText.trim();
-    if (searchText.length < 2) {
+    if (!group || searchText.length < 2) {
       setUsersCCList([]);
       return;
     }
@@ -323,6 +297,7 @@ export default function SelfNominationComponent() {
           searchText,
           pageNo: 1,
           recordCount: 100,
+          tenantID: group ? Number(group) : undefined,
         });
         if (!isMounted) return;
         const users = parseApiResponse<Record<string, unknown>>(response).map((user) => {
@@ -349,7 +324,7 @@ export default function SelfNominationComponent() {
       isMounted = false;
       window.clearTimeout(timer);
     };
-  }, [ccSearchText]);
+  }, [ccSearchText, group]);
 
   // Filter approvers/users based on selected group (Dependent Dropdown logic)
   const filteredUsers = useMemo(() => {
@@ -367,7 +342,6 @@ export default function SelfNominationComponent() {
       setToUserID(0);
       setIsToValid(false);
       setToSearchResults([]);
-      setIsToDropdownOpen(false);
       setDeadline(getMinDeadlineDate(2));
       setCcEmails([]);
       setCcUsers([]);
@@ -445,6 +419,9 @@ export default function SelfNominationComponent() {
           return undefined;
         };
 
+        const versionNo = String(getValue('VersionNo', 'versionNo') ?? '');
+        const parsedVersion = Number(versionNo.match(/\d+/)?.[0] ?? 1);
+        const version = Number.isInteger(parsedVersion) && parsedVersion > 0 ? parsedVersion : 1;
         const requestCategoryId = Number(getValue('RequestCategoryID', 'CategoryID', 'categoryID', 'categoryId') ?? 0);
         const budgetedId = Number(getValue('BudgetedID', 'budgetedID', 'budgetedId') ?? 0);
         const reassignmentResponse =
@@ -502,6 +479,8 @@ export default function SelfNominationComponent() {
           managerEmail: assignedEmail,
           RequestID: requestId,
           RequestCategoryID: requestCategoryId,
+          version,
+          versionNo,
         });
 
         setGroupName(tenantName);
@@ -657,6 +636,7 @@ export default function SelfNominationComponent() {
               searchText: part,
               pageNo: 1,
               recordCount: 100,
+              tenantID: group ? Number(group) : undefined,
             });
             const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
               .map((user) => {
@@ -978,6 +958,9 @@ export default function SelfNominationComponent() {
       const apiPayload: SaveRequestModel = {
         Request: {
           ...(apiRequestID ? { RequestID: apiRequestID } : {}),
+          ...(apiRequestID
+            ? { VersionNo: editReq?.versionNo }
+            : {}),
           RequestedBy: storedUserID,
           AssignedTo: toUserID,
           Group: effectiveGroupName,
@@ -1220,7 +1203,7 @@ export default function SelfNominationComponent() {
             </div>
 
             {/* 2. To */}
-            <div ref={toContainerRef} className="relative">
+            <div className="relative">
               <label htmlFor="f-to" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 To <span className="text-rose-500">*</span>
               </label>
@@ -1229,11 +1212,10 @@ export default function SelfNominationComponent() {
                   id="f-to"
                   type="text"
                   autoComplete="off"
+                  list="to-suggestions"
                   value={toInput}
                   onChange={handleToInputChange}
-                  onFocus={() => {
-                    if (toSearchResults.length > 0) setIsToDropdownOpen(true);
-                  }}
+                  disabled={!group}
                   placeholder="Search recipient by name or email (e.g. Karthik)..."
                   className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.to
                     ? 'border-rose-400 focus:ring-rose-200'
@@ -1253,29 +1235,13 @@ export default function SelfNominationComponent() {
                   </div>
                 )}
               </div>
-
-              {/* Suggestions Dropdown */}
-              {isToDropdownOpen && toSearchResults.length > 0 && (
-                <div className="absolute z-50 left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-lg bg-white border border-slate-200 shadow-xl py-1 text-xs">
-                  {toSearchResults.map((user) => (
-                    <button
-                      key={`to-user-${user.UserID}`}
-                      type="button"
-                      onClick={() => handleSelectToUser(user)}
-                      className="w-full text-left px-3 py-2 hover:bg-emerald-50 focus:bg-emerald-50 focus:outline-none transition cursor-pointer flex items-center border-b border-slate-50 last:border-0"
-                    >
-                      <span className="font-medium text-slate-800">{user.Email}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Empty Search Results Message */}
-              {isToDropdownOpen && !isSearchingTo && toSearchText.trim().length >= 2 && toSearchResults.length === 0 && (
-                <div className="absolute z-50 left-0 right-0 mt-1 p-3 rounded-lg bg-white border border-slate-200 shadow-lg text-center text-xs text-slate-500">
-                  No matching recipients found for &quot;{toSearchText.trim()}&quot;
-                </div>
-              )}
+              <datalist id="to-suggestions">
+                {toSearchResults.map((user) => (
+                  <option key={`to-${user.UserID}-${user.Email}`} value={user.Email}>
+                    {user.UserName} ({user.TenantName})
+                  </option>
+                ))}
+              </datalist>
 
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
@@ -1331,6 +1297,7 @@ export default function SelfNominationComponent() {
                   if (customCcInput.trim()) void addCustomCc();
                 }}
                 placeholder={ccEmails.length === 0 ? 'Type email and press Enter...' : 'Add more...'}
+                disabled={!group}
                 className="flex-1 min-w-[200px] text-xs outline-none bg-transparent py-1 px-1 text-slate-800 placeholder:text-slate-400"
               />
               <datalist id="cc-suggestions">
