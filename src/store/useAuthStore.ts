@@ -9,6 +9,7 @@ export interface AuthPayload {
   role: UserRole;
   userId?: number | null;
   roleId?: number | null;
+  roleName?: string | null;
   email?: string | null;
   name?: string | null;
 }
@@ -20,6 +21,7 @@ export interface AuthState {
   userRole: UserRole | null;
   userId: number | null;
   roleId: number | null;
+  roleName: string | null;
   userEmail: string | null;
   userName: string | null;
   isLoading: boolean;
@@ -39,6 +41,7 @@ export const useAuthStore = create<AuthState>()(
       userRole: null,
       userId: null,
       roleId: null,
+      roleName: null,
       userEmail: null,
       userName: null,
       isLoading: false,
@@ -49,6 +52,7 @@ export const useAuthStore = create<AuthState>()(
         role,
         userId = null,
         roleId = null,
+        roleName = null,
         email = null,
         name = null,
       }) =>
@@ -59,6 +63,7 @@ export const useAuthStore = create<AuthState>()(
           userRole: role || null,
           userId: userId != null ? Number(userId) : null,
           roleId: roleId != null ? Number(roleId) : null,
+          roleName: roleName || null,
           userEmail: email || null,
           userName: name || null,
           isLoading: false,
@@ -85,6 +90,7 @@ export const useAuthStore = create<AuthState>()(
           userRole: null,
           userId: null,
           roleId: null,
+          roleName: null,
           userEmail: null,
           userName: null,
           isLoading: false,
@@ -101,6 +107,7 @@ export const useAuthStore = create<AuthState>()(
         userRole: state.userRole,
         userId: state.userId,
         roleId: state.roleId,
+        roleName: state.roleName,
         userEmail: state.userEmail,
         userName: state.userName,
       }),

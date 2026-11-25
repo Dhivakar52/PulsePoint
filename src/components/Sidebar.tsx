@@ -9,10 +9,14 @@ import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
 import {
   fetchApprovalUsers,
   fetchNotificationLog,
+  fetchUsers,
   parseApiResponse,
+  type ApiUser,
   type RequestListItem,
 } from '../services/servicesApi';
 import { useAuthStore } from '../store/useAuthStore';
+import layoutLogo from '../assets/images/layout_logo.png';
+import treeLogo from '../assets/images/tree.png';
 
 type NotificationApiRecord = Record<string, unknown>;
 
@@ -37,12 +41,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navigate = useNavigate();
   const userRole = useAuthStore((state) => state.userRole);
   const roleId = useAuthStore((state) => state.roleId);
+  const storeRoleName = useAuthStore((state) => state.roleName);
   const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
   const userID = useAuthStore((state) => state.userId);
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
   const baseMenu = getFilteredMenu(userRole, roleId);
 
+  const [fetchedRoleName, setFetchedRoleName] = useState('');
   const [search] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(
     location.pathname.startsWith('/admin-setting') || location.pathname.startsWith('/profile-card')
@@ -108,6 +114,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [userID]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const currentUserID = Number(userID);
+    if (storeRoleName || !Number.isInteger(currentUserID) || currentUserID <= 0) {
+      setFetchedRoleName('');
+      return;
+    }
+
+    const loadUserRoleName = async () => {
+      try {
+        const res = await fetchUsers({
+          userID: currentUserID,
+          userActive: true,
+          pageNo: 1,
+          recordCount: 100,
+        });
+        if (cancelled) return;
+        const users = parseApiResponse<ApiUser>(res);
+        const matched = users.find((u) => Number(u.UserID) === currentUserID) || users[0];
+        const resolved = matched
+          ? String(matched.RoleName ?? getApiField(matched as NotificationApiRecord, 'RoleName') ?? '').trim()
+          : '';
+        if (resolved) {
+          setFetchedRoleName(resolved);
+        }
+      } catch (error) {
+        console.error('Unable to fetch user role name:', error);
+      }
+    };
+
+    void loadUserRoleName();
+    return () => {
+      cancelled = true;
+    };
+  }, [userID, storeRoleName]);
+
   const isSearching = search.trim().length > 0;
 
   // Search filtering matching reference pattern
@@ -143,6 +185,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return 'DU';
   };
 
+  const getUserDisplayRoleName = () => {
+    const dynamicRole = (storeRoleName || fetchedRoleName || '').trim();
+    if (dynamicRole) return dynamicRole;
+    if (userRole === 'admin') return 'Admin';
+    if (userRole === 'approver') return 'Approver';
+    return 'User';
+  };
+
   return (
     <>
       {/* Mobile backdrop */}
@@ -162,13 +212,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label="Primary Navigation"
       >
         {/* Header with target logo and toggle button */}
-        <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-white">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <img
-              alt="logo"
-              className="w-[106px] h-[40px] object-contain"
-              src="/assets/layout_logo-Bfzm-iBb.png"
-            />
+        <div
+          className={`h-16 border-b border-slate-200 flex items-center shrink-0 bg-white ${
+            showExpandedContent ? 'px-4 justify-between' : 'px-2 justify-center'
+          }`}
+        >
+          <div
+            className={`flex items-center overflow-hidden ${
+              showExpandedContent ? 'gap-3' : 'justify-center w-full'
+            }`}
+          >
+            {showExpandedContent ? (
+              <img
+                alt="logo"
+                className="w-[106px] max-w-full h-[40px] object-contain"
+                src={layoutLogo}
+              />
+            ) : (
+              <img
+                alt="logo"
+                className="w-9 h-9 max-w-full max-h-10 object-contain"
+                src={treeLogo}
+              />
+            )}
           </div>
 
           {/* Mobile close button */}
@@ -333,7 +399,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {userEmail}
                 </p>
                 <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-100 text-emerald-800">
-                  {userRole === 'admin' ? 'Administrator' : 'Employee'}
+                  {getUserDisplayRoleName()}
                 </span>
               </div>
             )}

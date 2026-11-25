@@ -233,6 +233,9 @@ export default function LoginPage({ setUserRole }: LoginProps) {
       }
 
       const refreshToken = response.refreshtoken || (response as any).refreshToken || (response as any).RefreshToken;
+      const roleName = String(
+        user.roleName ?? (user as Record<string, unknown>).RoleName ?? ""
+      ).trim();
 
       // Update Zustand Auth Store (No localStorage)
       setAuth({
@@ -241,6 +244,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         role,
         userId: user.userId,
         roleId: user.roleId,
+        roleName: roleName || null,
         email: user.email,
         name: user.fullName || user.userName || user.email,
       });
