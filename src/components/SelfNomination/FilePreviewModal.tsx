@@ -12,6 +12,7 @@ import {
   Maximize2,
   Minimize2,
   ExternalLink,
+  AlertCircle,
 } from 'lucide-react';
 import type { SupportingDocument } from '@/dataTypes/nomination';
 import { downloadUploadedFile, fetchUploadedFile } from '@/services/servicesApi';
@@ -25,20 +26,22 @@ export interface FilePreviewModalProps {
 type FileCategory = 'pdf' | 'image' | 'word' | 'excel' | 'other';
 
 const getFileCategory = (fileName: string, mimeType?: string): FileCategory => {
-  const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  const mime = (mimeType || '').toLowerCase();
+  const ext = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() || '' : '';
+  const mime = (mimeType || '').toLowerCase().trim();
 
-  if (ext === 'pdf' || mime === 'application/pdf') {
+  if (ext === 'pdf' || mime === 'application/pdf' || mime === 'pdf') {
     return 'pdf';
   }
   if (
     ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(ext) ||
+    ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(mime) ||
     mime.startsWith('image/')
   ) {
     return 'image';
   }
   if (
     ['doc', 'docx'].includes(ext) ||
+    ['doc', 'docx'].includes(mime) ||
     mime.includes('word') ||
     mime.includes('officedocument.wordprocessingml')
   ) {
@@ -46,6 +49,7 @@ const getFileCategory = (fileName: string, mimeType?: string): FileCategory => {
   }
   if (
     ['xls', 'xlsx', 'csv'].includes(ext) ||
+    ['xls', 'xlsx', 'csv'].includes(mime) ||
     mime.includes('excel') ||
     mime.includes('spreadsheetml') ||
     mime === 'text/csv'
@@ -78,7 +82,9 @@ const getCategoryIcon = (category: FileCategory) => {
 };
 
 const getCategoryBadgeLabel = (fileName: string, mimeType?: string): string => {
-  const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
+  const fileExt = fileName.includes('.') ? fileName.split('.').pop()?.toUpperCase() || '' : '';
+  const typeExt = mimeType ? mimeType.split('/').pop()?.toUpperCase() || '' : '';
+  const ext = fileExt || typeExt || 'FILE';
   const category = getFileCategory(fileName, mimeType);
   switch (category) {
     case 'pdf':
@@ -94,8 +100,53 @@ const getCategoryBadgeLabel = (fileName: string, mimeType?: string): string => {
   }
 };
 
+const buildAttachmentDownloadCandidates = (file: SupportingDocument) => {
+  const guid = file.fileNameGUID?.trim() || '';
+  const rawPath = (file.url || file.path || '').trim();
+  const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || '' : '';
+  const originalName = file.name?.trim() || '';
+
+  const primaryIdentifier = guid || pathFileName || rawPath || originalName;
+  const fallbacks: string[] = [];
+  if (guid && guid !== primaryIdentifier) fallbacks.push(guid);
+  if (pathFileName && pathFileName !== primaryIdentifier) fallbacks.push(pathFileName);
+  if (rawPath && rawPath !== primaryIdentifier) fallbacks.push(rawPath);
+  if (originalName && originalName !== primaryIdentifier) fallbacks.push(originalName);
+
+  if (primaryIdentifier && !primaryIdentifier.includes('.') && originalName.includes('.')) {
+    const ext = originalName.split('.').pop()?.trim();
+    if (ext) fallbacks.push(`${primaryIdentifier}.${ext}`);
+  }
+
+  return { primaryIdentifier, fallbacks };
+};
+
+const resolvePreviewMimeType = (fileName: string, fileType?: string, blobType?: string): string => {
+  const cleanBlobType = (blobType || '').toLowerCase().trim();
+  if (cleanBlobType && cleanBlobType !== 'application/octet-stream') {
+    return cleanBlobType;
+  }
+  const ext = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() || '' : '';
+  const typeToken = (fileType || '').toLowerCase().trim();
+  if (typeToken.includes('/')) return typeToken;
+  const effectiveExt = ext || typeToken;
+  const mimeMap: Record<string, string> = {
+    pdf: 'application/pdf',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+  };
+  return mimeMap[effectiveExt] || cleanBlobType;
+};
+
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClose }) => {
   const [objectUrl, setObjectUrl] = useState<string>('');
+  const [isLoadingPreview, setIsLoadingPreview] = useState<boolean>(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(100);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
@@ -103,36 +154,72 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
   useEffect(() => {
     if (!file) {
       setObjectUrl('');
+      setIsLoadingPreview(false);
+      setPreviewError(null);
       return;
     }
 
     let urlToRevoke = '';
     let isCancelled = false;
     setObjectUrl('');
+    setPreviewError(null);
 
     const loadFile = async () => {
-      if (file.fileNameGUID) {
-        try {
-          const blob = await fetchUploadedFile(file.fileNameGUID);
-          if (isCancelled) return;
-          urlToRevoke = URL.createObjectURL(blob);
-          setObjectUrl(urlToRevoke);
-        } catch (error) {
-          if (!isCancelled) {
-            console.error('Failed to fetch uploaded file preview:', error);
-            toast.error(error instanceof Error ? error.message : 'Unable to load file preview.');
-          }
-        }
-      } else if (file.rawFile) {
+      if (file.rawFile) {
         try {
           urlToRevoke = URL.createObjectURL(file.rawFile);
           setObjectUrl(urlToRevoke);
         } catch (error) {
           console.error('Failed to create object URL for file:', error);
-          setObjectUrl(file.dataUrl || file.url || '');
+          const fallbackUrl = file.dataUrl || file.url || '';
+          if (fallbackUrl) {
+            setObjectUrl(fallbackUrl);
+          } else {
+            setPreviewError('Unable to load file preview.');
+          }
         }
-      } else {
-        setObjectUrl(file.dataUrl || file.url || '');
+        return;
+      }
+
+      if (file.dataUrl) {
+        setObjectUrl(file.dataUrl);
+        return;
+      }
+
+      const rawUrl = (file.url || '').trim();
+      if (!file.fileNameGUID && (rawUrl.startsWith('blob:') || rawUrl.startsWith('data:'))) {
+        setObjectUrl(rawUrl);
+        return;
+      }
+
+      const { primaryIdentifier, fallbacks } = buildAttachmentDownloadCandidates(file);
+      if (!primaryIdentifier) {
+        setPreviewError('Attachment file information is missing.');
+        return;
+      }
+
+      setIsLoadingPreview(true);
+      try {
+        const rawBlob = await fetchUploadedFile(primaryIdentifier, fallbacks);
+        if (isCancelled) return;
+        const resolvedMime = resolvePreviewMimeType(file.name, file.type, rawBlob.type);
+        const previewBlob =
+          resolvedMime && rawBlob.type !== resolvedMime
+            ? new Blob([rawBlob], { type: resolvedMime })
+            : rawBlob;
+        urlToRevoke = URL.createObjectURL(previewBlob);
+        setObjectUrl(urlToRevoke);
+      } catch (error) {
+        if (!isCancelled) {
+          console.error('Failed to fetch uploaded file preview:', error);
+          const message = error instanceof Error ? error.message : 'Unable to load file preview.';
+          setPreviewError(message);
+          toast.error(message);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingPreview(false);
+        }
       }
     };
     void loadFile();
@@ -163,15 +250,22 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
 
   const category = getFileCategory(file.name, file.type);
   const badgeLabel = getCategoryBadgeLabel(file.name, file.type);
+  const { primaryIdentifier: downloadPrimaryIdentifier, fallbacks: downloadFallbacks } =
+    buildAttachmentDownloadCandidates(file);
+  const canDownload = Boolean(objectUrl || downloadPrimaryIdentifier);
 
   const handleZoomIn = () => setZoom((prev) => Math.min(prev + 25, 300));
   const handleZoomOut = () => setZoom((prev) => Math.max(prev - 25, 50));
   const handleResetZoom = () => setZoom(100);
 
   const handleDownload = async () => {
-    if (file.fileNameGUID) {
+    if (downloadPrimaryIdentifier && !file.rawFile && !file.dataUrl) {
       try {
-        await downloadUploadedFile(file.fileNameGUID, file.name);
+        await downloadUploadedFile(
+          downloadPrimaryIdentifier,
+          file.name || downloadPrimaryIdentifier,
+          downloadFallbacks
+        );
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Unable to download file.');
       }
@@ -234,7 +328,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
           {/* Action Toolbar */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Image Zoom Controls */}
-            {category === 'image' && (
+            {category === 'image' && objectUrl && !previewError && (
               <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 mr-1">
                 <button
                   type="button"
@@ -281,7 +375,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
             )}
 
             {/* Download Button */}
-            {objectUrl && (
+            {canDownload && (
               <button
                 type="button"
                 onClick={handleDownload}
@@ -323,7 +417,27 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
           {/* PDF Preview */}
           {category === 'pdf' && (
             <div className="w-full h-full flex flex-col items-center justify-center">
-              {objectUrl ? (
+              {previewError ? (
+                <div className="w-full max-w-md mx-auto p-6 sm:p-8 bg-white rounded-2xl border border-rose-200 shadow-md text-center space-y-4">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                    <AlertCircle className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h4 className="text-base font-bold text-slate-900">Unable to Preview File</h4>
+                    <p className="text-xs text-slate-500 leading-relaxed">{previewError}</p>
+                  </div>
+                  {canDownload && (
+                    <button
+                      type="button"
+                      onClick={handleDownload}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#08805e] hover:bg-[#06664b] text-white font-semibold text-xs shadow-sm transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download File
+                    </button>
+                  )}
+                </div>
+              ) : objectUrl ? (
                 <iframe
                   src={`${objectUrl}#toolbar=1&navpanes=0`}
                   title={file.name}
@@ -331,7 +445,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
                 />
               ) : (
                 <div className="p-8 text-center text-slate-400 text-xs">
-                  Preparing PDF preview...
+                  {isLoadingPreview ? 'Preparing PDF preview...' : 'Preview unavailable.'}
                 </div>
               )}
             </div>
@@ -340,7 +454,27 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
           {/* Image Preview with Interactive Zoom & Pan */}
           {category === 'image' && (
             <div className="w-full h-full flex items-center justify-center overflow-auto p-2">
-              {objectUrl ? (
+              {previewError ? (
+                <div className="w-full max-w-md mx-auto p-6 sm:p-8 bg-white rounded-2xl border border-rose-200 shadow-md text-center space-y-4">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                    <AlertCircle className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h4 className="text-base font-bold text-slate-900">Unable to Preview Image</h4>
+                    <p className="text-xs text-slate-500 leading-relaxed">{previewError}</p>
+                  </div>
+                  {canDownload && (
+                    <button
+                      type="button"
+                      onClick={handleDownload}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#08805e] hover:bg-[#06664b] text-white font-semibold text-xs shadow-sm transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Image
+                    </button>
+                  )}
+                </div>
+              ) : objectUrl ? (
                 <div
                   className="transition-transform duration-150 ease-out flex items-center justify-center"
                   style={{
@@ -351,12 +485,13 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
                   <img
                     src={objectUrl}
                     alt={file.name}
+                    onError={() => setPreviewError('The image file could not be rendered.')}
                     className="max-w-full max-h-[72vh] object-contain rounded-xl shadow-md border border-slate-200/80 bg-white"
                   />
                 </div>
               ) : (
                 <div className="p-8 text-center text-slate-400 text-xs">
-                  Loading image preview...
+                  {isLoadingPreview ? 'Loading image preview...' : 'Preview unavailable.'}
                 </div>
               )}
             </div>
@@ -475,7 +610,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({ file, onClos
           </div>
 
           <div className="flex items-center gap-2">
-            {objectUrl && (
+            {canDownload && (
               <button
                 type="button"
                 onClick={handleDownload}

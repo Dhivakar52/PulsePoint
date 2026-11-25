@@ -28,6 +28,8 @@ import { formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getStatusConfig } from "@/config/status.config";
 import { useAuthStore } from "@/store/useAuthStore";
+import { Eye } from "lucide-react";
+import FilePreviewModal from "@/components/SelfNomination/FilePreviewModal";
 
 // Format currency in INR
 function fmtINR(val: unknown): string {
@@ -666,8 +668,25 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [reassignErrors, setReassignErrors] = useState<Record<string, string>>({});
   const [isSubmittingReassign, setIsSubmittingReassign] = useState<boolean>(false);
 
-  // Supporting attachments download tracking state (supports multiple independently)
+  // Supporting attachments download & preview tracking state
   const [downloadingFileKeys, setDownloadingFileKeys] = useState<Record<string, boolean>>({});
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
+
+  const handlePreviewAttachment = (file: SupportingDocument) => {
+    const hasIdentifier = Boolean(
+      file.fileNameGUID?.trim() ||
+      file.url?.trim() ||
+      file.path?.trim() ||
+      file.dataUrl?.trim() ||
+      file.rawFile ||
+      file.name?.trim()
+    );
+    if (!hasIdentifier) {
+      toast.error(`No file identifier is available to preview ${file.name || "this attachment"}.`);
+      return;
+    }
+    setPreviewDoc(file);
+  };
 
   const handleDownloadAttachment = async (file: SupportingDocument, index: number) => {
     const fileKey = file.id || file.fileNameGUID || `att-${index}`;
@@ -2316,7 +2335,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                         className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
                       >
                         <div
-                          className="flex items-center gap-2 min-w-0 cursor-pointer group"
+                          className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer group"
                           onClick={() => !isDownloading && handleDownloadAttachment(file, idx)}
                           title={`Click to download ${file.name}`}
                         >
@@ -2332,25 +2351,36 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                             </div>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          disabled={isDownloading}
-                          onClick={() => handleDownloadAttachment(file, idx)}
-                          className="px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                          title={`Download ${file.name}`}
-                        >
-                          {isDownloading ? (
-                            <>
-                              <i className="fa-solid fa-circle-notch fa-spin"></i>
-                              <span>Downloading...</span>
-                            </>
-                          ) : (
-                            <>
-                              <i className="fa-solid fa-download"></i>
-                              <span>Download</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <button
+                            type="button"
+                            onClick={() => handlePreviewAttachment(file)}
+                            className="px-2 py-1 text-[11px] font-medium text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 rounded border border-emerald-200 flex items-center gap-1 transition cursor-pointer"
+                            title={`Preview ${file.name}`}
+                          >
+                            <Eye size={13} />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDownloading}
+                            onClick={() => handleDownloadAttachment(file, idx)}
+                            className="px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                            title={`Download ${file.name}`}
+                          >
+                            {isDownloading ? (
+                              <>
+                                <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                <span>Downloading...</span>
+                              </>
+                            ) : (
+                              <>
+                                <i className="fa-solid fa-download"></i>
+                                <span>Download</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -3670,6 +3700,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           </div>
         </div>
       )}
+      {/* Supporting Document Preview Modal */}
+      <FilePreviewModal
+        file={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 };
