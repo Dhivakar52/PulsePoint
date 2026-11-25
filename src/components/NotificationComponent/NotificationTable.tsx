@@ -320,7 +320,7 @@ export const NotificationTable: React.FC = () => {
             <div className="flex items-center gap-2 whitespace-nowrap">
               {isUnread && (
                 <span
-                  className="w-2 h-2 rounded-full bg-blue-600 shrink-0"
+                  className="w-2 h-2 rounded-full bg-emerald-600 shrink-0"
                   title="Unread notification"
                 />
               )}
@@ -422,8 +422,8 @@ export const NotificationTable: React.FC = () => {
                 type="button"
                 onClick={() => handleFilterChange("all")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${filter === "all"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
                   }`}
               >
                 All Notifications
@@ -432,13 +432,13 @@ export const NotificationTable: React.FC = () => {
                 type="button"
                 onClick={() => handleFilterChange("unread")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${filter === "unread"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
                   }`}
               >
                 <span>Unread</span>
                 {unreadCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white">
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
                     {unreadCount}
                   </span>
                 )}

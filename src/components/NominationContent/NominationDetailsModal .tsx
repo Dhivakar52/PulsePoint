@@ -81,11 +81,10 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/70">
             <div className="flex items-center gap-3">
               <div
-                className={`p-2 rounded-lg ${
-                  nomination.nominationType === "Project"
+                className={`p-2 rounded-lg ${nomination.nominationType === "Project"
                     ? "bg-emerald-100 text-emerald-700"
                     : "bg-blue-100 text-blue-700"
-                }`}
+                  }`}
               >
                 {nomination.nominationType === "Project" ? (
                   <FolderGit2 size={20} />
@@ -115,21 +114,19 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
           <div className="flex border-b border-gray-200 bg-white px-6">
             <button
               onClick={() => setActiveTab("overview")}
-              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
-                activeTab === "overview"
+              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer ${activeTab === "overview"
                   ? "border-emerald-600 text-emerald-700"
                   : "border-transparent text-gray-500 hover:text-gray-700"
-              }`}
+                }`}
             >
               Overview & Contacts
             </button>
             <button
               onClick={() => setActiveTab("details")}
-              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
-                activeTab === "details"
+              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer ${activeTab === "details"
                   ? "border-emerald-600 text-emerald-700"
                   : "border-transparent text-gray-500 hover:text-gray-700"
-              }`}
+                }`}
             >
               {nomination.nominationType === "Project"
                 ? "Project Details"
@@ -137,11 +134,10 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
             </button>
             <button
               onClick={() => setActiveTab("audit")}
-              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1 ${
-                activeTab === "audit"
+              className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1 ${activeTab === "audit"
                   ? "border-emerald-600 text-emerald-700"
                   : "border-transparent text-gray-500 hover:text-gray-700"
-              }`}
+                }`}
             >
               <History size={13} />
               Reassignment Log
@@ -155,11 +151,10 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
             {canApprove && (
               <button
                 onClick={() => setActiveTab("approval")}
-                className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1 ${
-                  activeTab === "approval"
+                className={`py-3 px-3 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1 ${activeTab === "approval"
                     ? "border-emerald-600 text-emerald-700"
                     : "border-transparent text-gray-500 hover:text-gray-700"
-                }`}
+                  }`}
               >
                 <CheckCircle size={13} />
                 Approval Workflow
@@ -293,7 +288,7 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                     Supporting Documents ({nomination.supportingDocuments?.length || 0})
                   </h4>
                   {nomination.supportingDocuments &&
-                  nomination.supportingDocuments.length > 0 ? (
+                    nomination.supportingDocuments.length > 0 ? (
                     <div className="space-y-2">
                       {nomination.supportingDocuments.map((doc) => (
                         <div
@@ -413,7 +408,7 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                           onClose();
                           onOpenReassign?.(nomination);
                         }}
-                        className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                        className="px-3.5 py-1.5 bg-emerald-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5"
                       >
                         <UserCheck size={14} /> Reassign Employee
                       </button>
@@ -488,11 +483,11 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                 </div>
 
                 {nomination.reassignmentHistory &&
-                nomination.reassignmentHistory.length > 0 ? (
+                  nomination.reassignmentHistory.length > 0 ? (
                   <div className="relative pl-6 space-y-4 border-l-2 border-blue-200 ml-3">
                     {nomination.reassignmentHistory.map((rec, idx) => (
                       <div key={idx} className="relative group">
-                        <div className="absolute -left-[31px] top-1 w-3.5 h-3.5 rounded-full bg-blue-600 border-2 border-white ring-2 ring-blue-100" />
+                        <div className="absolute -left-[31px] top-1 w-3.5 h-3.5 rounded-full bg-emerald-600 border-2 border-white ring-2 ring-blue-100" />
                         <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
                           <div className="flex items-center justify-between font-semibold text-gray-900">
                             <span className="text-gray-600">
@@ -568,7 +563,7 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                       type="button"
                       disabled={isUpdatingStatus || nomination.status === "In Review"}
                       onClick={() => handleUpdateStatus("In Review")}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 py-2 bg-emerald-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Clock size={14} /> Mark In Review
                     </button>

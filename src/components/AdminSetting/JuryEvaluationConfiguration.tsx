@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import {  Save } from "lucide-react";
+import { Save } from "lucide-react";
 import BackToSetting from "../BackToSetting";
 
 const JuryEvaluationConfiguration: React.FC = () => {
@@ -19,7 +19,7 @@ const JuryEvaluationConfiguration: React.FC = () => {
     <div className="p-6">
       <div className="">
         {/* Back Button */}
-        <BackToSetting/>
+        <BackToSetting />
         {/* Content */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Jury Evaluation Configuration */}
@@ -102,7 +102,7 @@ const JuryEvaluationConfiguration: React.FC = () => {
               {/* Save Button */}
               <button
                 onClick={handleSave}
-                className="w-full px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 mt-6"
+                className="w-full px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 mt-6"
               >
                 <Save className="w-4 h-4" />
                 Save Settings

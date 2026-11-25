@@ -248,7 +248,7 @@ export const ProjectReassignModal: React.FC<ProjectReassignModalProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                className="px-5 py-2 bg-emerald-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
               >
                 {isSubmitting ? "Reassigning..." : (
                   <>

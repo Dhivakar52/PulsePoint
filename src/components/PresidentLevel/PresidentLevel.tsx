@@ -180,12 +180,12 @@ const PresidentLevel = () => {
                   {
                     label: "Approve",
                     icon: <Check className="w-4 h-4 mr-2 text-green-600" />,
-                    onClick: () => {},
+                    onClick: () => { },
                   },
                   {
                     label: "Reject",
                     icon: <XCircle className="w-4 h-4 mr-2 text-red-600" />,
-                    onClick: () => {},
+                    onClick: () => { },
                     variant: "danger",
                   },
                 ]}
@@ -310,7 +310,7 @@ const PresidentLevel = () => {
               <button
                 type="button"
                 onClick={applyFilters}
-                className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors cursor-pointer"
               >
                 Apply Filters
               </button>

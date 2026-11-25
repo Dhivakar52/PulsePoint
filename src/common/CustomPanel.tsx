@@ -120,7 +120,7 @@ export const CustomPanel = ({
                   type="button"
                   onClick={onSave}
                   disabled={isLoading}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm text-white rounded-lg bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer font-medium"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm text-white rounded-lg bg-emerald-600 hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer font-medium"
                 >
                   {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
                   {saveLabel}

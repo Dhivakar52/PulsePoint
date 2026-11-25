@@ -1901,7 +1901,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <button
                       type="button"
                       onClick={handleStartModify}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
                     >
                       <i className="fa-solid fa-pen-to-square"></i> Modify Request
                     </button>
@@ -1924,7 +1924,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <button
                       type="button"
                       onClick={() => navigate(`/modify/${req.RequestID || req.id}`)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
                     >
                       <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
                       {(latestVersion || 1) + 1})
@@ -2717,7 +2717,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                         type="button"
                                         onClick={() => handleSaveEditComment(comment)}
                                         disabled={isSubmittingComment}
-                                        className="px-3 py-1 rounded bg-blue-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
+                                        className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
                                       >
                                         Save
                                       </button>
@@ -2807,7 +2807,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                                     type="button"
                                                     onClick={() => handleSaveEditComment(reply)}
                                                     disabled={isSubmittingComment}
-                                                    className="px-2.5 py-0.5 rounded bg-blue-600 text-white font-semibold text-[10px]"
+                                                    className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-semibold text-[10px]"
                                                   >
                                                     Save
                                                   </button>
@@ -2925,7 +2925,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <button
                       type="submit"
                       disabled={!commentPermission.allowed || !commentText.trim() || isSubmittingComment}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
                     >
                       <i className="fa-solid fa-paper-plane text-xs"></i>
                       <span>Post Comment</span>
@@ -3661,7 +3661,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <button
                   type="button"
                   onClick={handleRemindSubmit}
-                  className="px-5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
+                  className="px-5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
                 >
                   Send Notification
                 </button>
