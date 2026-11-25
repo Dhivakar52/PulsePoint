@@ -514,14 +514,6 @@ export const DashboardComponent: React.FC = () => {
   }, [filteredMyRequests, myRequestsPage, myRequestsPageSize]);
 
   const handleOpenDetails = (r: Nomination) => {
-    try {
-      sessionStorage.setItem(
-        'ea_nav_source',
-        JSON.stringify({ page: 'dashboard', label: 'Dashboard', url: '/home' })
-      );
-    } catch {
-      // Ignore storage errors
-    }
     const targetId = r.RequestID || r.id;
     navigate(`/my-request/${targetId}`);
   };
@@ -536,14 +528,6 @@ export const DashboardComponent: React.FC = () => {
   };
 
   const handleModifyRequest = (r: Nomination) => {
-    try {
-      sessionStorage.setItem(
-        'ea_nav_source',
-        JSON.stringify({ page: 'dashboard', label: 'Dashboard', url: '/home' })
-      );
-    } catch {
-      // Ignore storage errors
-    }
     const targetId = r.RequestID || r.id;
     navigate(`/modify/${targetId}`);
   };

@@ -397,14 +397,6 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   };
 
   const handleOpenDetails = (r: Nomination) => {
-    try {
-      sessionStorage.setItem(
-        "ea_nav_source",
-        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-request" })
-      );
-    } catch {
-      /* ignore storage failure */
-    }
     const targetId = r.RequestID || r.id;
     navigate(`/my-request/${targetId}`);
   };
@@ -457,14 +449,6 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       return;
     }
 
-    try {
-      sessionStorage.setItem(
-        "ea_nav_source",
-        JSON.stringify({ page: "my-requests", label: "My Requests", url: "/my-request" })
-      );
-    } catch {
-      /* ignore storage failure */
-    }
     navigate(`/modify/${targetId}`);
   };
 
