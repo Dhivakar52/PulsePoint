@@ -1521,6 +1521,9 @@ export default function SelfNominationComponent() {
                     : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
                     }`}
                 />
+                {amountBudgeted && !isNaN(Number(amountBudgeted)) && (
+                  <p className="font-mono text-xs font-bold text-emerald-700 mt-1">{formatINR(amountBudgeted)}</p>
+                )}
                 {errors.amountBudgeted && <p className="text-[11px] text-rose-600 mt-1">{errors.amountBudgeted}</p>}
               </div>
             )}
