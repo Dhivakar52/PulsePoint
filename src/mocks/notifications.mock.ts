@@ -6,6 +6,8 @@ export interface SystemNotification {
   type: string;
   read?: boolean;
   requestId?: string;
+  requestParticipantRoleId?: number;
+  requestParticipantRole?: string;
 }
 
 export const MOCK_NOTIFICATIONS: SystemNotification[] = [

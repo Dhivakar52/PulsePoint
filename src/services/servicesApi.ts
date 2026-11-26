@@ -2,6 +2,7 @@
 import { useAuthStore } from '@/store/useAuthStore';
 import axiosInstance from './axiosService';
 import type Nomination from '@/dataTypes/nomination';
+import { REQUEST_PARTICIPANT_ROLE_IDS } from '@/constants/requestActionConstants';
 
 export interface ApiResponse<T = unknown> {
     success?: boolean;
@@ -699,6 +700,8 @@ export interface RequestListItem {
     TotalCount?: number;
     RequestID?: number | string;
     RequestNo?: string | null;
+    RequestParticipantRoleID?: number | string | null;
+    RequestParticipantRole?: string | null;
     Title?: string;
     RequestCategoryID?: number;
     RequestCategory?: string;
@@ -716,15 +719,30 @@ export interface RequestListItem {
     AssignedToEmail?: string;
 }
 
+export const parseParticipantRoleId = (value: unknown): number | undefined => {
+    if (value === undefined || value === null || String(value).trim() === '') {
+        return undefined;
+    }
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+};
+
 export function mapRequestListItem(item: RequestListItem): Nomination {
     const requestId = item.RequestID === undefined ? '' : String(item.RequestID);
     const requesterName = item.Requester || item.RequesterName || '';
     const requesterOrg = item.RequesterOrg || item.Department || '';
+    const participantRoleId = parseParticipantRoleId(item.RequestParticipantRoleID);
+    const participantRole =
+        typeof item.RequestParticipantRole === 'string' && item.RequestParticipantRole.trim() !== ''
+            ? item.RequestParticipantRole.trim()
+            : undefined;
 
     return {
         id: requestId,
         RequestID: typeof item.RequestID === 'number' ? item.RequestID : Number(requestId) || undefined,
         number: item.RequestNo?.trim() || '',
+        RequestParticipantRoleID: participantRoleId,
+        RequestParticipantRole: participantRole,
         title: item.Title || '',
         type: item.RequestCategory || '',
         category: item.RequestCategory || '',
@@ -1223,27 +1241,12 @@ export const saveRequestActions = async (
             }
         );
 
-        console.log('[TEMP REASSIGN DEBUG] saveRequestActions response:', {
-            actionTypeID,
-            status: response.status,
-            statusText: response.statusText,
-            dataType: typeof response.data,
-            data: response.data,
-        });
-
         if (response.status < 200 || response.status >= 300) {
             throw new Error(`Request action failed with status ${response.status}.`);
         }
 
         return response.data;
     } catch (error) {
-        const axiosErr = error as { response?: { status?: number; data?: unknown }; message?: string };
-        console.error('[TEMP REASSIGN DEBUG] Save Request Actions Catch:', {
-            actionTypeID,
-            status: axiosErr?.response?.status,
-            responseData: axiosErr?.response?.data,
-            message: axiosErr?.message ?? error,
-        });
         console.error('Save Request Actions Error:', error);
         throw error;
     }
@@ -1364,38 +1367,43 @@ export interface NotificationLogItem {
     TotalRowCount?: number;
     NotificationID: number;
     RequestID?: number;
+    StatusID?: number | null;
+    Status?: string | null;
     Title: string;
     NotificationContent: string;
     IsRead: string | boolean;
     ReadAt?: string;
     TimeAgo?: string;
     CreatedAt?: string;
+    RequestParticipantRoleID?: number | null;
+    RequestParticipantRole?: string | null;
     [key: string]: unknown;
 }
 
 /**
- * Resolves the target route (/approvals/:id vs /my-request/:id) from notification metadata.
+ * Resolves the target route (/my-request/:id or /approvals/:id) strictly from RequestID and RequestParticipantRoleID.
  */
 export const getNotificationTargetPath = (
     requestId: unknown,
-    title?: string,
-    type?: string
+    participantRoleId: unknown
 ): string | null => {
     const parsedId = Number(requestId);
     if (!Number.isInteger(parsedId) || parsedId <= 0) {
         return null;
     }
 
-    const normalizedType = String(type ?? '').toLowerCase();
-    const normalizedTitle = String(title ?? '').toLowerCase();
-    const isApprovalRelated =
-        normalizedType.includes('approval required') ||
-        normalizedType.includes('referral request') ||
-        normalizedTitle.includes('approval') ||
-        normalizedTitle.includes('delegated') ||
-        normalizedTitle.includes('clarification needed');
+    const parsedRoleId = parseParticipantRoleId(participantRoleId);
+    if (parsedRoleId === REQUEST_PARTICIPANT_ROLE_IDS.REQUESTER) {
+        return `/my-request/${parsedId}`;
+    }
+    if (
+        parsedRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER ||
+        parsedRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER
+    ) {
+        return `/approvals/${parsedId}`;
+    }
 
-    return isApprovalRelated ? `/approvals/${parsedId}` : `/my-request/${parsedId}`;
+    return null;
 };
 
 export interface NotificationLogParams extends PaginationParams {

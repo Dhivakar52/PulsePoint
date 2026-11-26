@@ -240,6 +240,8 @@ export interface Nomination {
   // API response fields
   RequestID?: number;
   RequestNo?: string;
+  RequestParticipantRoleID?: number | null;
+  RequestParticipantRole?: string | null;
   RequestCategoryID?: number;
   RequestCategory?: string;
   RequestStatus?: string;

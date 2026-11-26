@@ -13,13 +13,17 @@ import {
   updateRequestComment,
   isApiMutationFailure,
   parseApiResponse,
+  parseParticipantRoleId,
   saveRequestActions,
   downloadUploadedFile,
   type SaveRequestActionsPayload,
   type RequestActionAttachmentPayload,
   type SaveRequestCommentsPayload,
 } from "@/services/servicesApi";
-import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
+import {
+  REQUEST_ACTION_TYPES,
+  REQUEST_PARTICIPANT_ROLE_IDS,
+} from "@/constants/requestActionConstants";
 import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem, DecisionRecord } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -351,7 +355,14 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
       continue;
     }
     if (Array.isArray(parsed)) {
-      parsed = parsed[0];
+      const matched = parsed.find(
+        (entry) =>
+          entry &&
+          typeof entry === "object" &&
+          !Array.isArray(entry) &&
+          Number(getApiValue(entry as RequestApiRecord, "RequestID", "requestID")) === requestId
+      );
+      parsed = matched ?? parsed[0];
       continue;
     }
     if (!parsed || typeof parsed !== "object") return null;
@@ -565,10 +576,21 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     }
     : undefined;
 
+  const rawParticipantRole = getValue("RequestParticipantRole", "requestParticipantRole");
+  const participantRoleId = parseParticipantRoleId(
+    getValue("RequestParticipantRoleID", "requestParticipantRoleID")
+  );
+  const participantRole =
+    typeof rawParticipantRole === "string" && rawParticipantRole.trim() !== ""
+      ? rawParticipantRole.trim()
+      : undefined;
+
   return {
     id: String(actualRequestId),
     RequestID: actualRequestId,
     number: String(getValue("RequestNo", "RequestNumber") ?? ""),
+    RequestParticipantRoleID: participantRoleId,
+    RequestParticipantRole: participantRole,
     title: String(getValue("Title") ?? ""),
     category,
     type: category,
@@ -1164,12 +1186,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     };
   }, [mode, location.pathname]);
 
-  // Determine if this is an approval flow or requester flow
-  const isApprovalMode =
-    mode === "approvals" ||
-    location.pathname.startsWith("/approvals") ||
-    (!location.pathname.startsWith("/my-request") && !location.pathname.startsWith("/my-nominations") && mode !== "my-requests");
-
   const loadData = useCallback(async () => {
     versionFetchIdRef.current += 1;
     if (isMountedRef.current) {
@@ -1441,6 +1457,16 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     normalizedStatus.includes("modification") ||
     normalizedStatus.includes("modify");
   const isWithdrawn = normalizedStatus.includes("withdraw");
+
+  const participantRoleId = parseParticipantRoleId(
+    effectiveItem.RequestParticipantRoleID ?? req.RequestParticipantRoleID
+  );
+  const isRequesterRole =
+    participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.REQUESTER;
+  const isApproverRole =
+    participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER;
+  const isCcUserRole =
+    participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER;
 
   // Clarification events from timeline
   const clarifyEvents = effectiveItem.clarifications?.length
@@ -1732,18 +1758,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       };
 
       const result = await saveRequestActions(REQUEST_ACTION_TYPES.DELEGATED, payload);
-      const isSuccess = isRequestActionSuccess(result);
-      console.log('[TEMP REASSIGN DEBUG] handleReassignSubmit:', {
-        apiRequestId,
-        actionTypeId: REQUEST_ACTION_TYPES.DELEGATED,
-        result,
-        isSuccess,
-      });
-      if (!isSuccess) {
+      if (!isRequestActionSuccess(result)) {
         throw new Error("Request not found or reassignment could not be saved.");
       }
     } catch (err) {
-      console.error("[TEMP REASSIGN DEBUG] Save Delegated Action Error:", err);
       console.error("Save Delegated Action Error:", err);
       setReassignErrors({ form: err instanceof Error ? err.message : "Reassignment could not be saved." });
       setIsSubmittingReassign(false);
@@ -1758,9 +1776,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     // Refresh after closing modal so refresh errors never override a saved reassignment
     try {
       await loadData();
-      console.log("[TEMP REASSIGN DEBUG] Post-reassignment loadData completed");
     } catch (refreshError) {
-      console.error("[TEMP REASSIGN DEBUG] Post-reassignment UI refresh failed:", refreshError);
       console.error("Post-reassignment UI refresh failed:", refreshError);
     }
   };
@@ -1960,7 +1976,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
                 <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
               </div>
-            ) : isApprovalMode && isPending ? (
+            ) : isCcUserRole ? null : isApproverRole && isPending ? (
               // Direct Approver Actions (NO OTP REQUIRED)
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -2018,7 +2034,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <i className="fa-solid fa-circle-xmark"></i> Reject
                 </button>
               </div>
-            ) : !isApprovalMode ? (
+            ) : isRequesterRole ? (
               // Requester Actions
               <div className="flex flex-wrap items-center gap-1.5">
                 {isPending && (
@@ -2080,10 +2096,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         </div>
 
         {/* 2. Request Title */}
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-base sm:text-lg lg:text-xl font-extrabold text-slate-900 tracking-tight break-words">
             {effectiveItem.title}
           </h1>
+          {isCcUserRole && (
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
+              title={effectiveItem.RequestParticipantRole || req.RequestParticipantRole || "CC User"}
+            >
+              CC
+            </span>
+          )}
         </div>
 
         {/* Historical Version Read-Only Banner */}

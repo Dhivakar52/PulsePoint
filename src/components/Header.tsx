@@ -411,16 +411,11 @@ export const Header: React.FC<HeaderProps> = ({
                     (item.CreatedAt ? new Date(item.CreatedAt).toLocaleDateString() : '');
                   const reqId = Number(item.RequestID);
                   const hasValidRequestId = Number.isInteger(reqId) && reqId > 0;
-                  const notificationType =
-                    typeof item.NotificationType === 'string'
-                      ? item.NotificationType
-                      : typeof item.Type === 'string'
-                        ? item.Type
-                        : undefined;
+                  const participantRoleId =
+                    item.RequestParticipantRoleID ?? item.requestParticipantRoleID;
                   const targetPath = getNotificationTargetPath(
                     reqId,
-                    item.Title,
-                    notificationType
+                    participantRoleId
                   );
 
                   const handleNotificationClick = () => {

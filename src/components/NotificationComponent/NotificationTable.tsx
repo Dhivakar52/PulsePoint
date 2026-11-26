@@ -1,8 +1,13 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
-import { fetchNotificationLog, getNotificationTargetPath, saveNotificationRead } from "@/services/servicesApi";
+import {
+  fetchNotificationLog,
+  getNotificationTargetPath,
+  parseParticipantRoleId,
+  saveNotificationRead,
+} from "@/services/servicesApi";
 import type { SystemNotification } from "@/mocks/notifications.mock";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -54,21 +59,49 @@ const getNotificationRecords = (data: unknown): NotificationApiRecord[] => {
   return [];
 };
 
+const NOTIFICATION_STATUS_BY_ID: Record<number, string> = {
+  1: "Pending Approval",
+  2: "Approved",
+  3: "Rejected",
+  4: "Withdrawn",
+  5: "Clarifications",
+  6: "Under Modification",
+  7: "Delegated",
+  8: "Rejected By Non-Action",
+};
+
 const mapNotification = (record: NotificationApiRecord): SystemNotification | null => {
   const notificationID = Number(getNotificationValue(record, "NotificationID"));
   if (!Number.isInteger(notificationID) || notificationID <= 0) return null;
 
   const title = String(getNotificationValue(record, "Title") ?? "Notification");
+  const rawStatus = getNotificationValue(record, "Status");
+  const rawStatusId = Number(getNotificationValue(record, "StatusID"));
+  const statusLabel =
+    typeof rawStatus === "string" && rawStatus.trim() !== ""
+      ? rawStatus.trim()
+      : Number.isInteger(rawStatusId) && rawStatusId in NOTIFICATION_STATUS_BY_ID
+        ? NOTIFICATION_STATUS_BY_ID[rawStatusId]
+        : "";
   const isRead = String(getNotificationValue(record, "IsRead") ?? "").toLowerCase();
   const requestID = getNotificationValue(record, "RequestID");
+  const requestParticipantRoleId = parseParticipantRoleId(
+    getNotificationValue(record, "RequestParticipantRoleID")
+  );
+  const rawParticipantRole = getNotificationValue(record, "RequestParticipantRole");
   return {
     id: String(notificationID),
     title,
-    type: title,
+    type: statusLabel || title,
     message: String(getNotificationValue(record, "NotificationContent") ?? ""),
     time: String(getNotificationValue(record, "TimeAgo", "CreatedAt") ?? ""),
     read: isRead === "yes" || isRead === "true" || isRead === "1",
     requestId: requestID === undefined ? undefined : String(requestID),
+    requestParticipantRoleId,
+    requestParticipantRole:
+      typeof rawParticipantRole === "string" && rawParticipantRole.trim() !== ""
+        ? rawParticipantRole.trim()
+        : undefined,
   };
 };
 
@@ -156,11 +189,26 @@ export const NotificationTable: React.FC = () => {
   const navigate = useNavigate();
   const userID = useAuthStore((state) => state.userId);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
+  const [totalRowCount, setTotalRowCount] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [search, setSearch] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [reloadTick, setReloadTick] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +216,7 @@ export const NotificationTable: React.FC = () => {
       setIsLoading(true);
       if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
         setNotifications([]);
+        setTotalRowCount(0);
         setIsLoading(false);
         toast.error("Unable to load notifications: logged-in user ID is missing.");
         return;
@@ -176,20 +225,32 @@ export const NotificationTable: React.FC = () => {
       try {
         const response = await fetchNotificationLog(userID, {
           isUnRead: filter === "all",
+          pageNo: currentPage,
+          recordCount: pageSize,
+          ...(debouncedSearch ? { searchText: debouncedSearch } : {}),
         });
+        const rawRecords = getNotificationRecords(response);
+        const parsedTotal = Number(
+          getNotificationValue(rawRecords[0] ?? {}, "TotalRowCount")
+        );
         const notificationsByID = new Map<string, SystemNotification>();
-        getNotificationRecords(response).forEach((record) => {
+        rawRecords.forEach((record) => {
           const notification = mapNotification(record);
           if (notification?.id) notificationsByID.set(notification.id, notification);
         });
-        const loadedNotifications = [...notificationsByID.values()]
-          .sort((a, b) => Number(b.id) - Number(a.id));
+        const loadedNotifications = [...notificationsByID.values()];
 
-        if (!cancelled) setNotifications(loadedNotifications);
+        if (!cancelled) {
+          setNotifications(loadedNotifications);
+          setTotalRowCount(
+            Number.isInteger(parsedTotal) && parsedTotal >= 0 ? parsedTotal : null
+          );
+        }
       } catch (error) {
         console.error("Fetch Notifications Error:", error);
         if (!cancelled) {
           setNotifications([]);
+          setTotalRowCount(0);
           toast.error("Unable to load notifications.");
         }
       } finally {
@@ -201,7 +262,7 @@ export const NotificationTable: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [filter, userID]);
+  }, [filter, userID, currentPage, pageSize, debouncedSearch, reloadTick]);
 
   // Reset to page 1 whenever filter or search changes
   const handleFilterChange = (newFilter: "all" | "unread") => {
@@ -209,9 +270,17 @@ export const NotificationTable: React.FC = () => {
     setCurrentPage(1);
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const isServerPaginated =
+    totalRowCount !== null &&
+    totalRowCount >= notifications.length &&
+    notifications.length <= pageSize;
 
-  const handleMarkAsRead = async (id?: string) => {
+  const unreadCount =
+    filter === "unread" && isServerPaginated
+      ? totalRowCount
+      : notifications.filter((n) => !n.read).length;
+
+  const handleMarkAsRead = useCallback(async (id?: string) => {
     const notificationID = Number(id);
     if (!Number.isInteger(notificationID) || notificationID <= 0) return;
 
@@ -226,13 +295,17 @@ export const NotificationTable: React.FC = () => {
           ? { ...notification, read: true }
           : notification)
       );
+      if (filter === "unread") {
+        setTotalRowCount((prev) => (prev !== null ? Math.max(0, prev - 1) : prev));
+        setReloadTick((tick) => tick + 1);
+      }
       window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
       toast.success("Notification marked as read.");
     } catch (error) {
       console.error("Mark Notification Read Error:", error);
       toast.error(error instanceof Error ? error.message : "The notification could not be marked as read.");
     }
-  };
+  }, [filter, userID]);
 
   const handleMarkAllAsRead = async () => {
     const notificationIDs = notifications
@@ -250,6 +323,12 @@ export const NotificationTable: React.FC = () => {
         ? []
         : current.map((notification) => ({ ...notification, read: true }))
       );
+      if (filter === "unread") {
+        setTotalRowCount((prev) =>
+          prev !== null ? Math.max(0, prev - notificationIDs.length) : prev
+        );
+        setReloadTick((tick) => tick + 1);
+      }
       window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
       toast.success("All notifications marked as read.");
     } catch (error) {
@@ -258,20 +337,23 @@ export const NotificationTable: React.FC = () => {
     }
   };
 
-  const handleViewDetails = (notif: SystemNotification) => {
-    const targetPath = getNotificationTargetPath(notif.requestId, notif.title, notif.type);
+  const handleViewDetails = useCallback((notif: SystemNotification) => {
+    const targetPath = getNotificationTargetPath(
+      notif.requestId,
+      notif.requestParticipantRoleId
+    );
     if (!targetPath) {
-      toast.info("No linked request found for this notification.");
+      toast.info("Unable to open linked request for this notification.");
       return;
     }
 
     navigate(targetPath);
-  };
+  }, [navigate]);
 
-  // Filter list by tab and search query
+  // Filter list client-side only when backend returns unpaginated results
   const filteredList = useMemo(() => {
     const base = filter === "unread" ? notifications.filter((n) => !n.read) : notifications;
-    if (!search.trim()) return base;
+    if (isServerPaginated || !search.trim()) return base;
     const q = search.trim().toLowerCase();
     return base.filter(
       (n) =>
@@ -280,17 +362,25 @@ export const NotificationTable: React.FC = () => {
         (n.message && n.message.toLowerCase().includes(q)) ||
         (n.time && n.time.toLowerCase().includes(q))
     );
-  }, [notifications, filter, search]);
+  }, [notifications, filter, search, isServerPaginated]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredList.length / pageSize));
+  const effectiveTotalRecords = isServerPaginated ? totalRowCount : filteredList.length;
+  const totalPages = Math.max(1, Math.ceil(effectiveTotalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
+  useEffect(() => {
+    if (!isLoading && currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [isLoading, currentPage, totalPages]);
+
   const paginatedList = useMemo(() => {
+    if (isServerPaginated) return filteredList;
     return filteredList.slice(
       (safeCurrentPage - 1) * pageSize,
       safeCurrentPage * pageSize
     );
-  }, [filteredList, safeCurrentPage, pageSize]);
+  }, [filteredList, safeCurrentPage, pageSize, isServerPaginated]);
 
   // Standardized columns matching required schema: Type, Message, Time (+ Actions)
   const columns = useMemo<ColumnDef<SystemNotification>[]>(
@@ -300,19 +390,19 @@ export const NotificationTable: React.FC = () => {
         header: "Type",
         cell: ({ row }) => {
           const n = row.original;
-          const isUnread = !n.read;
+          // const isUnread = !n.read;
           const typeText = n.type || n.title || "Notification";
           const cfg = getStatusConfig(typeText);
-          const displayType = cfg.key === "approved" ? "Approved" : typeText;
+          const displayType = typeText;
 
           return (
             <div className="flex items-center gap-2 whitespace-nowrap">
-              {isUnread && (
+              {/* {isUnread && (
                 <span
                   className="w-2 h-2 rounded-full bg-emerald-600 shrink-0"
                   title="Unread notification"
                 />
-              )}
+              )} */}
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cfg.badgeClass}`}
               >
@@ -393,8 +483,7 @@ export const NotificationTable: React.FC = () => {
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [handleViewDetails, handleMarkAsRead]
   );
 
   return (
@@ -483,12 +572,12 @@ export const NotificationTable: React.FC = () => {
         />
 
         {/* Standardized React Pagination Component */}
-        {filteredList.length > 0 && (
+        {effectiveTotalRecords > 0 && (
           <div className="p-4 border-t border-slate-100 bg-white">
             <Pagination
               currentPage={safeCurrentPage}
               pageSize={pageSize}
-              totalRecords={filteredList.length}
+              totalRecords={effectiveTotalRecords}
               onPageChange={setCurrentPage}
               onPageSizeChange={(newSize) => {
                 setPageSize(newSize);

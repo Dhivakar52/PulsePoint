@@ -20,6 +20,7 @@ import {
   type DropdownItem,
   type RequestListItem,
 } from "@/services/servicesApi";
+import { REQUEST_PARTICIPANT_ROLE_IDS } from "@/constants/requestActionConstants";
 import { useAuthStore } from "@/store/useAuthStore";
 
 const formatDate = (s?: string | number) => {
@@ -340,6 +341,7 @@ const ApprovalComponent: React.FC = () => {
         header: "ID",
         cell: ({ row }) => {
           const r = row.original;
+          const isCcUser = r.RequestParticipantRoleID === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER;
           return (
             <button
               type="button"
@@ -347,22 +349,40 @@ const ApprovalComponent: React.FC = () => {
               onClick={() => handleOpenDetails(r)}
               title="View complete details"
             >
-              {r.number || ""}
+              {r.number || ""}    <span>
+                {isCcUser && (
+                  <span
+                    className="inline-flex items-center ms-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
+                    title={r.RequestParticipantRole || "CC User"}
+                  >
+                    CC
+                  </span>
+                )}
+              </span>
             </button>
+
+
           );
         },
       },
       {
         accessorKey: "title",
         header: "Title",
-        cell: ({ row }) => (
-          <div
-            className="font-semibold text-slate-800 truncate"
-            title={row.original.title}
-          >
-            {row.original.title}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const r = row.original;
+
+          return (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className="font-semibold text-slate-800 truncate"
+                title={r.title}
+              >
+                {r.title}
+              </span>
+
+            </div>
+          );
+        },
       },
       {
         accessorKey: "type",
@@ -436,10 +456,10 @@ const ApprovalComponent: React.FC = () => {
             <div>
               <span
                 className={`text-xs font-mono ${isOverdue
-                    ? "text-rose-600 font-semibold"
-                    : isDueSoon
-                      ? "text-amber-700 font-semibold"
-                      : "text-slate-600"
+                  ? "text-rose-600 font-semibold"
+                  : isDueSoon
+                    ? "text-amber-700 font-semibold"
+                    : "text-slate-600"
                   }`}
               >
                 {r.deadline || ""}
@@ -567,7 +587,7 @@ const ApprovalComponent: React.FC = () => {
         </div>
 
         {/* Existing React DataTable Component */}
-        <DataTable
+        {/* <DataTable
           columns={columns}
           data={currentRows}
           isLoading={isLoading}
@@ -582,8 +602,27 @@ const ApprovalComponent: React.FC = () => {
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
           cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
           rowClassName="hover:bg-slate-50/80 transition"
+        /> */}
+        <DataTable
+          columns={columns}
+          data={currentRows}
+          isLoading={isLoading}
+          skeletonRows={pageSize || 10}
+          emptyMessage={
+            isLoading
+              ? "Loading approval requests from server..."
+              : "No requests match the selected filters."
+          }
+          tableClassName="tbl"
+          headerClassName="bg-[#0B132B]"
+          headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
+          cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
+          rowClassName={(row: Nomination) =>
+            row.RequestParticipantRoleID === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER
+              ? "bg-amber-50/70 hover:bg-amber-100/70 transition"
+              : "hover:bg-slate-50/80 transition"
+          }
         />
-
         {/* Existing React Pagination Component */}
         {filteredRows.length > 0 && (
           <div className="p-4 border-t border-slate-100">

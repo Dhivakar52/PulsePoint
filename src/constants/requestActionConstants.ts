@@ -11,5 +11,14 @@ export const REQUEST_ACTION_TYPES = {
 export type RequestActionType =
   (typeof REQUEST_ACTION_TYPES)[keyof typeof REQUEST_ACTION_TYPES];
 
+export const REQUEST_PARTICIPANT_ROLE_IDS = {
+  REQUESTER: 34,
+  APPROVER: 35,
+  CC_USER: 36,
+} as const;
+
+export type RequestParticipantRoleId =
+  (typeof REQUEST_PARTICIPANT_ROLE_IDS)[keyof typeof REQUEST_PARTICIPANT_ROLE_IDS];
+
 export { REQUEST_FIELD_IDS, type RequestFieldId } from './requestFieldConstants';
 

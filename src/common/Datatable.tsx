@@ -29,10 +29,12 @@ export interface DataTableProps<TData, TValue = unknown> {
   tableClassName?: string;
   headerClassName?: string;
   headCellClassName?: string;
+  // rowClassName?: string | ((row: TData, index: number) => string);
   rowClassName?: string | ((row: TData, index: number) => string);
   cellClassName?: string;
   emptyMessage?: string;
   stickyColumns?: boolean | StickyColumnsConfig;
+
 }
 
 interface StickyColInfo {
