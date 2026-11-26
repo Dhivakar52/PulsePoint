@@ -297,7 +297,7 @@ export default function SelfNominationComponent() {
           searchText,
           pageNo: 1,
           recordCount: 100,
-          tenantID: group ? Number(group) : undefined,
+          // tenantID: group ? Number(group) : undefined,
         });
         if (!isMounted) return;
         const users = parseApiResponse<Record<string, unknown>>(response).map((user) => {
@@ -636,7 +636,7 @@ export default function SelfNominationComponent() {
               searchText: part,
               pageNo: 1,
               recordCount: 100,
-              tenantID: group ? Number(group) : undefined,
+              // tenantID: group ? Number(group) : undefined,
             });
             const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
               .map((user) => {
