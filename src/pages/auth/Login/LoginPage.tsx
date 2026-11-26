@@ -37,6 +37,10 @@ const ALLOWED_SIGNUP_DOMAINS = [
   "srmuniversity.edu.in",
   "puthiyathalaimurai.com",
   "srmmhs.com",
+  "newgenmedia.in",
+  "srmist.edu.in",
+  "srmpresidentoffice.in"
+
 ] as const;
 
 const isAllowedSignupEmail = (value: string): boolean => {
@@ -370,7 +374,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     // 2) Domain whitelist check
     if (!isAllowedSignupEmail(normalizedEmail)) {
       setError(
-        "This email domain is not allowed. Please use an official SRM Group email (srmtech.com, srmhospital.com, srmuniversity.edu.in, puthiyathalaimurai.com, srmmhs.com)."
+        "This email domain is not allowed. Please use an official SRM Group email (srmpresidentoffice.in, srmtech.com, srmhospital.com, srmuniversity.edu.in, puthiyathalaimurai.com, srmmhs.com,newgenmedia.in,srmist.edu.in)."
       );
       return;
     }
