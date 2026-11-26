@@ -1381,54 +1381,7 @@ export default function SelfNominationComponent() {
             </div>
           </div>
 
-          {/* 6. Details of Request & Promised / Expected Deliverable */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            {/* Details of Request */}
-            <div>
-              <label htmlFor="f-details" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Details of Request <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                id="f-details"
-                rows={3}
-                value={details}
-                onChange={(e) => {
-                  setDetails(e.target.value);
-                  if (errors.details) setErrors((prev) => ({ ...prev, details: '' }));
-                }}
-                placeholder="Enter Details of Request"
-                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.details
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                  }`}
-              />
-              {errors.details && <p className="text-[11px] text-rose-600 mt-1">{errors.details}</p>}
-            </div>
 
-            {/* Promised / Expected Deliverable */}
-            <div>
-              <label htmlFor="f-deliverable" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Promised / Expected Deliverable <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                id="f-deliverable"
-                rows={3}
-                value={promisedDeliverable}
-                onChange={(e) => {
-                  setPromisedDeliverable(e.target.value);
-                  if (errors.promisedDeliverable) setErrors((prev) => ({ ...prev, promisedDeliverable: '' }));
-                }}
-                placeholder="Enter a clear description of the promised / expected deliverable"
-                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.promisedDeliverable
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                  }`}
-              />
-              {errors.promisedDeliverable && (
-                <p className="text-[11px] text-rose-600 mt-1">{errors.promisedDeliverable}</p>
-              )}
-            </div>
-          </div>
 
           {/* 4. Budget & Deadline */}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -1573,6 +1526,56 @@ export default function SelfNominationComponent() {
               {errors.extraReason && <p className="text-[11px] text-rose-600 mt-1">{errors.extraReason}</p>}
             </div>
           )}
+
+
+          {/* 6. Details of Request & Promised / Expected Deliverable */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Details of Request */}
+            <div>
+              <label htmlFor="f-details" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Details of Request <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="f-details"
+                rows={3}
+                value={details}
+                onChange={(e) => {
+                  setDetails(e.target.value);
+                  if (errors.details) setErrors((prev) => ({ ...prev, details: '' }));
+                }}
+                placeholder="Enter Details of Request"
+                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.details
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {errors.details && <p className="text-[11px] text-rose-600 mt-1">{errors.details}</p>}
+            </div>
+
+            {/* Promised / Expected Deliverable */}
+            <div>
+              <label htmlFor="f-deliverable" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Promised / Expected Deliverable <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="f-deliverable"
+                rows={3}
+                value={promisedDeliverable}
+                onChange={(e) => {
+                  setPromisedDeliverable(e.target.value);
+                  if (errors.promisedDeliverable) setErrors((prev) => ({ ...prev, promisedDeliverable: '' }));
+                }}
+                placeholder="Enter a clear description of the promised / expected deliverable"
+                className={`w-full text-xs p-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.promisedDeliverable
+                  ? 'border-rose-400 focus:ring-rose-200'
+                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                  }`}
+              />
+              {errors.promisedDeliverable && (
+                <p className="text-[11px] text-rose-600 mt-1">{errors.promisedDeliverable}</p>
+              )}
+            </div>
+          </div>
 
           {/* 7. Request Reason & Supporting Files */}
           <div className="grid gap-4 sm:grid-cols-2">
