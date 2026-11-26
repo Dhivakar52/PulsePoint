@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -14,8 +14,8 @@ import {
   AlertTriangle,
   Send,
   Search,
+  Eye,
 } from 'lucide-react';
-import { nominationService } from '@/services/nominationService';
 import {
   fetchApprovalUsers,
   fetchDashboard,
@@ -27,7 +27,6 @@ import {
 import type Nomination from '@/dataTypes/nomination';
 import { DataTable } from '@/common/Datatable';
 import { Pagination } from '@/common/Pagination';
-import { ActionMenu } from '@/common/ActionMenu';
 import { formatDateDDMMYYYY, parseDate } from '@/lib/utils';
 import { useAuthStore } from '@/store/useAuthStore';
 import { renderStatusBadge } from '@/components/shared/StatusBadge';
@@ -513,213 +512,181 @@ export const DashboardComponent: React.FC = () => {
     return filteredMyRequests.slice(start, start + myRequestsPageSize);
   }, [filteredMyRequests, myRequestsPage, myRequestsPageSize]);
 
-  const handleOpenDetails = (r: Nomination) => {
-    const targetId = r.RequestID || r.id;
-    navigate(`/my-request/${targetId}`);
+  const getValidRequestId = (r: Nomination): number | null => {
+    const parsed = Number(r.RequestID);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
   };
 
-  const handleRemindApprover = (r: Nomination) => {
-    const result = nominationService.wfRemind(r.id);
-    if (result.success) {
-      toast.success(`Reminder sent for request ${r.number || r.id}.`);
-    } else {
-      toast.error(result.error || 'Unable to send reminder.');
+  const handleViewApprovalDetails = useCallback((r: Nomination) => {
+    const requestId = getValidRequestId(r);
+    if (!requestId) {
+      toast.error('Invalid request ID.');
+      return;
     }
-  };
+    navigate(`/approvals/${requestId}`);
+  }, [navigate]);
 
-  const handleModifyRequest = (r: Nomination) => {
-    const targetId = r.RequestID || r.id;
-    navigate(`/modify/${targetId}`);
-  };
-
-  const handleWithdrawRequest = (r: Nomination) => {
-    const res = nominationService.wfWithdraw(
-      r.id,
-      'Withdrawn by requester from Dashboard',
-      r.nominee || 'Requester'
-    );
-    if (res.success) {
-      toast.warning(`Request ${r.number || r.id} has been withdrawn.`);
-    } else {
-      toast.error(res.error || 'Withdrawal failed.');
+  const handleViewMyRequestDetails = useCallback((r: Nomination) => {
+    const requestId = getValidRequestId(r);
+    if (!requestId) {
+      toast.error('Invalid request ID.');
+      return;
     }
-  };
+    navigate(`/my-request/${requestId}`);
+  }, [navigate]);
 
-  // Reusable columns definition matching My Requests:
+  // Shared columns definition matching Approval Requests and My Requests:
   // ID -> Title -> Type -> Requester Org -> Requested By -> Approver -> Submission Date -> Deadline -> Status -> Actions
-  const columns = useMemo<ColumnDef<Nomination>[]>(
-    () => [
-      {
-        accessorKey: 'number',
-        header: 'ID',
-        cell: ({ row }) => {
-          const r = row.original;
-          return (
+  const buildTableColumns = (onViewDetails: (r: Nomination) => void): ColumnDef<Nomination>[] => [
+    {
+      accessorKey: 'number',
+      header: 'ID',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <button
+            type="button"
+            className="link mono font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+            onClick={() => onViewDetails(r)}
+            title="View complete details"
+          >
+            {r.number || ''}
+          </button>
+        );
+      },
+    },
+    {
+      accessorKey: 'title',
+      header: 'Title',
+      cell: ({ row }) => (
+        <div className="font-semibold text-slate-800 truncate" title={row.original.title}>
+          {row.original.title}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'type',
+      header: 'Type',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
+            {r.type || r.category || ''}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'requesterOrg',
+      header: 'Requester Org',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <span className="text-xs text-slate-700 font-medium">
+            {r.department || r.entity || ''}
+          </span>
+        );
+      },
+    },
+    {
+      accessorKey: 'requesterName',
+      header: 'Requested By',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div className="font-medium text-slate-800">
+            {r.requesterName || r.nominee || ''}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: 'approverName',
+      header: 'Approver',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div className="font-medium text-slate-800">
+            {r.approverName || r.assignedEmployee || ''}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: 'createdAt',
+      header: 'Submission Date',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
+          {formatDateDDMMYYYY(row.original.createdAt || row.original.submittedDate)}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'deadline',
+      header: 'Deadline',
+      cell: ({ row }) => {
+        const r = row.original;
+        const days = getDaysLeft(r.deadline);
+        const isOverdue = days !== null && days < 0;
+        const isDueSoon = days !== null && days >= 0 && days <= 3;
+        return (
+          <div className="whitespace-nowrap">
+            <div className="font-medium text-slate-700">{formatDateDDMMYYYY(r.deadline)}</div>
+            {isOverdue && (
+              <div className="mt-1">
+                <span className="chip chip-danger !text-[11px]">
+                  <i className="fa-solid fa-triangle-exclamation text-[10px]"></i> Overdue by{' '}
+                  {Math.abs(days)} d
+                </span>
+              </div>
+            )}
+            {!isOverdue && isDueSoon && (
+              <div className="mt-1">
+                <span className="chip chip-warn !text-[11px]">
+                  <i className="fa-solid fa-clock text-[10px]"></i>{' '}
+                  {days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due in ${days} d`}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      accessorKey: 'status',
+      header: 'Status',
+      cell: ({ row }) => row.original.status ? renderStatusBadge(row.original) : null,
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div className="flex items-center justify-center w-full">
             <button
               type="button"
-              className="link mono font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
-              onClick={() => handleOpenDetails(r)}
-              title="View complete details"
+              onClick={() => onViewDetails(r)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:border-blue-300 text-xs font-semibold transition cursor-pointer shadow-2xs"
+              title="View details"
             >
-              {r.number || ''}
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>View</span>
             </button>
-          );
-        },
-      },
-      {
-        accessorKey: 'title',
-        header: 'Title',
-        cell: ({ row }) => (
-          <div className="font-semibold text-slate-800 truncate" title={row.original.title}>
-            {row.original.title}
           </div>
-        ),
+        );
       },
-      {
-        accessorKey: 'type',
-        header: 'Type',
-        cell: ({ row }) => {
-          const r = row.original;
-          return (
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-              {r.type || r.category || ''}
-            </span>
-          );
-        },
-      },
-      {
-        id: 'requesterOrg',
-        header: 'Requester Org',
-        cell: ({ row }) => {
-          const r = row.original;
-          return (
-            <span className="text-xs text-slate-700 font-medium">
-              {r.department || r.entity || ''}
-            </span>
-          );
-        },
-      },
-      {
-        accessorKey: 'requesterName',
-        header: 'Requested By',
-        cell: ({ row }) => {
-          const r = row.original;
-          return (
-            <div className="font-medium text-slate-800">
-              {r.requesterName || r.nominee || ''}
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: 'approverName',
-        header: 'Approver',
-        cell: ({ row }) => {
-          const r = row.original;
-          return (
-            <div className="font-medium text-slate-800">
-              {r.approverName || r.assignedEmployee || ''}
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: 'createdAt',
-        header: 'Submission Date',
-        cell: ({ row }) => (
-          <span className="font-mono text-xs text-slate-600 whitespace-nowrap">
-            {formatDateDDMMYYYY(row.original.createdAt || row.original.submittedDate)}
-          </span>
-        ),
-      },
-      {
-        accessorKey: 'deadline',
-        header: 'Deadline',
-        cell: ({ row }) => {
-          const r = row.original;
-          const days = getDaysLeft(r.deadline);
-          const isOverdue = days !== null && days < 0;
-          const isDueSoon = days !== null && days >= 0 && days <= 3;
-          return (
-            <div className="whitespace-nowrap">
-              <div className="font-medium text-slate-700">{formatDateDDMMYYYY(r.deadline)}</div>
-              {isOverdue && (
-                <div className="mt-1">
-                  <span className="chip chip-danger !text-[11px]">
-                    <i className="fa-solid fa-triangle-exclamation text-[10px]"></i> Overdue by{' '}
-                    {Math.abs(days)} d
-                  </span>
-                </div>
-              )}
-              {!isOverdue && isDueSoon && (
-                <div className="mt-1">
-                  <span className="chip chip-warn !text-[11px]">
-                    <i className="fa-solid fa-clock text-[10px]"></i>{' '}
-                    {days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due in ${days} d`}
-                  </span>
-                </div>
-              )}
-            </div>
-          );
-        },
-      },
-      {
-        accessorKey: 'status',
-        header: 'Status',
-        cell: ({ row }) => row.original.status ? renderStatusBadge(row.original) : null,
-      },
-      {
-        id: 'actions',
-        header: 'Actions',
-        cell: ({ row }) => {
-          const r = row.original;
-          const isPending =
-            r.status === 'Pending' || r.status === 'In Review' || r.status === 'Under Review';
-          const canWithdraw =
-            r.status !== 'Approved' && r.status !== 'Rejected' && (r.status as string) !== 'Withdrawn';
+    },
+  ];
 
-          return (
-            <div className="flex items-center justify-center w-full">
-              <ActionMenu
-                item={r}
-                actions={[
-                  {
-                    label: 'View Details',
-                    icon: <i className="fa-solid fa-eye text-blue-600 mr-2"></i>,
-                    onClick: () => handleOpenDetails(r),
-                  },
-                  ...(isPending
-                    ? [
-                      {
-                        label: 'Remind Approver',
-                        icon: <i className="fa-regular fa-bell text-slate-500 mr-2"></i>,
-                        onClick: () => handleRemindApprover(r),
-                      },
-                    ]
-                    : []),
-                  {
-                    label: 'Modify Request',
-                    icon: <i className="fa-solid fa-pen-to-square text-blue-500 mr-2"></i>,
-                    onClick: () => handleModifyRequest(r),
-                  },
-                  ...(canWithdraw
-                    ? [
-                      {
-                        label: 'Withdraw Request',
-                        icon: <i className="fa-solid fa-ban text-rose-500 mr-2"></i>,
-                        variant: 'danger' as const,
-                        onClick: () => handleWithdrawRequest(r),
-                      },
-                    ]
-                    : []),
-                ]}
-              />
-            </div>
-          );
-        },
-      },
-    ],
-    []
+  const approvalColumns = useMemo<ColumnDef<Nomination>[]>(
+    () => buildTableColumns(handleViewApprovalDetails),
+    [handleViewApprovalDetails]
+  );
+
+  const myRequestColumns = useMemo<ColumnDef<Nomination>[]>(
+    () => buildTableColumns(handleViewMyRequestDetails),
+    [handleViewMyRequestDetails]
   );
 
   return (
@@ -878,7 +845,7 @@ export const DashboardComponent: React.FC = () => {
         </div>
 
         <DataTable
-          columns={columns}
+          columns={approvalColumns}
           data={paginatedApprovalRequests}
           isLoading={isLoading}
           skeletonRows={approvalPageSize || 5}
@@ -945,7 +912,7 @@ export const DashboardComponent: React.FC = () => {
         </div>
 
         <DataTable
-          columns={columns}
+          columns={myRequestColumns}
           data={paginatedMyRequests}
           isLoading={isLoading}
           skeletonRows={myRequestsPageSize || 5}

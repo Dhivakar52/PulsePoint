@@ -60,7 +60,7 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Inbox simulation of EasyApprove login verification email
+                Inbox simulation of Sameeksha login verification email
               </p>
             </div>
           </div>
