@@ -1,13 +1,16 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
 import {
+  extractApiTotalCount,
   fetchNotificationLog,
   getNotificationTargetPath,
+  normalizeServerPageRows,
   parseParticipantRoleId,
   saveNotificationRead,
 } from "@/services/servicesApi";
+import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import type { SystemNotification } from "@/mocks/notifications.mock";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -192,26 +195,18 @@ export const NotificationTable: React.FC = () => {
   const [totalRowCount, setTotalRowCount] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [search, setSearch] = useState<string>("");
-  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const trimmed = search.trim();
-    if (!trimmed) {
-      setDebouncedSearch("");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const fetchSeqRef = useRef(0);
+  const resetPage = useCallback(() => setCurrentPage(1), []);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 250);
 
   useEffect(() => {
     let cancelled = false;
+    const fetchSeq = ++fetchSeqRef.current;
+
     const loadNotifications = async () => {
       setIsLoading(true);
       if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
@@ -229,32 +224,38 @@ export const NotificationTable: React.FC = () => {
           recordCount: pageSize,
           ...(debouncedSearch ? { searchText: debouncedSearch } : {}),
         });
+        if (cancelled || fetchSeq !== fetchSeqRef.current) return;
+
         const rawRecords = getNotificationRecords(response);
-        const parsedTotal = Number(
-          getNotificationValue(rawRecords[0] ?? {}, "TotalRowCount")
-        );
+        if (rawRecords.length === 0 && currentPage > 1) {
+          setCurrentPage(1);
+          return;
+        }
+
+        const parsedTotal = extractApiTotalCount(rawRecords, 0);
         const notificationsByID = new Map<string, SystemNotification>();
         rawRecords.forEach((record) => {
           const notification = mapNotification(record);
           if (notification?.id) notificationsByID.set(notification.id, notification);
         });
-        const loadedNotifications = [...notificationsByID.values()];
+        const loadedNotifications = normalizeServerPageRows(
+          [...notificationsByID.values()],
+          currentPage,
+          pageSize
+        );
 
-        if (!cancelled) {
-          setNotifications(loadedNotifications);
-          setTotalRowCount(
-            Number.isInteger(parsedTotal) && parsedTotal >= 0 ? parsedTotal : null
-          );
-        }
+        setNotifications(loadedNotifications);
+        setTotalRowCount(parsedTotal);
       } catch (error) {
+        if (cancelled || fetchSeq !== fetchSeqRef.current) return;
         console.error("Fetch Notifications Error:", error);
-        if (!cancelled) {
-          setNotifications([]);
-          setTotalRowCount(0);
-          toast.error("Unable to load notifications.");
-        }
+        setNotifications([]);
+        setTotalRowCount(0);
+        toast.error("Unable to load notifications.");
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled && fetchSeq === fetchSeqRef.current) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -541,10 +542,7 @@ export const NotificationTable: React.FC = () => {
             <div className="w-full sm:w-64 md:w-72">
               <TableSearch
                 value={search}
-                onChange={(val) => {
-                  setSearch(val);
-                  setCurrentPage(1);
-                }}
+                onChange={setSearch}
                 placeholder="Search notifications..."
                 allowClear
               />
@@ -583,7 +581,7 @@ export const NotificationTable: React.FC = () => {
                 setPageSize(newSize);
                 setCurrentPage(1);
               }}
-              pageSizeOptions={[10, 25, 50, 100]}
+              pageSizeOptions={[5, 10, 25, 50, 100]}
             />
           </div>
         )}

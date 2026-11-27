@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { UserCheck, Eye, RefreshCw } from "lucide-react";
+import { UserCheck, Eye, RefreshCw, Info } from "lucide-react";
 import type Nomination from "@/dataTypes/nomination";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -13,15 +13,19 @@ import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { renderStatusBadge } from "@/components/shared/StatusBadge";
 import {
+  extractApiTotalCount,
   fetchApprovalUsers,
   fetchDropdown,
   mapRequestListItem,
+  normalizeServerPageRows,
   parseApiResponse,
+  type ApprovalUsersParams,
   type DropdownItem,
   type RequestListItem,
 } from "@/services/servicesApi";
 import { REQUEST_PARTICIPANT_ROLE_IDS } from "@/constants/requestActionConstants";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 
 const formatDate = (s?: string | number) => {
   return formatDateDDMMYYYY(s);
@@ -38,29 +42,116 @@ const getDaysLeft = (deadlineStr?: string) => {
 
 const ApprovalComponent: React.FC = () => {
   const [approvalData, setApprovalData] = useState<Nomination[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
+  const statusOptionsRef = useRef<DropdownItem[]>([]);
+  const categoryOptionsRef = useRef<DropdownItem[]>([]);
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("awaiting");
+  const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
-  const [draftStatus, setDraftStatus] = useState("awaiting");
+  const [draftStatus, setDraftStatus] = useState("");
   const [draftType, setDraftType] = useState("");
   const [draftFromDate, setDraftFromDate] = useState("");
   const [draftToDate, setDraftToDate] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const fetchSeqRef = useRef(0);
   const navigate = useNavigate();
   const authUserId = useAuthStore((state) => state.userId);
+
+  const resetPage = useCallback(() => setCurrentPage(1), []);
+  const debouncedSearch = useDebouncedSearch(search, resetPage);
 
   const handleOpenDetails = useCallback((r: Nomination) => {
     const targetId = r.RequestID || r.id;
     navigate(`/approvals/${targetId}`);
   }, [navigate]);
+
+  // Fetch approval users list from backend API with server-side pagination
+  const loadApprovals = useCallback(async () => {
+    const userID = Number(authUserId);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setIsLoading(false);
+      setApprovalData([]);
+      setTotalRecords(0);
+      return;
+    }
+
+    const fetchSeq = ++fetchSeqRef.current;
+
+    try {
+      setIsLoading(true);
+
+      const params: ApprovalUsersParams = {
+        pageNo: currentPage,
+        recordCount: pageSize,
+      };
+
+      if (debouncedSearch) {
+        params.searchText = debouncedSearch;
+      }
+
+      if (statusFilter) {
+        const statusMatch = statusOptionsRef.current.find(
+          (s) =>
+            String(s.ID) === statusFilter ||
+            s.Name.toLowerCase() === statusFilter.toLowerCase()
+        );
+        if (statusMatch) {
+          params.statusID = statusMatch.ID;
+        }
+      }
+
+      if (typeFilter) {
+        const catMatch = categoryOptionsRef.current.find(
+          (c) =>
+            String(c.ID) === typeFilter ||
+            c.Name.toLowerCase() === typeFilter.toLowerCase()
+        );
+        if (catMatch) {
+          params.catID = catMatch.ID;
+        }
+      }
+
+      if (fromDate) params.fromDate = fromDate;
+      if (toDate) params.toDate = toDate;
+
+      const response = await fetchApprovalUsers(userID, params);
+      if (fetchSeq !== fetchSeqRef.current) return;
+
+      const apiData = parseApiResponse<RequestListItem>(response);
+      if (apiData.length === 0 && currentPage > 1) {
+        setCurrentPage(1);
+        return;
+      }
+
+      const apiTotal = extractApiTotalCount(apiData, 0);
+      const mappedData = normalizeServerPageRows(
+        apiData.map(mapRequestListItem),
+        currentPage,
+        pageSize
+      );
+
+      setTotalRecords(apiTotal);
+      setApprovalData(mappedData);
+    } catch (error) {
+      if (fetchSeq !== fetchSeqRef.current) return;
+      console.error("Fetch Approval Users Error:", error);
+      toast.error("Unable to fetch approval requests.");
+      setApprovalData([]);
+      setTotalRecords(0);
+    } finally {
+      if (fetchSeq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [authUserId, currentPage, pageSize, debouncedSearch, statusFilter, typeFilter, fromDate, toDate]);
 
   // Load dropdowns dynamically from backend
   useEffect(() => {
@@ -71,61 +162,40 @@ const ApprovalComponent: React.FC = () => {
           fetchDropdown({ dropDownID: 1 }),
           fetchDropdown({ dropDownID: 2 }),
         ]);
-        if (isMounted) {
-          setStatusOptions(parseApiResponse<DropdownItem>(statusRes));
-          setCategoryOptions(parseApiResponse<DropdownItem>(catRes));
+        if (!isMounted) return;
+        const parsedStatuses = parseApiResponse<DropdownItem>(statusRes);
+        const parsedCategories = parseApiResponse<DropdownItem>(catRes);
+        statusOptionsRef.current = parsedStatuses;
+        categoryOptionsRef.current = parsedCategories;
+        setStatusOptions(parsedStatuses);
+        setCategoryOptions(parsedCategories);
+
+        if (statusFilter || typeFilter) {
+          void loadApprovals();
         }
       } catch (err) {
         console.error("Failed to load dropdown options:", err);
       }
     };
 
-    loadDropdowns();
+    void loadDropdowns();
     return () => {
       isMounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Fetch approval users list from backend API
-  const loadApprovals = useCallback(async () => {
-    const userID = Number(authUserId);
-    if (!Number.isInteger(userID) || userID <= 0) {
-      setIsLoading(false);
-      setApprovalData([]);
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-
-      const response = await fetchApprovalUsers(userID, {
-        pageNo: 1,
-        recordCount: 1000,
-      });
-
-      const apiData = parseApiResponse<RequestListItem>(response);
-      const mappedData: Nomination[] = apiData.map(mapRequestListItem);
-
-      setApprovalData(mappedData);
-    } catch (error) {
-      console.error("Fetch Approval Users Error:", error);
-      toast.error("Unable to fetch approval requests.");
-      setApprovalData([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [authUserId]);
 
   useEffect(() => {
     if (authUserId && authUserId > 0) {
-      loadApprovals();
+      void loadApprovals();
     } else {
       setApprovalData([]);
+      setTotalRecords(0);
       setIsLoading(false);
     }
 
     const handleUpdate = () => {
-      loadApprovals();
+      void loadApprovals();
     };
 
     window.addEventListener("easyapprove_nominations_updated", handleUpdate);
@@ -136,81 +206,14 @@ const ApprovalComponent: React.FC = () => {
     };
   }, [authUserId, loadApprovals]);
 
-  // Filter nominations based on search, status, category, and date range
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const fromD = parseDate(fromDate);
-    const toD = parseDate(toDate);
-    const fromTime = fromD ? fromD.getTime() : 0;
-    const toTime = toD ? toD.getTime() + 864e5 - 1 : 0;
-
-    return approvalData.filter((r) => {
-      // 1. Status Filter
-      if (statusFilter === "awaiting") {
-        const s = (r.status || "").toLowerCase();
-        const active =
-          s.includes("pending") ||
-          s.includes("review") ||
-          s.includes("re-assign") ||
-          s.includes("modification") ||
-          s.includes("clarif");
-        if (!active) return false;
-      } else if (statusFilter) {
-        if ((r.status || "").toLowerCase() !== statusFilter.toLowerCase()) return false;
-      }
-
-      // 2. Type / Category Filter
-      if (typeFilter) {
-        const itemType = (r.type || r.category || "").toLowerCase();
-        if (!itemType.includes(typeFilter.toLowerCase())) return false;
-      }
-
-      // 3. Date range filtering
-      if (fromTime || toTime) {
-        const itemDateStr = r.createdAt || r.submittedDate || r.deadline || "";
-        const itemD = parseDate(itemDateStr);
-        if (itemD) {
-          const itemTime = itemD.getTime();
-          if (fromTime && itemTime < fromTime) return false;
-          if (toTime && itemTime > toTime) return false;
-        }
-      }
-
-      // 4. Search Query
-      if (q) {
-        const num = (r.number || r.id || "").toLowerCase();
-        const title = (r.title || "").toLowerCase();
-        const requester = (r.requesterName || r.nominee || "").toLowerCase();
-        const requesterEmail = (r.requesterEmail || r.nomineeEmail || "").toLowerCase();
-        const approver = (r.approverName || r.assignedEmployee || "").toLowerCase();
-        const approverEmail = (r.approverEmail || r.managerEmail || "").toLowerCase();
-        return (
-          num.includes(q) ||
-          title.includes(q) ||
-          requester.includes(q) ||
-          requesterEmail.includes(q) ||
-          approver.includes(q) ||
-          approverEmail.includes(q)
-        );
-      }
-
-      return true;
-    });
-  }, [approvalData, search, statusFilter, typeFilter, fromDate, toDate]);
-
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, statusFilter, typeFilter, fromDate, toDate]);
-
   const hasActiveFilters =
-    statusFilter !== "awaiting" ||
+    statusFilter !== "" ||
     typeFilter !== "" ||
     Boolean(fromDate) ||
     Boolean(toDate);
 
   const activeFilterCount =
-    (statusFilter !== "awaiting" ? 1 : 0) +
+    (statusFilter !== "" ? 1 : 0) +
     (typeFilter !== "" ? 1 : 0) +
     (fromDate || toDate ? 1 : 0);
 
@@ -233,11 +236,11 @@ const ApprovalComponent: React.FC = () => {
   };
 
   const handleResetFilters = () => {
-    setDraftStatus("awaiting");
+    setDraftStatus("");
     setDraftType("");
     setDraftFromDate("");
     setDraftToDate("");
-    setStatusFilter("awaiting");
+    setStatusFilter("");
     setTypeFilter("");
     setFromDate("");
     setToDate("");
@@ -258,7 +261,6 @@ const ApprovalComponent: React.FC = () => {
           value={draftStatus}
           onChange={(e) => setDraftStatus(e.target.value)}
         >
-          <option value="awaiting">Active Backlog (Awaiting Action)</option>
           <option value="">Select Status</option>
           {statusOptions.map((s) => (
             <option key={s.ID} value={s.Name}>
@@ -317,7 +319,7 @@ const ApprovalComponent: React.FC = () => {
   );
 
   const handleExport = () => {
-    const exportData = filteredRows.map((r) => ({
+    const exportData = approvalData.map((r) => ({
       "ID": r.number || "",
       "Title": r.title,
       "Type": r.type || r.category || "",
@@ -355,7 +357,7 @@ const ApprovalComponent: React.FC = () => {
                     className="inline-flex items-center ms-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
                     title={r.RequestParticipantRole || "CC User"}
                   >
-                    Info
+                    Info  <Info />
                   </span>
                 )}
               </span>
@@ -518,10 +520,7 @@ const ApprovalComponent: React.FC = () => {
     [handleOpenDetails]
   );
 
-  // Paginated slice for the table
-  const startIdx = (currentPage - 1) * pageSize;
-  const endIdx = startIdx + pageSize;
-  const currentRows = filteredRows.slice(startIdx, endIdx);
+  const currentRows = approvalData;
 
   return (
     <div className="p-3.5 sm:p-5 md:p-6 space-y-5">
@@ -624,15 +623,18 @@ const ApprovalComponent: React.FC = () => {
           }
         />
         {/* Existing React Pagination Component */}
-        {filteredRows.length > 0 && (
+        {totalRecords > 0 && (
           <div className="p-4 border-t border-slate-100">
             <Pagination
               currentPage={currentPage}
               pageSize={pageSize}
-              totalRecords={filteredRows.length}
+              totalRecords={totalRecords}
               onPageChange={setCurrentPage}
-              onPageSizeChange={setPageSize}
-              pageSizeOptions={[10, 25, 50, 100]}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              pageSizeOptions={[5, 10, 25, 50, 100]}
             />
           </div>
         )}

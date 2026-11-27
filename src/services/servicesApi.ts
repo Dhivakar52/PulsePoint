@@ -719,6 +719,55 @@ export interface RequestListItem {
     AssignedToEmail?: string;
 }
 
+export const extractApiTotalCount = (
+    records: unknown[],
+    fallbackCount?: number
+): number => {
+    if (!Array.isArray(records) || records.length === 0) {
+        return typeof fallbackCount === 'number' && Number.isFinite(fallbackCount) && fallbackCount >= 0
+            ? fallbackCount
+            : 0;
+    }
+
+    for (const record of records) {
+        if (!record || typeof record !== 'object') continue;
+        const item = record as Record<string, unknown>;
+        const rawTotal =
+            item.TotalCount ??
+            item.TotalRowCount ??
+            item.totalCount ??
+            item.totalRowCount;
+        if (rawTotal !== undefined && rawTotal !== null && String(rawTotal).trim() !== '') {
+            const parsed = Number(rawTotal);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+                return Math.floor(parsed);
+            }
+        }
+    }
+
+    return typeof fallbackCount === 'number' && Number.isFinite(fallbackCount) && fallbackCount >= 0
+        ? fallbackCount
+        : records.length;
+};
+
+/**
+ * Returns server-paginated rows directly when the backend honors recordCount,
+ * and falls back to client slicing only if an endpoint returns more rows than pageSize.
+ */
+export const normalizeServerPageRows = <T,>(
+    rows: T[],
+    currentPage: number,
+    pageSize: number
+): T[] => {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const safePageSize = Number.isFinite(pageSize) && pageSize > 0 ? pageSize : rows.length;
+    if (rows.length <= safePageSize) return rows;
+
+    const safePage = Number.isFinite(currentPage) && currentPage >= 1 ? Math.floor(currentPage) : 1;
+    const start = (safePage - 1) * safePageSize;
+    return rows.slice(start, start + safePageSize);
+};
+
 export const parseParticipantRoleId = (value: unknown): number | undefined => {
     if (value === undefined || value === null || String(value).trim() === '') {
         return undefined;
@@ -736,6 +785,11 @@ export function mapRequestListItem(item: RequestListItem): Nomination {
         typeof item.RequestParticipantRole === 'string' && item.RequestParticipantRole.trim() !== ''
             ? item.RequestParticipantRole.trim()
             : undefined;
+    const rawTotalCount = Number(item.TotalCount);
+    const totalCount =
+        Number.isFinite(rawTotalCount) && rawTotalCount >= 0
+            ? Math.floor(rawTotalCount)
+            : undefined;
 
     return {
         id: requestId,
@@ -743,6 +797,7 @@ export function mapRequestListItem(item: RequestListItem): Nomination {
         number: item.RequestNo?.trim() || '',
         RequestParticipantRoleID: participantRoleId,
         RequestParticipantRole: participantRole,
+        TotalCount: totalCount,
         title: item.Title || '',
         type: item.RequestCategory || '',
         category: item.RequestCategory || '',

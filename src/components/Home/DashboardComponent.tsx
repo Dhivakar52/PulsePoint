@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -17,13 +17,16 @@ import {
   Eye,
 } from 'lucide-react';
 import {
+  extractApiTotalCount,
   fetchApprovalUsers,
   fetchDashboard,
   fetchMyRequests,
   mapRequestListItem,
+  normalizeServerPageRows,
   parseApiResponse,
   type RequestListItem,
 } from '@/services/servicesApi';
+import { useDebouncedSearch } from '@/hooks/useDebouncedSearch';
 import type Nomination from '@/dataTypes/nomination';
 import { DataTable } from '@/common/Datatable';
 import { Pagination } from '@/common/Pagination';
@@ -363,7 +366,9 @@ const getDashboardStats = (data: unknown): DashboardStats => {
 export const DashboardComponent: React.FC = () => {
   const navigate = useNavigate();
   const [approvalRequests, setApprovalRequests] = useState<Nomination[]>([]);
+  const [approvalTotalRecords, setApprovalTotalRecords] = useState(0);
   const [myRequestRecords, setMyRequestRecords] = useState<Nomination[]>([]);
+  const [myRequestsTotalRecords, setMyRequestsTotalRecords] = useState(0);
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>({});
   const [approvalSearch, setApprovalSearch] = useState('');
   const [myRequestsSearch, setMyRequestsSearch] = useState('');
@@ -371,146 +376,171 @@ export const DashboardComponent: React.FC = () => {
   const [myRequestsPage, setMyRequestsPage] = useState(1);
   const [approvalPageSize, setApprovalPageSize] = useState(5);
   const [myRequestsPageSize, setMyRequestsPageSize] = useState(5);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isApprovalLoading, setIsApprovalLoading] = useState(true);
+  const [isMyRequestsLoading, setIsMyRequestsLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const approvalFetchSeqRef = useRef(0);
+  const myRequestsFetchSeqRef = useRef(0);
+
+  const resetApprovalPage = useCallback(() => setApprovalPage(1), []);
+  const resetMyRequestsPage = useCallback(() => setMyRequestsPage(1), []);
+  const debouncedApprovalSearch = useDebouncedSearch(approvalSearch, resetApprovalPage);
+  const debouncedMyRequestsSearch = useDebouncedSearch(myRequestsSearch, resetMyRequestsPage);
 
   const authUserId = useAuthStore((state) => state.userId);
 
   useEffect(() => {
+    const handleUpdate = () => {
+      setRefreshTick((tick) => tick + 1);
+    };
+    window.addEventListener('easyapprove_nominations_updated', handleUpdate);
+    return () => {
+      window.removeEventListener('easyapprove_nominations_updated', handleUpdate);
+    };
+  }, []);
+
+  // Load summary card counts
+  useEffect(() => {
     const userID = Number(authUserId || useAuthStore.getState().userId || 0);
     if (!Number.isInteger(userID) || userID <= 0) {
-      console.warn('Unable to fetch dashboard data: invalid or unauthenticated UserID.');
-      setIsLoading(false);
+      setDashboardStats({});
       return;
     }
 
     let isMounted = true;
-    const loadDashboardData = async () => {
-      setIsLoading(true);
+    const loadSummary = async () => {
       try {
-        const [dashboardResult, approvalResult, myRequestsResult] = await Promise.allSettled([
-          fetchDashboard(userID),
-          fetchApprovalUsers(userID, { pageNo: 1, recordCount: 1000 }),
-          fetchMyRequests(userID, { pageNo: 1, recordCount: 1000 }),
-        ]);
-        console.log('[Dashboard] All settled results:', {
-          dashboardResult,
-          approvalResult,
-          myRequestsResult,
-        });
+        const dashboardResult = await fetchDashboard(userID);
         if (!isMounted) return;
+        const directSummary = parseDashboardSummary(dashboardResult);
+        setDashboardStats(directSummary ?? getDashboardStats(dashboardResult));
+      } catch (reason) {
+        if (!isMounted) return;
+        let status: number | undefined;
+        let responseData: unknown;
+        if (axios.isAxiosError(reason)) {
+          status = reason.response?.status;
+          responseData = reason.response?.data;
+        }
+        console.error('Fetch Dashboard Error:', {
+          status,
+          data: responseData,
+          error: reason,
+        });
+        toast.error('Unable to fetch dashboard summary.');
+      }
+    };
 
-        let approvalRecords: RequestListItem[] = [];
-        let myRequestItems: RequestListItem[] = [];
+    void loadSummary();
+    return () => {
+      isMounted = false;
+    };
+  }, [authUserId, refreshTick]);
 
-        if (approvalResult.status === 'fulfilled') {
-          approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
-          setApprovalRequests(approvalRecords.map(mapRequestListItem));
-        } else {
-          console.error('Fetch Approval Users Error:', approvalResult.reason);
-          toast.error('Unable to fetch approval requests.');
-          setApprovalRequests([]);
+  // Load server-paginated Approval Requests
+  useEffect(() => {
+    const userID = Number(authUserId || useAuthStore.getState().userId || 0);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setApprovalRequests([]);
+      setApprovalTotalRecords(0);
+      setIsApprovalLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+    const fetchSeq = ++approvalFetchSeqRef.current;
+
+    const loadApprovalRequests = async () => {
+      setIsApprovalLoading(true);
+      try {
+        const response = await fetchApprovalUsers(userID, {
+          pageNo: approvalPage,
+          recordCount: approvalPageSize,
+          ...(debouncedApprovalSearch ? { searchText: debouncedApprovalSearch } : {}),
+        });
+        if (!isMounted || fetchSeq !== approvalFetchSeqRef.current) return;
+
+        const approvalRecords = parseApiResponse<RequestListItem>(response);
+        if (approvalRecords.length === 0 && approvalPage > 1) {
+          setApprovalPage(1);
+          return;
         }
 
-        if (myRequestsResult.status === 'fulfilled') {
-          myRequestItems = parseApiResponse<RequestListItem>(myRequestsResult.value);
-          setMyRequestRecords(myRequestItems.map(mapRequestListItem));
-        } else {
-          console.error('Fetch My Requests Error:', myRequestsResult.reason);
-          toast.error('Unable to fetch my requests.');
-          setMyRequestRecords([]);
-        }
-
-        let stats: DashboardStats = {};
-        if (dashboardResult.status === 'fulfilled') {
-          console.log('[Dashboard] API Response data:', dashboardResult.value);
-          const directSummary = parseDashboardSummary(dashboardResult.value);
-          if (directSummary) {
-            stats = directSummary;
-          } else {
-            stats = getDashboardStats(dashboardResult.value);
-          }
-        } else {
-          const reason = dashboardResult.reason;
-          let status: number | undefined;
-          let responseData: unknown;
-          if (axios.isAxiosError(reason)) {
-            status = reason.response?.status;
-            responseData = reason.response?.data;
-          }
-          console.error('Fetch Dashboard Error:', {
-            status,
-            data: responseData,
-            error: reason,
-          });
-          toast.error('Unable to fetch dashboard summary.');
-        }
-
-        setDashboardStats(stats);
+        const totalCount = extractApiTotalCount(approvalRecords, 0);
+        const mapped = approvalRecords.map(mapRequestListItem);
+        setApprovalTotalRecords(totalCount);
+        setApprovalRequests(normalizeServerPageRows(mapped, approvalPage, approvalPageSize));
+      } catch (error) {
+        if (!isMounted || fetchSeq !== approvalFetchSeqRef.current) return;
+        console.error('Fetch Approval Users Error:', error);
+        toast.error('Unable to fetch approval requests.');
+        setApprovalRequests([]);
+        setApprovalTotalRecords(0);
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
+        if (isMounted && fetchSeq === approvalFetchSeqRef.current) {
+          setIsApprovalLoading(false);
         }
       }
     };
 
-    void loadDashboardData();
-
-    const handleUpdate = () => {
-      void loadDashboardData();
-    };
-    window.addEventListener('easyapprove_nominations_updated', handleUpdate);
-
+    void loadApprovalRequests();
     return () => {
       isMounted = false;
-      window.removeEventListener('easyapprove_nominations_updated', handleUpdate);
     };
-  }, [authUserId]);
+  }, [authUserId, approvalPage, approvalPageSize, debouncedApprovalSearch, refreshTick]);
 
-  const filteredApprovalRequests = useMemo(() => {
-    const query = approvalSearch.trim().toLowerCase();
-    if (!query) return approvalRequests;
-    return approvalRequests.filter((request) =>
-      [
-        request.number,
-        request.id,
-        request.title,
-        request.type,
-        request.requesterName,
-        request.department,
-        request.approverName,
-        request.status,
-      ].some((value) => value?.toLowerCase().includes(query))
-    );
-  }, [approvalRequests, approvalSearch]);
+  // Load server-paginated My Requests
+  useEffect(() => {
+    const userID = Number(authUserId || useAuthStore.getState().userId || 0);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setMyRequestRecords([]);
+      setMyRequestsTotalRecords(0);
+      setIsMyRequestsLoading(false);
+      return;
+    }
 
-  const filteredMyRequests = useMemo(() => {
-    const q = myRequestsSearch.trim().toLowerCase();
-    if (!q) return myRequestRecords;
-    return myRequestRecords.filter((request) =>
-      [
-        request.title,
-        request.number,
-        request.id,
-        request.approverName,
-        request.type,
-        request.department,
-        request.status,
-      ].some((value) => value?.toLowerCase().includes(q))
-    );
-  }, [myRequestRecords, myRequestsSearch]);
+    let isMounted = true;
+    const fetchSeq = ++myRequestsFetchSeqRef.current;
 
-  useEffect(() => setApprovalPage(1), [approvalSearch]);
-  useEffect(() => setMyRequestsPage(1), [myRequestsSearch]);
+    const loadMyRequests = async () => {
+      setIsMyRequestsLoading(true);
+      try {
+        const response = await fetchMyRequests(userID, {
+          pageNo: myRequestsPage,
+          recordCount: myRequestsPageSize,
+          ...(debouncedMyRequestsSearch ? { searchText: debouncedMyRequestsSearch } : {}),
+        });
+        if (!isMounted || fetchSeq !== myRequestsFetchSeqRef.current) return;
 
-  const paginatedApprovalRequests = useMemo(() => {
-    const start = (approvalPage - 1) * approvalPageSize;
-    return filteredApprovalRequests.slice(start, start + approvalPageSize);
-  }, [filteredApprovalRequests, approvalPage, approvalPageSize]);
+        const myRequestItems = parseApiResponse<RequestListItem>(response);
+        if (myRequestItems.length === 0 && myRequestsPage > 1) {
+          setMyRequestsPage(1);
+          return;
+        }
 
-  const paginatedMyRequests = useMemo(() => {
-    const start = (myRequestsPage - 1) * myRequestsPageSize;
-    return filteredMyRequests.slice(start, start + myRequestsPageSize);
-  }, [filteredMyRequests, myRequestsPage, myRequestsPageSize]);
+        const totalCount = extractApiTotalCount(myRequestItems, 0);
+        const mapped = myRequestItems.map(mapRequestListItem);
+        setMyRequestsTotalRecords(totalCount);
+        setMyRequestRecords(normalizeServerPageRows(mapped, myRequestsPage, myRequestsPageSize));
+      } catch (error) {
+        if (!isMounted || fetchSeq !== myRequestsFetchSeqRef.current) return;
+        console.error('Fetch My Requests Error:', error);
+        toast.error('Unable to fetch my requests.');
+        setMyRequestRecords([]);
+        setMyRequestsTotalRecords(0);
+      } finally {
+        if (isMounted && fetchSeq === myRequestsFetchSeqRef.current) {
+          setIsMyRequestsLoading(false);
+        }
+      }
+    };
+
+    void loadMyRequests();
+    return () => {
+      isMounted = false;
+    };
+  }, [authUserId, myRequestsPage, myRequestsPageSize, debouncedMyRequestsSearch, refreshTick]);
 
   const getValidRequestId = (r: Nomination): number | null => {
     const parsed = Number(r.RequestID);
@@ -813,7 +843,7 @@ export const DashboardComponent: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <h2 className="text-base font-bold text-slate-900">Approval Requests</h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                  {filteredApprovalRequests.length} Requests
+                  {approvalTotalRecords} Requests
                 </span>
               </div>
               {/* <p className="text-xs text-slate-500 mt-0.5">
@@ -846,8 +876,8 @@ export const DashboardComponent: React.FC = () => {
 
         <DataTable
           columns={approvalColumns}
-          data={paginatedApprovalRequests}
-          isLoading={isLoading}
+          data={approvalRequests}
+          isLoading={isApprovalLoading}
           skeletonRows={approvalPageSize || 5}
           emptyMessage="No approval requests found."
           tableClassName="tbl"
@@ -861,10 +891,13 @@ export const DashboardComponent: React.FC = () => {
           <Pagination
             currentPage={approvalPage}
             pageSize={approvalPageSize}
-            totalRecords={filteredApprovalRequests.length}
+            totalRecords={approvalTotalRecords}
             onPageChange={setApprovalPage}
-            onPageSizeChange={setApprovalPageSize}
-            pageSizeOptions={[5, 10, 25, 50]}
+            onPageSizeChange={(newSize) => {
+              setApprovalPageSize(newSize);
+              setApprovalPage(1);
+            }}
+            pageSizeOptions={[5, 10, 25, 50, 100]}
           />
         </div>
       </div>
@@ -880,7 +913,7 @@ export const DashboardComponent: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <h2 className="text-base font-bold text-slate-900">My Requests</h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                  {filteredMyRequests.length} Requests
+                  {myRequestsTotalRecords} Requests
                 </span>
               </div>
               {/* <p className="text-xs text-slate-500 mt-0.5">
@@ -913,8 +946,8 @@ export const DashboardComponent: React.FC = () => {
 
         <DataTable
           columns={myRequestColumns}
-          data={paginatedMyRequests}
-          isLoading={isLoading}
+          data={myRequestRecords}
+          isLoading={isMyRequestsLoading}
           skeletonRows={myRequestsPageSize || 5}
           emptyMessage="No requests found."
           tableClassName="tbl"
@@ -928,10 +961,13 @@ export const DashboardComponent: React.FC = () => {
           <Pagination
             currentPage={myRequestsPage}
             pageSize={myRequestsPageSize}
-            totalRecords={filteredMyRequests.length}
+            totalRecords={myRequestsTotalRecords}
             onPageChange={setMyRequestsPage}
-            onPageSizeChange={setMyRequestsPageSize}
-            pageSizeOptions={[5, 10, 25, 50]}
+            onPageSizeChange={(newSize) => {
+              setMyRequestsPageSize(newSize);
+              setMyRequestsPage(1);
+            }}
+            pageSizeOptions={[5, 10, 25, 50, 100]}
           />
         </div>
       </div>

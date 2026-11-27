@@ -273,7 +273,7 @@ const PresidentLevel = () => {
           totalRecords={totalRecords}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
-          pageSizeOptions={[10, 25, 50, 100]}
+          pageSizeOptions={[5, 10, 25, 50, 100]}
         />
       </div>
 

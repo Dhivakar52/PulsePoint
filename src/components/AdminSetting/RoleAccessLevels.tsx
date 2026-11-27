@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Users, Pencil, UserX, UserCheck } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
@@ -9,9 +9,11 @@ import { ActionMenu } from "@/common/ActionMenu";
 import { exportToCsv } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import {
+  extractApiTotalCount,
   fetchUsers,
   fetchGroups,
   fetchRoles,
+  normalizeServerPageRows,
   saveUser,
   updateUser,
   parseApiResponse,
@@ -20,6 +22,7 @@ import {
   type SaveUserModel,
 } from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 
 const VERTICALS = [
   "SRM Hospital",
@@ -79,7 +82,6 @@ export const RoleAccessLevels: React.FC = () => {
 
   // Table Filters
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [verticalFilter, setVerticalFilter] = useState("all"); // Group filter
@@ -91,6 +93,10 @@ export const RoleAccessLevels: React.FC = () => {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const tenantsListRef = useRef<TenantOption[]>([]);
+  const fetchSeqRef = useRef(0);
+  const resetPage = useCallback(() => setCurrentPage(1), []);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 400);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -107,15 +113,6 @@ export const RoleAccessLevels: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const sessionEmail = useAuthStore((state) => state.userEmail) || "admin@srmtech.com";
-
-  // Debounce search input
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setCurrentPage(1);
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [search]);
 
   // Load Tenants (Groups) & Roles Metadata dynamically from APIs
   const loadMetadata = useCallback(async () => {
@@ -138,6 +135,7 @@ export const RoleAccessLevels: React.FC = () => {
         }))
         .filter((t) => t.TenantID > 0 && t.TenantName !== "");
 
+      tenantsListRef.current = mappedTenants;
       setTenantsList(mappedTenants);
       setIsTenantsLoading(false);
     } else {
@@ -168,8 +166,9 @@ export const RoleAccessLevels: React.FC = () => {
     loadMetadata();
   }, [loadMetadata]);
 
-  // Fetch Users from API
+  // Fetch Users from API with server-side pagination
   const loadUsers = useCallback(async () => {
+    const fetchSeq = ++fetchSeqRef.current;
     setIsLoading(true);
     try {
       const params: UserParams = {
@@ -204,7 +203,7 @@ export const RoleAccessLevels: React.FC = () => {
 
       // Group (Tenant) filter
       if (verticalFilter !== "all") {
-        const match = tenantsList.find(
+        const match = tenantsListRef.current.find(
           (t) =>
             String(t.TenantID) === verticalFilter ||
             t.TenantName.toLowerCase() === verticalFilter.toLowerCase()
@@ -218,10 +217,16 @@ export const RoleAccessLevels: React.FC = () => {
       }
 
       const res = await fetchUsers(params);
-      const parsed = parseApiResponse<ApiUser>(res);
+      if (fetchSeq !== fetchSeqRef.current) return;
 
-      if (parsed && parsed.length > 0) {
-        setTotalRecords(parsed[0].TotalCount || parsed.length);
+      const parsed = parseApiResponse<ApiUser>(res);
+      if (parsed.length === 0 && currentPage > 1) {
+        setCurrentPage(1);
+        return;
+      }
+
+      if (parsed.length > 0) {
+        setTotalRecords(extractApiTotalCount(parsed, 0));
         const mapped: EnterpriseUser[] = parsed.map((u) => {
           const userName = String(u.UserName || u.Email || "").trim();
           const nameParts = userName.split(/\s+/);
@@ -258,20 +263,23 @@ export const RoleAccessLevels: React.FC = () => {
             phoneNo: u.PhoneNo || undefined,
           };
         });
-        setUsers(mapped);
+        setUsers(normalizeServerPageRows(mapped, currentPage, pageSize));
       } else {
         setUsers([]);
         setTotalRecords(0);
       }
     } catch (err) {
+      if (fetchSeq !== fetchSeqRef.current) return;
       console.error("Failed to fetch users:", err);
       toast.error("Failed to load users from server.");
       setUsers([]);
       setTotalRecords(0);
     } finally {
-      setIsLoading(false);
+      if (fetchSeq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, verticalFilter, tenantsList]);
+  }, [currentPage, pageSize, debouncedSearch, roleFilter, statusFilter, verticalFilter]);
 
   useEffect(() => {
     loadUsers();
@@ -796,7 +804,7 @@ export const RoleAccessLevels: React.FC = () => {
                 setPageSize(newSize);
                 setCurrentPage(1);
               }}
-              pageSizeOptions={[10, 25, 50, 100]}
+              pageSizeOptions={[5, 10, 25, 50, 100]}
             />
           </div>
         )}

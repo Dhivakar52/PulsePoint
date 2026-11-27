@@ -32,7 +32,7 @@ import { formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getStatusConfig } from "@/config/status.config";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Eye } from "lucide-react";
+import { Eye, ChevronLeft, ChevronRight } from "lucide-react";
 import FilePreviewModal from "@/components/SelfNomination/FilePreviewModal";
 
 // Format currency in INR
@@ -871,6 +871,28 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   }, [selectedVersionNo, displayVersions, latestVersionNo]);
 
   const isLatestVersion = currentSelectedVersionNo === latestVersionNo;
+  const currentVersionIndex = useMemo(() => {
+    const idx = displayVersions.findIndex((v) => v.VersionNo === currentSelectedVersionNo);
+    return idx >= 0 ? idx : 0;
+  }, [displayVersions, currentSelectedVersionNo]);
+
+  const olderVersionNo =
+    currentVersionIndex < displayVersions.length - 1
+      ? displayVersions[currentVersionIndex + 1]?.VersionNo
+      : undefined;
+  const newerVersionNo =
+    currentVersionIndex > 0
+      ? displayVersions[currentVersionIndex - 1]?.VersionNo
+      : undefined;
+
+  const ascendingVersions = useMemo(
+    () =>
+      [...displayVersions].sort(
+        (a, b) => parseVersionNumber(a.VersionNo) - parseVersionNumber(b.VersionNo)
+      ),
+    [displayVersions]
+  );
+
   const currentSelectedVersion = useMemo(() => {
     return parseVersionNumber(currentSelectedVersionNo);
   }, [currentSelectedVersionNo]);
@@ -1939,33 +1961,60 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               </span>
             )}
 
-            {/* Version Dropdown immediately next to the Due Date badge */}
-            <div className="relative inline-flex items-center">
-              <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-semibold border transition shadow-2xs ${isLatestVersion
-                  ? "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"
-                  : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
-                  }`}
+            {/* Horizontal Version Navigation immediately next to the Due Date badge */}
+            <div
+              role="group"
+              aria-label="Version navigation"
+              className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-200 bg-slate-50/90 text-[11px] font-semibold shadow-2xs max-w-full"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (olderVersionNo) void handleVersionChange(olderVersionNo);
+                }}
+                disabled={!olderVersionNo}
+                aria-label="Previous version"
+                title={olderVersionNo ? `Previous version (${olderVersionNo})` : "Oldest version"}
+                className="p-1 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent shrink-0"
               >
-                <i className="fa-solid fa-code-branch text-[10px] text-slate-500"></i>
-                <label htmlFor="version-select" className="text-slate-500 font-normal cursor-pointer">
-                  Version:
-                </label>
-                <select
-                  id="version-select"
-                  aria-label="Version"
-                  value={currentSelectedVersionNo}
-                  onChange={(e) => void handleVersionChange(e.target.value)}
-                  className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer pr-4 appearance-none"
-                >
-                  {displayVersions.map((v) => (
-                    <option key={v.VersionNo} value={v.VersionNo} className="text-slate-800 font-medium bg-white">
-                      {v.VersionNo}
-                    </option>
-                  ))}
-                </select>
-                <i className="fa-solid fa-chevron-down text-[9px] text-slate-400 absolute right-2 pointer-events-none"></i>
-              </div>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              {ascendingVersions.map((v) => {
+                const isActive = v.VersionNo === currentSelectedVersionNo;
+                return (
+                  <button
+                    key={v.VersionNo}
+                    type="button"
+                    onClick={() => {
+                      if (!isActive) void handleVersionChange(v.VersionNo);
+                    }}
+                    aria-current={isActive ? "true" : undefined}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? isLatestVersion
+                          ? "bg-emerald-600 text-white shadow-2xs"
+                          : "bg-amber-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white"
+                    }`}
+                  >
+                    {v.VersionNo}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (newerVersionNo) void handleVersionChange(newerVersionNo);
+                }}
+                disabled={isLatestVersion || !newerVersionNo}
+                aria-label="Next version"
+                title={newerVersionNo && !isLatestVersion ? `Next version (${newerVersionNo})` : "Latest version"}
+                className="p-1 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent shrink-0"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         </div>

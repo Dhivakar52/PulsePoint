@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { UserCheck } from "lucide-react";
@@ -14,17 +14,21 @@ import { toast } from "@/components/ui/sonner";
 import { renderStatusBadge } from "@/components/shared/StatusBadge";
 import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import {
+  extractApiTotalCount,
   fetchMyRequests,
   fetchDropdown,
   mapRequestListItem,
+  normalizeServerPageRows,
   parseApiResponse,
   saveRequestActions,
   type DropdownItem,
+  type RequestFilterParams,
   type RequestListItem,
   type SaveRequestActionsPayload,
 } from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
 import { REQUEST_ACTION_TYPES } from "@/constants/requestActionConstants";
+import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 
 interface NominationTableProps {
   activeTab?: string;
@@ -94,50 +98,129 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const [pageSize, setPageSize] = useState(10);
   const authUserId = useAuthStore((state) => state.userId);
   const [requestData, setRequestData] = useState<Nomination[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [statusOptions, setStatusOptions] = useState<DropdownItem[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
+  const statusOptionsRef = useRef<DropdownItem[]>([]);
+  const categoryOptionsRef = useRef<DropdownItem[]>([]);
+  const fetchSeqRef = useRef(0);
+  const resetPage = useCallback(() => setCurrentPage(1), []);
+  const debouncedSearch = useDebouncedSearch(search, resetPage);
   const [withdrawTarget, setWithdrawTarget] = useState<Nomination | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
   const [withdrawError, setWithdrawError] = useState("");
 
-  const matchStatus = (r: Nomination, filterKey: string) => {
-    if (!filterKey || filterKey === "all") return true;
-    const status = String(r.status || "").toLowerCase().trim();
+  const resolveStatusId = useCallback((filterKey: string): number | undefined => {
+    if (!filterKey || filterKey === "all") return undefined;
     const key = filterKey.toLowerCase().trim();
+    const matched = statusOptionsRef.current.find((item) => {
+      if (String(item.ID) === filterKey) return true;
+      const name = String(item.Name || "").toLowerCase().trim();
+      if (key === "pending") return name.includes("pending") || name.includes("review");
+      if (key === "clarification") return name.includes("clarif");
+      if (key === "modify") return name.includes("modif");
+      if (key === "approved") return name === "approved";
+      if (key === "rejected") return name.includes("reject");
+      if (key === "withdrawn") return name.includes("withdraw");
+      if (key === "reassigned" || key === "delegated") {
+        return name.includes("re-assign") || name.includes("delegat");
+      }
+      return name === key;
+    });
+    return matched?.ID;
+  }, []);
 
-    if (key === "pending") {
-      return (
-        status.includes("pending") ||
-        status.includes("review")
+  // Fetch my requests from backend with server-side pagination
+  const loadMyRequests = useCallback(async () => {
+    const userID = Number(authUserId);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setIsLoading(false);
+      setRequestData([]);
+      setTotalRecords(0);
+      return;
+    }
+
+    const fetchSeq = ++fetchSeqRef.current;
+
+    try {
+      setIsLoading(true);
+
+      const params: RequestFilterParams = {
+        pageNo: currentPage,
+        recordCount: pageSize,
+      };
+
+      if (debouncedSearch) {
+        params.searchText = debouncedSearch;
+      }
+
+      const activeStatusKey =
+        statusFilter && statusFilter !== "all"
+          ? statusFilter
+          : activeTab && activeTab !== "all"
+            ? activeTab
+            : "";
+      const resolvedStatusId = resolveStatusId(activeStatusKey);
+      if (resolvedStatusId !== undefined) {
+        params.statusID = resolvedStatusId;
+      }
+
+      if (categoryFilter) {
+        const matchedCategory = categoryOptionsRef.current.find(
+          (c) =>
+            String(c.ID) === categoryFilter ||
+            c.Name.toLowerCase() === categoryFilter.toLowerCase()
+        );
+        if (matchedCategory) {
+          params.catID = matchedCategory.ID;
+        }
+      }
+
+      if (fromDate) params.fromDate = fromDate;
+      if (toDate) params.toDate = toDate;
+
+      const response = await fetchMyRequests(userID, params);
+      if (fetchSeq !== fetchSeqRef.current) return;
+
+      const apiData = parseApiResponse<RequestListItem>(response);
+      if (apiData.length === 0 && currentPage > 1) {
+        setCurrentPage(1);
+        return;
+      }
+
+      const apiTotal = extractApiTotalCount(apiData, 0);
+      const mappedData = normalizeServerPageRows(
+        apiData.map(mapRequestListItem),
+        currentPage,
+        pageSize
       );
-    }
-    if (key === "clarification") {
-      return status.includes("clarif");
-    }
-    if (key === "modify") {
-      return status.includes("modify") || status.includes("modification");
-    }
-    if (key === "approved") {
-      return status === "approved";
-    }
-    if (key === "rejected") {
-      return status === "rejected" || status.includes("rejected");
-    }
-    if (key === "withdrawn") {
-      return status.includes("withdraw");
-    }
-    if (key === "reassigned" || key === "delegated") {
-      return status.includes("re-assign") || status.includes("delegat");
-    }
-    return status === key;
-  };
 
-  const matchCategory = (r: Nomination, cat: string) => {
-    if (!cat) return true;
-    const itemCat = r.type || r.category || "";
-    return itemCat.toLowerCase() === cat.toLowerCase();
-  };
+      setTotalRecords(apiTotal);
+      setRequestData(mappedData);
+    } catch (error) {
+      if (fetchSeq !== fetchSeqRef.current) return;
+      console.error("Fetch My Requests Error:", error);
+      toast.error("Unable to fetch my requests.");
+      setRequestData([]);
+      setTotalRecords(0);
+    } finally {
+      if (fetchSeq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [
+    authUserId,
+    currentPage,
+    pageSize,
+    debouncedSearch,
+    activeTab,
+    statusFilter,
+    categoryFilter,
+    fromDate,
+    toDate,
+    resolveStatusId,
+  ]);
 
   // Load dropdown values dynamically from backend
   useEffect(() => {
@@ -148,60 +231,39 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
           fetchDropdown({ dropDownID: 1 }),
           fetchDropdown({ dropDownID: 2 }),
         ]);
-        if (isMounted) {
-          setStatusOptions(parseApiResponse<DropdownItem>(statusRes));
-          setCategoryOptions(parseApiResponse<DropdownItem>(catRes));
+        if (!isMounted) return;
+        const parsedStatuses = parseApiResponse<DropdownItem>(statusRes);
+        const parsedCategories = parseApiResponse<DropdownItem>(catRes);
+        statusOptionsRef.current = parsedStatuses;
+        categoryOptionsRef.current = parsedCategories;
+        setStatusOptions(parsedStatuses);
+        setCategoryOptions(parsedCategories);
+
+        if ((activeTab && activeTab !== "all") || statusFilter !== "all" || categoryFilter) {
+          void loadMyRequests();
         }
       } catch (err) {
         console.error("Failed to load dropdown options:", err);
       }
     };
-    loadDropdowns();
+    void loadDropdowns();
     return () => {
       isMounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Fetch my requests from backend
-  const loadMyRequests = useCallback(async () => {
-    const userID = Number(authUserId);
-    if (!Number.isInteger(userID) || userID <= 0) {
-      setIsLoading(false);
-      setRequestData([]);
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-
-      const response = await fetchMyRequests(userID, {
-        pageNo: 1,
-        recordCount: 1000,
-      });
-
-      const apiData = parseApiResponse<RequestListItem>(response);
-      const mappedData: Nomination[] = apiData.map(mapRequestListItem);
-
-      setRequestData(mappedData);
-    } catch (error) {
-      console.error("Fetch My Requests Error:", error);
-      toast.error("Unable to fetch my requests.");
-      setRequestData([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [authUserId]);
 
   useEffect(() => {
     if (authUserId && authUserId > 0) {
-      loadMyRequests();
+      void loadMyRequests();
     } else {
       setRequestData([]);
+      setTotalRecords(0);
       setIsLoading(false);
     }
 
     const handleUpdate = () => {
-      loadMyRequests();
+      void loadMyRequests();
     };
 
     window.addEventListener("easyapprove_nominations_updated", handleUpdate);
@@ -212,63 +274,10 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     };
   }, [authUserId, loadMyRequests]);
 
-  // Filter based on activeTab, search query, statusFilter, categoryFilter, and date range
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const fromD = parseDate(fromDate);
-    const toD = parseDate(toDate);
-    const fromTime = fromD ? fromD.getTime() : 0;
-    const toTime = toD ? toD.getTime() + 864e5 - 1 : 0;
-
-    return requestData.filter((r) => {
-      // 1. Tab Filter
-      if (activeTab && activeTab !== "all") {
-        if (!matchStatus(r, activeTab)) return false;
-      }
-
-      // 2. Status Filter
-      if (!matchStatus(r, statusFilter)) return false;
-
-      // 3. Category Filter
-      if (!matchCategory(r, categoryFilter)) return false;
-
-      // 4. Date range filtering
-      if (fromTime || toTime) {
-        const itemDateStr = r.createdAt || r.submittedDate || r.deadline || "";
-        const itemD = parseDate(itemDateStr);
-        if (itemD) {
-          const itemTime = itemD.getTime();
-          if (fromTime && itemTime < fromTime) return false;
-          if (toTime && itemTime > toTime) return false;
-        }
-      }
-
-      if (!q) return true;
-      const num = (r.number || r.id || "").toLowerCase();
-      const title = (r.title || "").toLowerCase();
-      const requester = (r.requesterName || r.nominee || "").toLowerCase();
-      const requesterEmail = (r.requesterEmail || r.nomineeEmail || "").toLowerCase();
-      const requesterOrg = (r.department || r.entity || "").toLowerCase();
-      const approver = (r.approverName || "").toLowerCase();
-      const approverEmail = (r.approverEmail || "").toLowerCase();
-      return (
-        num.includes(q) ||
-        title.includes(q) ||
-        requester.includes(q) ||
-        requesterEmail.includes(q) ||
-        requesterOrg.includes(q) ||
-        approver.includes(q) ||
-        (r.type || r.category || "").toLowerCase().includes(q) ||
-        (r.status || "").toLowerCase().includes(q) ||
-        approverEmail.includes(q)
-      );
-    });
-  }, [requestData, activeTab, search, statusFilter, categoryFilter, fromDate, toDate]);
-
-  // Reset to page 1 on filter or search change
+  // Reset to page 1 when external tab changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter, categoryFilter, fromDate, toDate]);
+  }, [activeTab]);
 
   const hasActiveFilters =
     statusFilter !== "all" ||
@@ -381,7 +390,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   );
 
   const handleExport = () => {
-    const exportData = filteredRows.map((r) => ({
+    const exportData = requestData.map((r) => ({
       "ID": r.number || "",
       "Title": r.title,
       "Type": r.type || r.category || "",
@@ -678,10 +687,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     [hasActiveFilters, activeFilterCount]
   );
 
-  // Paginated slice for the table
-  const startIdx = (currentPage - 1) * pageSize;
-  const endIdx = startIdx + pageSize;
-  const currentRows = filteredRows.slice(startIdx, endIdx);
+  const currentRows = requestData;
 
   return (
     <>
@@ -755,15 +761,18 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
         />
 
         {/* Existing React Pagination Component */}
-        {filteredRows.length > 0 && (
+        {totalRecords > 0 && (
           <div className="p-4 border-t border-slate-100">
             <Pagination
               currentPage={currentPage}
               pageSize={pageSize}
-              totalRecords={filteredRows.length}
+              totalRecords={totalRecords}
               onPageChange={setCurrentPage}
-              onPageSizeChange={setPageSize}
-              pageSizeOptions={[10, 25, 50, 100]}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              pageSizeOptions={[5, 10, 25, 50, 100]}
             />
           </div>
         )}
