@@ -8,6 +8,7 @@ export interface AuthPayload {
   refreshToken?: string | null;
   role: UserRole;
   userId?: number | null;
+  tenantId?: number | null;
   roleId?: number | null;
   roleName?: string | null;
   email?: string | null;
@@ -20,6 +21,7 @@ export interface AuthState {
   refreshToken: string | null;
   userRole: UserRole | null;
   userId: number | null;
+  tenantId: number | null;
   roleId: number | null;
   roleName: string | null;
   userEmail: string | null;
@@ -40,6 +42,7 @@ export const useAuthStore = create<AuthState>()(
       refreshToken: null,
       userRole: null,
       userId: null,
+      tenantId: null,
       roleId: null,
       roleName: null,
       userEmail: null,
@@ -51,6 +54,7 @@ export const useAuthStore = create<AuthState>()(
         refreshToken = null,
         role,
         userId = null,
+        tenantId = null,
         roleId = null,
         roleName = null,
         email = null,
@@ -62,6 +66,7 @@ export const useAuthStore = create<AuthState>()(
           refreshToken: refreshToken || null,
           userRole: role || null,
           userId: userId != null ? Number(userId) : null,
+          tenantId: tenantId != null && Number.isFinite(Number(tenantId)) ? Number(tenantId) : null,
           roleId: roleId != null ? Number(roleId) : null,
           roleName: roleName || null,
           userEmail: email || null,
@@ -89,6 +94,7 @@ export const useAuthStore = create<AuthState>()(
           refreshToken: null,
           userRole: null,
           userId: null,
+          tenantId: null,
           roleId: null,
           roleName: null,
           userEmail: null,
@@ -106,6 +112,7 @@ export const useAuthStore = create<AuthState>()(
         refreshToken: state.refreshToken,
         userRole: state.userRole,
         userId: state.userId,
+        tenantId: state.tenantId,
         roleId: state.roleId,
         roleName: state.roleName,
         userEmail: state.userEmail,

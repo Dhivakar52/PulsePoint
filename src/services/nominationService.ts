@@ -394,7 +394,7 @@ const buildSeedNominations = (): Nomination[] => {
       status: "Pending",
       offsetDays: 6,
       createdOffset: -7,
-      reassignCount: 1, // Re-assigned (1/2)
+      reassignCount: 1, // Re-assigned (1/3)
       reassignments: [
         {
           at: Date.now() - 864e5 * 2,
@@ -528,7 +528,7 @@ const buildSeedNominations = (): Nomination[] => {
       status: "Pending",
       offsetDays: 9,
       createdOffset: -8,
-      reassignCount: 2, // Re-assigned (2/2) - Maximum quota reached!
+      reassignCount: 2, // Re-assigned (2/3)
       reassignments: [
         {
           at: Date.now() - 864e5 * 5,
@@ -2347,8 +2347,8 @@ export const nominationService = {
 
     const current = list[index];
     const reassignCount = (current.reassignCount || 0) + 1;
-    if (reassignCount > 2) {
-      return { success: false, error: "This request has reached the maximum delegation quota of 2 reassignments." };
+    if (reassignCount > 3) {
+      return { success: false, error: "This request has reached the maximum delegation quota of 3 reassignments." };
     }
 
     const files = payload.files || [];

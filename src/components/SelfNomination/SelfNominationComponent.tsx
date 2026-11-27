@@ -23,9 +23,11 @@ import { formatToISO, parseDate } from '@/lib/utils';
 import { REQUEST_FIELD_IDS } from '@/constants/requestFieldConstants';
 import {
   fetchTenants,
+  fetchUsers,
   fetchUsersCC,
   fetchDropdown,
   fetchRequests,
+  getModificationCountFromVersionNo,
   saveRequest,
   updateRequest,
   parseApiResponse,
@@ -41,6 +43,8 @@ export default function SelfNominationComponent() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const authUserId = useAuthStore((state) => state.userId);
+  const authTenantId = useAuthStore((state) => state.tenantId);
+  const [defaultTenantId, setDefaultTenantId] = useState<number | null>(authTenantId);
 
   const [editReq, setEditReq] = useState<Nomination | null>(null);
   const isEditMode = Boolean(id && editReq);
@@ -69,6 +73,13 @@ export default function SelfNominationComponent() {
     Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>
   >([]);
   const [isSearchingTo, setIsSearchingTo] = useState(false);
+  const [secondaryInput, setSecondaryInput] = useState('');
+  const [secondaryUserID, setSecondaryUserID] = useState(0);
+  const [isSecondaryValid, setIsSecondaryValid] = useState(false);
+  const [secondarySearchResults, setSecondarySearchResults] = useState<
+    Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>
+  >([]);
+  const [isSearchingSecondary, setIsSearchingSecondary] = useState(false);
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
@@ -117,6 +128,7 @@ export default function SelfNominationComponent() {
   const [categoryOptions, setCategoryOptions] = useState<DropdownItem[]>([]);
   const [budgetOptions, setBudgetOptions] = useState<DropdownItem[]>([]);
   const [toSearchText, setToSearchText] = useState('');
+  const [secondarySearchText, setSecondarySearchText] = useState('');
   const [ccSearchText, setCcSearchText] = useState('');
 
   // Load dropdown data from backend APIs on mount
@@ -135,7 +147,13 @@ export default function SelfNominationComponent() {
         if (!isMounted) return;
 
         if (groupsRes.status === 'fulfilled') {
-          const parsedGroups = parseApiResponse<ApiTenant>(groupsRes.value);
+          const parsedGroups = parseApiResponse<Record<string, unknown>>(groupsRes.value)
+            .map((tenant) => ({
+              ...tenant,
+              TenantID: Number(tenant.TenantID ?? tenant.tenantID ?? tenant.tenantId ?? tenant.id ?? tenant.ID),
+              TenantName: String(tenant.TenantName ?? tenant.tenantName ?? tenant.name ?? tenant.Name ?? '').trim(),
+            }))
+            .filter((tenant) => Number.isInteger(tenant.TenantID) && tenant.TenantID > 0 && tenant.TenantName);
           setGroupsList(parsedGroups);
         } else {
           console.error("Failed to load tenants:", groupsRes.reason);
@@ -184,12 +202,60 @@ export default function SelfNominationComponent() {
   }, []);
 
   useEffect(() => {
+    if (authTenantId != null) {
+      setDefaultTenantId(authTenantId);
+      return;
+    }
+    if (id || authUserId == null) return;
+
+    let isMounted = true;
+    const loadCurrentUserTenant = async () => {
+      try {
+        const users = parseApiResponse<Record<string, unknown>>(
+          await fetchUsers({ userID: authUserId, pageNo: 1, recordCount: 1 })
+        );
+        const currentUser = users.find(
+          (user) => Number(user.UserID ?? user.userID) === authUserId
+        );
+        const tenantId = Number(
+          currentUser?.tenanId ??
+          currentUser?.TenantID ??
+          currentUser?.tenantID ??
+          currentUser?.tenantId
+        );
+        if (isMounted && Number.isInteger(tenantId) && tenantId > 0) {
+          setDefaultTenantId(tenantId);
+        } else if (isMounted) {
+          console.error('Unable to resolve the logged-in user tenant.');
+        }
+      } catch (error) {
+        if (isMounted) console.error('Failed to load logged-in user tenant:', error);
+      }
+    };
+
+    loadCurrentUserTenant();
+    return () => {
+      isMounted = false;
+    };
+  }, [authTenantId, authUserId, id]);
+
+  useEffect(() => {
     if (!groupName) return;
     const matched = groupsList.find(
       (tenant) => tenant.TenantName.toLowerCase() === groupName.toLowerCase()
     );
     if (matched) setGroup(String(matched.TenantID));
   }, [groupsList, groupName]);
+
+  useEffect(() => {
+    if (id || defaultTenantId == null || groupsList.length === 0) return;
+    const matchedTenant = groupsList.find(
+      (tenant) => Number(tenant.TenantID) === defaultTenantId
+    );
+    if (!matchedTenant) return;
+    setGroup(String(matchedTenant.TenantID));
+    setGroupName(matchedTenant.TenantName);
+  }, [defaultTenantId, groupsList, id]);
 
   useEffect(() => {
     if ((!approvalType && !categoryID) || categoryOptions.length === 0) return;
@@ -282,6 +348,57 @@ export default function SelfNominationComponent() {
     };
   }, [toSearchText, group]);
 
+  useEffect(() => {
+    const query = secondarySearchText.trim();
+    if (!group || query.length < 2) {
+      setSecondarySearchResults([]);
+      setIsSearchingSecondary(false);
+      return;
+    }
+
+    let isMounted = true;
+    setIsSearchingSecondary(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetchUsersCC({
+          searchText: query,
+          pageNo: 1,
+          recordCount: 100,
+          tenantID: group ? Number(group) : undefined,
+        });
+        if (!isMounted) return;
+        const users = parseApiResponse<Record<string, unknown>>(response)
+          .map((user) => {
+            const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+            const directEmail = String(user.Email ?? user.email ?? user.UserEmail ?? user.userEmail ?? '').trim();
+            const emailFromUserName =
+              userName.match(/<([^>]+)>/)?.[1] ||
+              userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
+              '';
+            return {
+              UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+              UserName: userName,
+              Email: directEmail || emailFromUserName,
+              TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+            };
+          })
+          .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+
+        setSecondarySearchResults(users);
+      } catch (error) {
+        console.error('Failed to search recipients for secondary approver:', error);
+        if (isMounted) setSecondarySearchResults([]);
+      } finally {
+        if (isMounted) setIsSearchingSecondary(false);
+      }
+    }, 300);
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timer);
+    };
+  }, [secondarySearchText, group]);
+
   // Debounced search for CC field
   useEffect(() => {
     const searchText = ccSearchText.trim();
@@ -342,6 +459,11 @@ export default function SelfNominationComponent() {
       setToUserID(0);
       setIsToValid(false);
       setToSearchResults([]);
+      setSecondaryInput('');
+      setSecondaryUserID(0);
+      setIsSecondaryValid(false);
+      setSecondarySearchResults([]);
+      setSecondarySearchText('');
       setDeadline(getMinDeadlineDate(2));
       setCcEmails([]);
       setCcUsers([]);
@@ -435,8 +557,8 @@ export default function SelfNominationComponent() {
           })
           .find((value) => value > 0) ?? 0;
         const assignedToId =
-          reassignmentAssignedToId ||
-          Number(getValue('AssignedToID', 'AssignedUserID') ?? 0);
+          Number(getValue('PrimaryApproverID', 'AssignedToID', 'AssignedUserID') ?? 0) ||
+          reassignmentAssignedToId;
         const title = String(getValue('Title') ?? '');
         const details = String(getValue('RequestDetails', 'Details') ?? '');
         const description = String(getValue('Description') ?? '');
@@ -451,8 +573,11 @@ export default function SelfNominationComponent() {
           getValue('BudgetValue', 'Budgeted', 'BudgetedStatus', 'BudgetedName', 'BudgetStatus') ?? ''
         );
         const tenantName = String(getValue('TenantName', 'Department', 'Entity', 'RequesterOrg') ?? '');
-        const assignedName = String(getValue('AssignedTo', 'AssignedToName', 'AssignedToUserName', 'ApproverName') ?? '');
-        const assignedEmail = String(getValue('AssignedToEmail', 'ApproverEmail') ?? '');
+        const assignedName = String(getValue('PrimaryApproverName', 'PrimaryApprover', 'AssignedTo', 'AssignedToName', 'AssignedToUserName', 'ApproverName') ?? '');
+        const assignedEmail = String(getValue('PrimaryApproverEmail', 'AssignedToEmail', 'ApproverEmail') ?? '');
+        const secondaryName = String(getValue('SecondaryApproverName', 'SecondaryApprover') ?? '');
+        const secondaryEmail = String(getValue('SecondaryApproverEmail') ?? '');
+        const secondaryApproverId = Number(getValue('SecondaryApproverID') ?? 0);
 
         setEditReq({
           id: String(requestId),
@@ -481,12 +606,19 @@ export default function SelfNominationComponent() {
           RequestCategoryID: requestCategoryId,
           version,
           versionNo,
+          modificationCount: getModificationCountFromVersionNo(versionNo || undefined),
         });
 
         setGroupName(tenantName);
-        setToInput(assignedName || assignedEmail);
+        setToInput(assignedName || assignedEmail || (assignedToId > 0 ? `Approver #${assignedToId}` : ''));
         setToUserID(assignedToId);
         setIsToValid(Boolean(assignedToId > 0));
+        setSecondaryInput(
+          secondaryName || secondaryEmail || (secondaryApproverId > 0 ? `Approver #${secondaryApproverId}` : '')
+        );
+        setSecondaryUserID(secondaryApproverId);
+        setIsSecondaryValid(secondaryApproverId > 0);
+        setSecondarySearchText('');
         if (assignedEmail) {
           try {
             const assignedResponse = await fetchUsersCC({
@@ -534,6 +666,43 @@ export default function SelfNominationComponent() {
                     if (matchedTenant) setGroup(String(matchedTenant.TenantID));
                   } catch (error) {
                     console.error('Failed to resolve assigned tenant:', error);
+                  }
+                }
+                if (secondaryEmail) {
+                  try {
+                    const secondaryResponse = await fetchUsersCC({
+                      searchText: secondaryEmail,
+                      pageNo: 1,
+                      recordCount: 100,
+                    });
+                    const secondaryUsers = parseApiResponse<Record<string, unknown>>(secondaryResponse)
+                      .map((user) => {
+                        const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+                        const emailFromName =
+                          userName.match(/<([^>]+)>/)?.[1]
+                          || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+                          || '';
+                        return {
+                          UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+                          UserName: userName,
+                          Email: String(user.Email ?? user.email ?? emailFromName).trim(),
+                          TenantName: String(user.TenantName ?? user.tenantName ?? '').trim(),
+                        };
+                      })
+                      .filter((user) => user.UserID > 0);
+                    const exactSecondary = secondaryUsers.find(
+                      (user) => user.Email.toLowerCase() === secondaryEmail.toLowerCase()
+                    ) ?? secondaryUsers[0];
+                    if (exactSecondary) {
+                      setSecondaryUserID(secondaryApproverId || exactSecondary.UserID);
+                      setIsSecondaryValid(true);
+                      setSecondarySearchResults(secondaryUsers);
+                      if (!secondaryName && exactSecondary.UserName) {
+                        setSecondaryInput(exactSecondary.UserName);
+                      }
+                    }
+                  } catch (error) {
+                    console.error('Failed to resolve secondary approver ID:', error);
                   }
                 }
               }
@@ -796,12 +965,27 @@ export default function SelfNominationComponent() {
     e.preventDefault();
     const newErrors: Record<string, string> = {};
     const isModifyRequest = Boolean(id);
+    if (isModifyRequest) {
+      if (!editReq || editReq.modificationCount === undefined) {
+        toast.error("Unable to verify the modification limit. Please refresh and try again.");
+        return;
+      }
+      if (editReq.modificationCount >= 4) {
+        toast.error("This request has reached the maximum of 4 modification attempts.");
+        return;
+      }
+    }
 
     if (!group && !isModifyRequest) newErrors.group = 'Select a Group.';
     if (!toInput.trim()) {
       newErrors.to = 'Enter recipient email or details.';
     } else if ((!toUserID || toUserID <= 0) && !isModifyRequest) {
       newErrors.to = 'Select a valid recipient from the To search results.';
+    }
+    if (!secondaryInput.trim()) {
+      newErrors.secondary = 'Enter a secondary approver email or details.';
+    } else if ((!secondaryUserID || secondaryUserID <= 0) && !isModifyRequest) {
+      newErrors.secondary = 'Select a valid secondary approver from the search results.';
     }
     if (!title.trim()) newErrors.title = 'Enter a request title.';
     if (!details.trim()) newErrors.details = 'Provide details of request.';
@@ -979,6 +1163,8 @@ export default function SelfNominationComponent() {
             : {}),
           RequestedBy: storedUserID,
           AssignedTo: toUserID,
+          PrimaryApproverID: toUserID || null,
+          SecondaryApproverID: secondaryUserID || null,
           Group: effectiveGroupName,
           Status: statusID || 1,
           StatusID: statusID || 1,
@@ -1183,7 +1369,7 @@ export default function SelfNominationComponent() {
             )}
           </div>
           {/* 1. Group & To */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             {/* 1. Group */}
             <div>
               <label htmlFor="f-group" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1193,7 +1379,7 @@ export default function SelfNominationComponent() {
                 id="f-group"
                 value={group}
                 onChange={(e) => handleGroupChange(e.target.value)}
-                disabled={isGroupsLoading}
+                disabled={isGroupsLoading || isModifyMode}
                 className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.group || groupsError
                   ? 'border-rose-400 focus:ring-rose-200'
                   : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
@@ -1221,7 +1407,7 @@ export default function SelfNominationComponent() {
             {/* 2. To */}
             <div className="relative">
               <label htmlFor="f-to" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                To <span className="text-rose-500">*</span>
+                Primary Approver <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <input
@@ -1231,7 +1417,7 @@ export default function SelfNominationComponent() {
                   list="to-suggestions"
                   value={toInput}
                   onChange={handleToInputChange}
-                  disabled={!group}
+                  disabled={!group || isModifyMode}
                   placeholder="Search recipient by name or email (e.g. Karthik)..."
                   className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.to
                     ? 'border-rose-400 focus:ring-rose-200'
@@ -1262,12 +1448,64 @@ export default function SelfNominationComponent() {
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
 
+            <div className="relative">
+              <label htmlFor="f-secondary" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Secondary Approver <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="f-secondary"
+                  type="text"
+                  autoComplete="off"
+                  list="secondary-suggestions"
+                  value={secondaryInput}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSecondaryInput(value);
+                    setSecondarySearchText(value);
+                    const selectedUser = secondarySearchResults.find(
+                      (user) => user.Email.toLowerCase() === value.trim().toLowerCase()
+                    );
+                    setSecondaryUserID(selectedUser?.UserID || 0);
+                    setIsSecondaryValid(Boolean(selectedUser));
+                    if (errors.secondary) setErrors((prev) => ({ ...prev, secondary: '' }));
+                  }}
+                  disabled={!group || isModifyMode}
+                  placeholder="Search recipient by name or email (e.g. Karthik)..."
+                  className={`w-full text-xs py-2.5 px-3 pr-8 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.secondary
+                    ? 'border-rose-400 focus:ring-rose-200'
+                    : isSecondaryValid
+                      ? 'border-emerald-500 focus:border-emerald-600 focus:ring-emerald-500/20'
+                      : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                    }`}
+                />
+                {isSearchingSecondary && (
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <span className="inline-block w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
+                  </div>
+                )}
+                {isSecondaryValid && !isSearchingSecondary && (
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-600">
+                    <Check className="w-4 h-4 text-emerald-600" />
+                  </div>
+                )}
+              </div>
+              <datalist id="secondary-suggestions">
+                {secondarySearchResults.map((user) => (
+                  <option key={`secondary-${user.UserID}-${user.Email}`} value={user.Email}>
+                    {user.UserName} ({user.TenantName})
+                  </option>
+                ))}
+              </datalist>
+
+              {errors.secondary && <p className="text-[11px] text-rose-600 mt-1">{errors.secondary}</p>}
+            </div>
           </div>
 
           {/* Row 2: 3. Cc */}
           <div>
             <label htmlFor="f-cc-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Cc <span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
+              To Be Informed <span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
             </label>
             <div className="p-2 rounded-lg border border-slate-300 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition">
               {ccEmails.map((eml) => (
@@ -1327,7 +1565,7 @@ export default function SelfNominationComponent() {
           </div>
 
           {/* 3. Request Title & Request Category */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             {/* Request Title */}
             <div>
               <label htmlFor="f-title" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1379,13 +1617,8 @@ export default function SelfNominationComponent() {
               </select>
               {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
             </div>
-          </div>
 
-
-
-          {/* 4. Budget & Deadline */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+             <div>
               {/* Is This Budgeted in FY Allocation? */}
               <div>
                 <label htmlFor="f-budgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1421,6 +1654,10 @@ export default function SelfNominationComponent() {
               </div>
 
             </div>
+          </div>
+
+          {/* 4. Budget & Deadline */}
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="f-deadline" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Deadline <span className="text-rose-500">*</span>
@@ -1438,13 +1675,10 @@ export default function SelfNominationComponent() {
               />
               {errors.deadline && <p className="text-[11px] text-rose-600 mt-1">{errors.deadline}</p>}
             </div>
-          </div>
 
-          {/* 5. Expected Amount & Amount Budgeted */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+              <div>
               <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Expected Amount <span className="text-rose-500">*</span>
+                Requested Amount <span className="text-rose-500">*</span>
               </label>
               <input
                 id="f-amount"
@@ -1526,7 +1760,6 @@ export default function SelfNominationComponent() {
               {errors.extraReason && <p className="text-[11px] text-rose-600 mt-1">{errors.extraReason}</p>}
             </div>
           )}
-
 
           {/* 6. Details of Request & Promised / Expected Deliverable */}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -1685,24 +1918,40 @@ export default function SelfNominationComponent() {
 
           {/* Action Buttons */}
           <div className="flex flex-wrap justify-end items-center gap-3">
-            <button
-              type="submit"
-              disabled={isSubmitting || isUploadingFiles}
-              className="px-6 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md shadow-emerald-700/20 transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <i className="fa-solid fa-circle-notch fa-spin"></i>
-              ) : isEditMode ? (
-                <i className="fa-solid fa-arrow-up-from-bracket"></i>
-              ) : (
-                <i className="fa-solid fa-paper-plane"></i>
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="submit"
+                disabled={
+                  isSubmitting ||
+                  isUploadingFiles ||
+                  (isModifyMode && (!editReq || editReq.modificationCount === undefined || editReq.modificationCount >= 4))
+                }
+                className="px-6 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-md shadow-emerald-700/20 transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <i className="fa-solid fa-circle-notch fa-spin"></i>
+                ) : isModifyMode ? (
+                  <i className="fa-solid fa-arrow-up-from-bracket"></i>
+                ) : (
+                  <i className="fa-solid fa-paper-plane"></i>
+                )}
+                <span>
+                  {isModifyMode
+                    ? `Resubmit Request (v${(editReq?.version || 1) + 1})`
+                    : 'Submit For Approval'}
+                </span>
+              </button>
+              {isEditMode && editReq?.modificationCount === 3 && (
+                <p className="text-[11px] text-amber-700">
+                  This is your 4th and final modification attempt.
+                </p>
               )}
-              <span>
-                {isEditMode
-                  ? `Resubmit Request (v${(editReq?.version || 1) + 1})`
-                  : 'Submit For Approval'}
-              </span>
-            </button>
+              {isEditMode && (editReq?.modificationCount ?? 0) >= 4 && (
+                <p className="text-[11px] text-rose-600">
+                  The 4 modification attempts have been used. Further modifications are disabled.
+                </p>
+              )}
+            </div>
 
             <button
               type="button"

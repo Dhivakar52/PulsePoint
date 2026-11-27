@@ -211,6 +211,12 @@ export interface Nomination {
   requesterEmail?: string;
   createdAt?: string | number;
   updatedAt?: string | number;
+  approverOrg?: string;
+  approverDesignation?: string;
+  secondaryApproverName?: string;
+  secondaryApproverEmail?: string;
+  secondaryApproverOrg?: string;
+  secondaryApproverDesignation?: string;
   version?: number;
   versionNo?: string;
   details?: string;
@@ -231,6 +237,7 @@ export interface Nomination {
   vertical?: string;
   ccEmail?: string;
   reassignCount?: number;
+  modificationCount?: number;
   nonAction?: boolean;
   baseNumber?: string;
   businessCase?: string;
@@ -258,6 +265,7 @@ export interface Nomination {
   AssignedToID?: number;
   AssignedToEmail?: string;
   NoofReassigned?: number;
+  NoofModified?: number;
   BudgetValue?: string;
   TotalCount?: number;
   StatusAttachments?: unknown;

@@ -700,6 +700,7 @@ export interface RequestListItem {
     TotalCount?: number;
     RequestID?: number | string;
     RequestNo?: string | null;
+    VersionNo?: string | number | null;
     RequestParticipantRoleID?: number | string | null;
     RequestParticipantRole?: string | null;
     Title?: string;
@@ -776,6 +777,16 @@ export const parseParticipantRoleId = (value: unknown): number | undefined => {
     return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 };
 
+export const getModificationCountFromVersionNo = (
+    versionNo: string | number | null | undefined
+): number | undefined => {
+    const match = String(versionNo ?? '').trim().match(/^(?:version[\s-]*)?(\d+)$/i);
+    if (!match) return undefined;
+
+    const version = Number(match[1]);
+    return Number.isSafeInteger(version) && version > 0 ? version - 1 : undefined;
+};
+
 export function mapRequestListItem(item: RequestListItem): Nomination {
     const requestId = item.RequestID === undefined ? '' : String(item.RequestID);
     const requesterName = item.Requester || item.RequesterName || '';
@@ -786,6 +797,7 @@ export function mapRequestListItem(item: RequestListItem): Nomination {
             ? item.RequestParticipantRole.trim()
             : undefined;
     const rawTotalCount = Number(item.TotalCount);
+    const modificationCount = getModificationCountFromVersionNo(item.VersionNo);
     const totalCount =
         Number.isFinite(rawTotalCount) && rawTotalCount >= 0
             ? Math.floor(rawTotalCount)
@@ -797,6 +809,9 @@ export function mapRequestListItem(item: RequestListItem): Nomination {
         number: item.RequestNo?.trim() || '',
         RequestParticipantRoleID: participantRoleId,
         RequestParticipantRole: participantRole,
+        versionNo: item.VersionNo ? String(item.VersionNo) : undefined,
+        version: modificationCount === undefined ? undefined : modificationCount + 1,
+        modificationCount,
         TotalCount: totalCount,
         title: item.Title || '',
         type: item.RequestCategory || '',
@@ -969,6 +984,8 @@ export interface RequestModel {
     RequestID?: number;
     RequestedBy: number;
     AssignedTo: number;
+    PrimaryApproverID?: number | null;
+    SecondaryApproverID?: number | null;
     RequestCategoryID: number;
     Group?: string;
     Status?: number;
