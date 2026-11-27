@@ -73,21 +73,16 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [sizeError, setSizeError] = useState("");
 
   const validateAndAddFiles = async (selectedFiles: FileList | File[]) => {
     if (disabled || isUploading) return;
     const fileArray = Array.from(selectedFiles);
     if (!fileArray.length) return;
 
-    if (files.length + fileArray.length > maxFiles) {
-      toast.error(
-        `You can upload a maximum of ${maxFiles} attachments per modal. Current: ${files.length}.`
-      );
-      return;
-    }
-
     const maxSizeBytes = maxSizeMB * 1024 * 1024;
     const validFilesToUpload: File[] = [];
+    let hasOversizedFile = false;
 
     for (const file of fileArray) {
       // 1. Check duplicate
@@ -105,13 +100,9 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
         continue;
       }
 
-      // 3. Check size
+      // 3. Check per-file size limit independently
       if (file.size > maxSizeBytes) {
-        toast.error(
-          `"${file.name}" exceeds the maximum allowed size of ${maxSizeMB} MB (${formatFileSize(
-            file.size
-          )}).`
-        );
+        hasOversizedFile = true;
         continue;
       }
 
@@ -127,7 +118,25 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
       validFilesToUpload.push(file);
     }
 
+    if (hasOversizedFile) {
+      const msg =
+        maxSizeMB === 10
+          ? "Each file must not exceed 10 MB."
+          : `Each file must not exceed ${maxSizeMB} MB.`;
+      setSizeError(msg);
+      toast.error(msg);
+    } else {
+      setSizeError("");
+    }
+
     if (!validFilesToUpload.length) return;
+
+    if (files.length + validFilesToUpload.length > maxFiles) {
+      toast.error(
+        `You can upload a maximum of ${maxFiles} attachments per modal. Current: ${files.length}.`
+      );
+      return;
+    }
 
     setIsUploading(true);
     onUploadStateChange?.(true);
@@ -163,6 +172,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
     const filtered = files.filter(
       (f) => (fileId ? f.id !== fileId : f.name !== fileName)
     );
+    setSizeError("");
     onChange(filtered);
   };
 
@@ -228,6 +238,10 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
             }}
           />
         </div>
+      )}
+
+      {sizeError && (
+        <p className="text-[11px] text-rose-600">{sizeError}</p>
       )}
 
       {files.length > 0 && (

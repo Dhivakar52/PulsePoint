@@ -1934,8 +1934,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             <StatusBadge status={effectiveItem.status} size="sm" />
 
             {(effectiveItem.deadline || req.deadline) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                <i className="fa-regular fa-calendar text-[10px]"></i> Due: {fmtDate(effectiveItem.deadline || req.deadline)}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs ring-1 ring-amber-200/60">
+                <i className="fa-regular fa-calendar text-[11px] text-amber-600"></i> Due: {fmtDate(effectiveItem.deadline || req.deadline)}
               </span>
             )}
 
@@ -1967,131 +1967,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <i className="fa-solid fa-chevron-down text-[9px] text-slate-400 absolute right-2 pointer-events-none"></i>
               </div>
             </div>
-          </div>
-
-          {/* Right: Actions Aligned in Header */}
-          <div className="flex flex-wrap items-center gap-2">
-            {!isLatestVersion ? (
-              // Actions are locked on historical versions
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
-                <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
-              </div>
-            ) : isCcUserRole ? null : isApproverRole && isPending ? (
-              // Direct Approver Actions (NO OTP REQUIRED)
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setApproveRemarks("");
-                    setApproveError("");
-                    setApproveFiles([]);
-                    setModalType("approve");
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shadow-2xs cursor-pointer"
-                >
-                  <i className="fa-solid fa-circle-check"></i> Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setClarifyText("");
-                    setClarifyComments("");
-                    setClarifyError("");
-                    setClarifyFiles([]);
-                    setModalType("clarify");
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition shadow-2xs cursor-pointer"
-                >
-                  <i className="fa-solid fa-circle-question"></i> Seek Clarification
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReassignGroup("");
-                    setReassignEmail("");
-                    setReassignName("");
-                    setReassignDeadline(minDeadlineISO());
-                    setReassignReason("");
-                    setReassignErrors({});
-                    setReassignFiles([]);
-                    setModalType("reassign");
-                  }}
-                  disabled={(req.reassignCount || 0) >= 2}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/2)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRejectReason("");
-                    setRejectFiles([]);
-                    setRejectError("");
-                    setModalType("reject");
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition shadow-2xs cursor-pointer"
-                >
-                  <i className="fa-solid fa-circle-xmark"></i> Reject
-                </button>
-              </div>
-            ) : isRequesterRole ? (
-              // Requester Actions
-              <div className="flex flex-wrap items-center gap-1.5">
-                {isPending && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setModalType("remind")}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
-                    >
-                      <i className="fa-regular fa-bell"></i> Remind Approver
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStartModify}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
-                    >
-                      <i className="fa-solid fa-pen-to-square"></i> Modify Request
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWithdrawReason("");
-                        setWithdrawError("");
-                        setModalType("withdraw");
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
-                    >
-                      <i className="fa-solid fa-ban"></i> Withdraw Request
-                    </button>
-                  </>
-                )}
-
-                {(isUnderMod || isClarify) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleStartModify}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
-                    >
-                      <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
-                      {(latestVersion || 1) + 1})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWithdrawReason("");
-                        setWithdrawError("");
-                        setModalType("withdraw");
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
-                    >
-                      <i className="fa-solid fa-ban"></i> Withdraw Request
-                    </button>
-                  </>
-                )}
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -2787,325 +2662,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             )}
 
 
-            {/* 6. Facebook-Style Interactive Discussion & Comments Section */}
-            <div className="rounded-xl border border-slate-200/90 p-4 sm:p-5 bg-white shadow-2xs flex flex-col min-h-[320px] max-h-[350px]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 shrink-0">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-sm font-bold shadow-xs">
-                    <i className="fa-regular fa-comments"></i>
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <span> Comments</span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                        {requestComments.length}
-                      </span>
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Collaborative thread for stakeholders, approvers, and designated CC recipients
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Comments List (Newest at bottom, Facebook social style with internal scrolling) */}
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-3.5 pt-2 pb-2 scroll-smooth">
-                {requestComments.length === 0 ? (
-                  <div className="py-3 text-center bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
-                    <i className="fa-regular fa-comment-dots text-slate-300 text-2xl mb-1.5 block"></i>
-                    <p className="text-xs font-semibold text-slate-600">No comments posted for Version V{currentSelectedVersion}</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Share clarifications, notes, or contextual questions about this request.
-                    </p>
-                  </div>
-                ) : (
-                  // Filter top-level comments and render replies underneath
-                  requestComments
-                    .filter((c) => !c.parentId)
-                    .map((comment) => {
-                      const allThread = requestComments;
-                      const replies = allThread.filter((r) => r.parentId === comment.id);
-                      const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
-                      const canManage = isAuthor || comment.commentedBy === Number(storeUserId) || currentUserRole === "admin";
-                      const isEditing = editingCommentId === comment.id;
-
-                      return (
-                        <div key={comment.id} className="space-y-2">
-                          {/* Top-level comment bubble */}
-                          <div className="flex items-start gap-2.5">
-                            {/* Avatar */}
-                            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                              {getInitials(comment.authorName)}
-                            </div>
-
-                            {/* Bubble and actions */}
-                            <div className="flex-1 min-w-0">
-                              <div className="inline-block max-w-full rounded-2xl bg-slate-100/90 hover:bg-slate-100 px-3.5 py-2.5 text-xs text-slate-800 transition">
-                                <div className="flex items-center gap-2 flex-wrap mb-1">
-                                  <span className="font-bold text-slate-900 text-xs hover:underline cursor-pointer">
-                                    {comment.authorName}
-                                  </span>
-                                  {comment.authorRole && (
-                                    <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded uppercase tracking-wider ${comment.authorRole === "admin"
-                                      ? "bg-blue-100 text-blue-800 border border-blue-200"
-                                      : comment.authorRole === "approver"
-                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                        : "bg-slate-200 text-slate-700"
-                                      }`}>
-                                      {comment.authorRole}
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] text-slate-400 font-mono">
-                                    {fmtDateTime(comment.createdAt)}
-                                  </span>
-                                  {comment.updatedAt && (
-                                    <span className="text-[10px] text-slate-400 italic">(edited)</span>
-                                  )}
-                                </div>
-
-                                {isEditing ? (
-                                  <div className="mt-2 space-y-2">
-                                    <textarea
-                                      value={editCommentText}
-                                      onChange={(e) => setEditCommentText(e.target.value)}
-                                      rows={2}
-                                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                      autoFocus
-                                    />
-                                    <div className="flex items-center gap-1.5 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingCommentId(null)}
-                                        className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSaveEditComment(comment)}
-                                        disabled={isSubmittingComment}
-                                        className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
-                                      >
-                                        Save
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="whitespace-pre-wrap leading-relaxed text-slate-800">
-                                    {comment.text}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Action links under bubble - Only permitted on active latest version */}
-                              {!isEditing && isLatestVersion && (
-                                <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 mt-1 ml-2">
-                                  {commentPermission.allowed && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReplyingTo(comment);
-                                        setEditingCommentId(null);
-                                      }}
-                                      className="hover:text-blue-600 cursor-pointer"
-                                    >
-                                      Reply
-                                    </button>
-                                  )}
-                                  {canManage && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingCommentId(comment.id);
-                                          setEditCommentText(comment.text);
-                                          setReplyingTo(null);
-                                        }}
-                                        className="hover:text-slate-800 cursor-pointer"
-                                      >
-                                        Edit
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* Nested Replies */}
-                              {replies.length > 0 && (
-                                <div className="mt-2.5 ml-4 sm:ml-6 pl-3 border-l-2 border-slate-200 space-y-2">
-                                  {replies.map((reply) => {
-                                    const isReplyAuthor = reply.authorEmail.toLowerCase() === currentUserEmail;
-                                    const canManageReply = isReplyAuthor || reply.commentedBy === Number(storeUserId) || currentUserRole === "admin";
-                                    const isEditingReply = editingCommentId === reply.id;
-
-                                    return (
-                                      <div key={reply.id} className="flex items-start gap-2">
-                                        <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-slate-600 to-slate-800 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-                                          {getInitials(reply.authorName)}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                          <div className="inline-block max-w-full rounded-2xl bg-slate-100/90 hover:bg-slate-100 px-3 py-2 text-xs text-slate-800 transition">
-                                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                                              <span className="font-bold text-slate-900 text-xs">
-                                                {reply.authorName}
-                                              </span>
-                                              <span className="text-[9px] text-slate-400 font-mono">
-                                                {fmtDateTime(reply.createdAt)}
-                                              </span>
-                                            </div>
-                                            {isEditingReply ? (
-                                              <div className="mt-1.5 space-y-1.5">
-                                                <textarea
-                                                  value={editCommentText}
-                                                  onChange={(e) => setEditCommentText(e.target.value)}
-                                                  rows={2}
-                                                  className="w-full text-xs p-1.5 rounded border border-slate-300 bg-white"
-                                                  autoFocus
-                                                />
-                                                <div className="flex items-center gap-1 justify-end">
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => setEditingCommentId(null)}
-                                                    className="px-2 py-0.5 text-[10px] text-slate-500"
-                                                  >
-                                                    Cancel
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSaveEditComment(reply)}
-                                                    disabled={isSubmittingComment}
-                                                    className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-semibold text-[10px]"
-                                                  >
-                                                    Save
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            ) : (
-                                              <div className="whitespace-pre-wrap leading-relaxed text-slate-800">
-                                                {reply.text}
-                                              </div>
-                                            )}
-                                          </div>
-
-                                          {/* Reply action links - Only permitted on active latest version */}
-                                          {!isEditingReply && canManageReply && isLatestVersion && (
-                                            <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500 mt-0.5 ml-2">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setEditingCommentId(reply.id);
-                                                  setEditCommentText(reply.text);
-                                                }}
-                                                className="hover:text-slate-800 cursor-pointer"
-                                              >
-                                                Edit
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                )}
-              </div>
-
-              {/* Replying-to indicator pill */}
-              {replyingTo && (
-                <div className="shrink-0 flex items-center justify-between bg-blue-50 px-3 py-1.5 rounded-t-lg border-t border-x border-blue-200 text-xs text-blue-900">
-                  <span className="flex items-center gap-1.5">
-                    <i className="fa-solid fa-reply text-blue-600 text-xs"></i>
-                    <span>Replying to <b>{replyingTo.authorName}</b>:</span>
-                    <span className="truncate max-w-xs text-blue-700 italic">"{replyingTo.text}"</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyingTo(null)}
-                    className="text-blue-600 hover:text-blue-900 cursor-pointer p-0.5"
-                    title="Cancel reply"
-                  >
-                    <i className="fa-solid fa-xmark"></i>
-                  </button>
-                </div>
-              )}
-
-              {/* Disabled notification banner for CC users (or unauthorized) */}
-              {!commentPermission.allowed && (
-                <div className="shrink-0 p-3 rounded-lg bg-amber-50 border border-amber-200/90 text-amber-900 text-xs flex items-start gap-2.5 my-1">
-                  <i className="fa-solid fa-lock text-amber-600 mt-0.5 shrink-0 text-sm"></i>
-                  <div>
-                    <span className="font-bold block">Commenting Locked:</span>
-                    <span className="text-amber-800">{commentPermission.reason}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Comment Input Box (At bottom of comments section) */}
-              <form
-                onSubmit={handlePostComment}
-                className={`shrink-0 flex items-start gap-2.5 pt-2 mt-auto border-t border-slate-100 ${replyingTo ? "bg-blue-50/50 p-2.5 rounded-b-lg border-b border-x border-blue-200 -mt-0" : ""}`}
-              >
-                {/* Logged in user avatar */}
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                  {getInitials(currentUserName)}
-                </div>
-
-                {/* Input field & Post Comment button */}
-                <div className="flex-1 min-w-0 space-y-2">
-                  <div className="relative">
-                    <textarea
-                      id="request-comment-input"
-                      rows={2}
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      disabled={!commentPermission.allowed || isSubmittingComment}
-                      placeholder={
-                        commentPermission.allowed
-                          ? replyingTo
-                            ? `Write a reply to ${replyingTo.authorName}...`
-                            : "Write a comment or collaborative note..."
-                          : "Commenting is currently disabled for this request."
-                      }
-                      className={`w-full text-xs p-3 rounded-xl border bg-white focus:outline-none focus:ring-2 transition resize-none ${commentPermission.allowed
-                        ? "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20 text-slate-800"
-                        : "border-slate-200 bg-slate-50/70 text-slate-400 cursor-not-allowed"
-                        }`}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                          e.preventDefault();
-                          handlePostComment(e);
-                        }
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-slate-400 hidden sm:inline">
-                      Press <b>Ctrl + Enter</b> to post
-                    </span>
-                    <button
-                      type="submit"
-                      disabled={!commentPermission.allowed || !commentText.trim() || isSubmittingComment}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
-                    >
-                      <i className="fa-solid fa-paper-plane text-xs"></i>
-                      <span>Post Comment</span>
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-
           </div>
 
-          {/* ===================== RIGHT COLUMN (Profiles & Chronological History) ===================== */}
-          <div className="lg:col-span-5 space-y-3.5">
+          {/* ===================== RIGHT COLUMN (Profiles, History & Comments) ===================== */}
+          <div className="lg:col-span-5 min-w-0 space-y-3.5">
             {/* Requester Profile & Assigned Approver side by side on sm, stacked on lg */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
               {/* Requester Profile */}
@@ -3257,77 +2817,464 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </ol>
               </div>
             </div>
+
+            {/* 6. Interactive Discussion & Comments Section (Positioned on Right Side) */}
+            <div className="rounded-xl border border-sky-200/80 p-4 sm:p-5 bg-sky-50/60 shadow-2xs flex flex-col min-h-[320px] max-h-[420px]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-sky-200/70 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-sm font-bold shadow-xs shrink-0">
+                    <i className="fa-regular fa-comments"></i>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <span>Comments</span>
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white text-sky-800 border border-sky-200">
+                        {requestComments.length}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Collaborative thread for stakeholders, approvers, and designated CC recipients
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Comments List (Newest at bottom, Facebook social style with internal scrolling) */}
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-3.5 pt-2.5 pb-2 scroll-smooth">
+                {requestComments.length === 0 ? (
+                  <div className="py-3 text-center bg-white/80 rounded-xl border border-dashed border-sky-200">
+                    <i className="fa-regular fa-comment-dots text-slate-300 text-2xl mb-1.5 block"></i>
+                    <p className="text-xs font-semibold text-slate-600">No comments posted for Version V{currentSelectedVersion}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Share clarifications, notes, or contextual questions about this request.
+                    </p>
+                  </div>
+                ) : (
+                  // Filter top-level comments and render replies underneath
+                  requestComments
+                    .filter((c) => !c.parentId)
+                    .map((comment) => {
+                      const allThread = requestComments;
+                      const replies = allThread.filter((r) => r.parentId === comment.id);
+                      const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
+                      const canManage = isAuthor || comment.commentedBy === Number(storeUserId) || currentUserRole === "admin";
+                      const isEditing = editingCommentId === comment.id;
+
+                      return (
+                        <div key={comment.id} className="space-y-2">
+                          {/* Top-level comment bubble */}
+                          <div className="flex items-start gap-2.5">
+                            {/* Avatar */}
+                            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                              {getInitials(comment.authorName)}
+                            </div>
+
+                            {/* Bubble and actions */}
+                            <div className="flex-1 min-w-0">
+                              <div className="inline-block max-w-full rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-800 shadow-2xs transition">
+                                <div className="flex items-center gap-2 flex-wrap mb-1">
+                                  <span className="font-bold text-slate-900 text-xs hover:underline cursor-pointer">
+                                    {comment.authorName}
+                                  </span>
+                                  {comment.authorRole && (
+                                    <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded uppercase tracking-wider ${comment.authorRole === "admin"
+                                      ? "bg-blue-100 text-blue-800 border border-blue-200"
+                                      : comment.authorRole === "approver"
+                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                        : "bg-slate-200 text-slate-700"
+                                      }`}>
+                                      {comment.authorRole}
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    {fmtDateTime(comment.createdAt)}
+                                  </span>
+                                  {comment.updatedAt && (
+                                    <span className="text-[10px] text-slate-400 italic">(edited)</span>
+                                  )}
+                                </div>
+
+                                {isEditing ? (
+                                  <div className="mt-2 space-y-2">
+                                    <textarea
+                                      value={editCommentText}
+                                      onChange={(e) => setEditCommentText(e.target.value)}
+                                      rows={2}
+                                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                                      autoFocus
+                                    />
+                                    <div className="flex items-center gap-1.5 justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingCommentId(null)}
+                                        className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSaveEditComment(comment)}
+                                        disabled={isSubmittingComment}
+                                        className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words">
+                                    {comment.text}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Action links under bubble - Only permitted on active latest version */}
+                              {!isEditing && isLatestVersion && (
+                                <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 mt-1 ml-2">
+                                  {commentPermission.allowed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyingTo(comment);
+                                        setEditingCommentId(null);
+                                      }}
+                                      className="hover:text-blue-600 cursor-pointer"
+                                    >
+                                      Reply
+                                    </button>
+                                  )}
+                                  {canManage && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingCommentId(comment.id);
+                                        setEditCommentText(comment.text);
+                                        setReplyingTo(null);
+                                      }}
+                                      className="hover:text-slate-800 cursor-pointer"
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Nested Replies */}
+                              {replies.length > 0 && (
+                                <div className="mt-2.5 ml-4 sm:ml-6 pl-3 border-l-2 border-sky-200 space-y-2">
+                                  {replies.map((reply) => {
+                                    const isReplyAuthor = reply.authorEmail.toLowerCase() === currentUserEmail;
+                                    const canManageReply = isReplyAuthor || reply.commentedBy === Number(storeUserId) || currentUserRole === "admin";
+                                    const isEditingReply = editingCommentId === reply.id;
+
+                                    return (
+                                      <div key={reply.id} className="flex items-start gap-2">
+                                        <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-slate-600 to-slate-800 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
+                                          {getInitials(reply.authorName)}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                          <div className="inline-block max-w-full rounded-2xl bg-white border border-slate-200/80 px-3 py-2 text-xs text-slate-800 shadow-2xs transition">
+                                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                              <span className="font-bold text-slate-900 text-xs">
+                                                {reply.authorName}
+                                              </span>
+                                              <span className="text-[9px] text-slate-400 font-mono">
+                                                {fmtDateTime(reply.createdAt)}
+                                              </span>
+                                            </div>
+                                            {isEditingReply ? (
+                                              <div className="mt-1.5 space-y-1.5">
+                                                <textarea
+                                                  value={editCommentText}
+                                                  onChange={(e) => setEditCommentText(e.target.value)}
+                                                  rows={2}
+                                                  className="w-full text-xs p-1.5 rounded border border-slate-300 bg-white"
+                                                  autoFocus
+                                                />
+                                                <div className="flex items-center gap-1 justify-end">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setEditingCommentId(null)}
+                                                    className="px-2 py-0.5 text-[10px] text-slate-500"
+                                                  >
+                                                    Cancel
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleSaveEditComment(reply)}
+                                                    disabled={isSubmittingComment}
+                                                    className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-semibold text-[10px]"
+                                                  >
+                                                    Save
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words">
+                                                {reply.text}
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {/* Reply action links - Only permitted on active latest version */}
+                                          {!isEditingReply && canManageReply && isLatestVersion && (
+                                            <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500 mt-0.5 ml-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setEditingCommentId(reply.id);
+                                                  setEditCommentText(reply.text);
+                                                }}
+                                                className="hover:text-slate-800 cursor-pointer"
+                                              >
+                                                Edit
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                )}
+              </div>
+
+              {/* Replying-to indicator pill */}
+              {replyingTo && (
+                <div className="shrink-0 flex items-center justify-between bg-white px-3 py-1.5 rounded-t-lg border-t border-x border-blue-200 text-xs text-blue-900">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <i className="fa-solid fa-reply text-blue-600 text-xs shrink-0"></i>
+                    <span className="shrink-0">Replying to <b>{replyingTo.authorName}</b>:</span>
+                    <span className="truncate text-blue-700 italic">"{replyingTo.text}"</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="text-blue-600 hover:text-blue-900 cursor-pointer p-0.5 shrink-0"
+                    title="Cancel reply"
+                  >
+                    <i className="fa-solid fa-xmark"></i>
+                  </button>
+                </div>
+              )}
+
+              {/* Disabled notification banner for CC users (or unauthorized) */}
+              {!commentPermission.allowed && (
+                <div className="shrink-0 p-3 rounded-lg bg-amber-50 border border-amber-200/90 text-amber-900 text-xs flex items-start gap-2.5 my-1">
+                  <i className="fa-solid fa-lock text-amber-600 mt-0.5 shrink-0 text-sm"></i>
+                  <div>
+                    <span className="font-bold block">Commenting Locked:</span>
+                    <span className="text-amber-800">{commentPermission.reason}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Comment Input Box (At bottom of comments section) */}
+              <form
+                onSubmit={handlePostComment}
+                className={`shrink-0 flex items-start gap-2.5 pt-2.5 mt-auto border-t border-sky-200/70 ${replyingTo ? "bg-white/80 p-2.5 rounded-b-lg border-b border-x border-blue-200 -mt-0" : ""}`}
+              >
+                {/* Logged in user avatar */}
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                  {getInitials(currentUserName)}
+                </div>
+
+                {/* Input field & Post Comment button */}
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="relative">
+                    <textarea
+                      id="request-comment-input"
+                      rows={2}
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      disabled={!commentPermission.allowed || isSubmittingComment}
+                      placeholder={
+                        commentPermission.allowed
+                          ? replyingTo
+                            ? `Write a reply to ${replyingTo.authorName}...`
+                            : "Write a comment or collaborative note..."
+                          : "Commenting is currently disabled for this request."
+                      }
+                      className={`w-full text-xs p-3 rounded-xl border bg-white focus:outline-none focus:ring-2 transition resize-none ${commentPermission.allowed
+                        ? "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20 text-slate-800"
+                        : "border-slate-200 bg-slate-50/70 text-slate-400 cursor-not-allowed"
+                        }`}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                          e.preventDefault();
+                          handlePostComment(e);
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[10px] text-slate-500 hidden sm:inline">
+                      Press <b>Ctrl + Enter</b> to post
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={!commentPermission.allowed || !commentText.trim() || isSubmittingComment}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ml-auto"
+                    >
+                      <i className="fa-solid fa-paper-plane text-xs"></i>
+                      <span>Post Comment</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
 
-
-        {/* 5. Direct Decision Bar for Approvers (Bottom of Card - NO OTP REQUIRED) */}
-        {/* {isApprovalMode && isPending && (
-          <div className="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50/40 p-3 rounded-lg border border-emerald-100">
-            <div className="flex items-center gap-2">
-              <i className="fa-solid fa-clipboard-check text-emerald-600 text-base"></i>
-              <div>
-                <span className="text-xs font-bold text-slate-900 block">Approver Decision Action</span>
-                <span className="text-[11px] text-slate-500">
-                  Select your decision below to record the sign-off for Revision v{req.version || 1}.
-                </span>
-              </div>
+        {/* 5. Action Buttons Section (Bottom of Details Card) */}
+        {(!isLatestVersion ||
+          (!isCcUserRole &&
+            ((isApproverRole && isPending) ||
+              (isRequesterRole && (isPending || isUnderMod || isClarify))))) && (
+          <div className="pt-3 mt-1 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 p-3.5 sm:p-4 rounded-xl border">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+              <i className="fa-solid fa-clipboard-check text-emerald-600"></i>
+              <span>
+                {!isLatestVersion
+                  ? "Version Status"
+                  : isApproverRole
+                  ? "Approval Actions"
+                  : "Request Actions"}
+              </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setApproveRemarks("");
-                  setApproveError("");
-                  setModalType("approve");
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shadow-2xs cursor-pointer"
-              >
-                <i className="fa-solid fa-circle-check"></i> Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setClarifyText("");
-                  setClarifyComments("");
-                  setClarifyError("");
-                  setModalType("clarify");
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition shadow-2xs cursor-pointer"
-              >
-                <i className="fa-solid fa-circle-question"></i> Seek Clarification
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setReassignGroup("");
-                  setReassignEmail("");
-                  setReassignName("");
-                  setReassignDeadline(minDeadlineISO());
-                  setReassignReason("");
-                  setReassignErrors({});
-                  setModalType("reassign");
-                }}
-                disabled={(req.reassignCount || 0) >= 2}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/2)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRejectReason("");
-                  setRejectFiles([]);
-                  setRejectError("");
-                  setModalType("reject");
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition shadow-2xs cursor-pointer"
-              >
-                <i className="fa-solid fa-circle-xmark"></i> Reject
-              </button>
+
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              {!isLatestVersion ? (
+                // Actions are locked on historical versions
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+                  <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
+                </div>
+              ) : isApproverRole && isPending ? (
+                // Direct Approver Actions (NO OTP REQUIRED)
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApproveRemarks("");
+                      setApproveError("");
+                      setApproveFiles([]);
+                      setModalType("approve");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shadow-2xs cursor-pointer"
+                  >
+                    <i className="fa-solid fa-circle-check"></i> Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClarifyText("");
+                      setClarifyComments("");
+                      setClarifyError("");
+                      setClarifyFiles([]);
+                      setModalType("clarify");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition shadow-2xs cursor-pointer"
+                  >
+                    <i className="fa-solid fa-circle-question"></i> Seek Clarification
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReassignGroup("");
+                      setReassignEmail("");
+                      setReassignName("");
+                      setReassignDeadline(minDeadlineISO());
+                      setReassignReason("");
+                      setReassignErrors({});
+                      setReassignFiles([]);
+                      setModalType("reassign");
+                    }}
+                    disabled={(req.reassignCount || 0) >= 2}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/2)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRejectReason("");
+                      setRejectFiles([]);
+                      setRejectError("");
+                      setModalType("reject");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition shadow-2xs cursor-pointer"
+                  >
+                    <i className="fa-solid fa-circle-xmark"></i> Reject
+                  </button>
+                </>
+              ) : isRequesterRole ? (
+                // Requester Actions
+                <>
+                  {isPending && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setModalType("remind")}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+                      >
+                        <i className="fa-regular fa-bell"></i> Remind Approver
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleStartModify}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                      >
+                        <i className="fa-solid fa-pen-to-square"></i> Modify Request
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWithdrawReason("");
+                          setWithdrawError("");
+                          setModalType("withdraw");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
+                      >
+                        <i className="fa-solid fa-ban"></i> Withdraw Request
+                      </button>
+                    </>
+                  )}
+
+                  {(isUnderMod || isClarify) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleStartModify}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                      >
+                        <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
+                        {(latestVersion || 1) + 1})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWithdrawReason("");
+                          setWithdrawError("");
+                          setModalType("withdraw");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
+                      >
+                        <i className="fa-solid fa-ban"></i> Withdraw Request
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : null}
             </div>
           </div>
-        )} */}
+        )}
       </div>
 
       {/* =========================================================================

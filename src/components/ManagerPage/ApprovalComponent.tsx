@@ -355,7 +355,7 @@ const ApprovalComponent: React.FC = () => {
                     className="inline-flex items-center ms-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
                     title={r.RequestParticipantRole || "CC User"}
                   >
-                    CC
+                    Info
                   </span>
                 )}
               </span>
