@@ -16,7 +16,9 @@ import { exportToCsv, formatDateDDMMYYYY, parseDate } from "@/lib/utils";
 import {
   extractApiTotalCount,
   fetchMyRequests,
+  fetchRequests,
   fetchDropdown,
+  getModificationCountFromVersionNo,
   mapRequestListItem,
   normalizeServerPageRows,
   parseApiResponse,
@@ -110,6 +112,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const [withdrawTarget, setWithdrawTarget] = useState<Nomination | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
   const [withdrawError, setWithdrawError] = useState("");
+  const [isSubmittingWithdraw, setIsSubmittingWithdraw] = useState(false);
 
   const resolveStatusId = useCallback((filterKey: string): number | undefined => {
     if (!filterKey || filterKey === "all") return undefined;
@@ -190,8 +193,39 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       }
 
       const apiTotal = extractApiTotalCount(apiData, 0);
+      const mappedRows = apiData.map(mapRequestListItem);
+      let failedVersionChecks = false;
+      const verifiedRows = await Promise.all(mappedRows.map(async (row) => {
+        if (row.modificationCount !== undefined) return row;
+
+        const requestID = Number(row.RequestID || row.id);
+        if (!Number.isInteger(requestID) || requestID <= 0) {
+          failedVersionChecks = true;
+          console.error(`Cannot verify modification limit for request ${row.id}: invalid request ID.`);
+          return row;
+        }
+
+        try {
+          const requestResponse = await fetchRequests(userID, requestID);
+          const requestRecord = parseApiResponse<RequestListItem>(requestResponse)[0];
+          const modificationCount = getModificationCountFromVersionNo(requestRecord?.VersionNo);
+          if (modificationCount === undefined) {
+            throw new Error("The request response did not contain a valid VersionNo.");
+          }
+          return { ...row, versionNo: String(requestRecord?.VersionNo), modificationCount };
+        } catch (error) {
+          failedVersionChecks = true;
+          console.error(`Failed to verify modification limit for request ${requestID}:`, error);
+          return row;
+        }
+      }));
+      if (fetchSeq !== fetchSeqRef.current) return;
+      if (failedVersionChecks) {
+        toast.error("Unable to verify the modification limit for one or more requests. Their Modify actions are hidden.");
+      }
+
       const mappedData = normalizeServerPageRows(
-        apiData.map(mapRequestListItem),
+        verifiedRows,
         currentPage,
         pageSize
       );
@@ -424,6 +458,14 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       toast.error("Request not found.");
       return;
     }
+    if (r.modificationCount === undefined) {
+      toast.error("Unable to verify the modification limit. Refresh the request list and try again.");
+      return;
+    }
+    if (r.modificationCount >= 3) {
+      toast.error("This request has reached the maximum of 3 modification attempts.");
+      return;
+    }
 
     const currentUserId = Number(authUserId) > 0 ? Number(authUserId) : 2;
     const payload: SaveRequestActionsPayload = {
@@ -467,22 +509,58 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
     setWithdrawError("");
   };
 
-  const handleConfirmWithdraw = (e: React.FormEvent) => {
+  const handleConfirmWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!withdrawTarget) return;
     if (!withdrawReason.trim()) {
       setWithdrawError("Please enter a mandatory withdrawal reason.");
       return;
     }
-    const res = nominationService.wfWithdraw(
-      withdrawTarget.id,
-      withdrawReason.trim(),
-    );
-    if (res.success) {
+
+    const requestId = Number(withdrawTarget.RequestID ?? withdrawTarget.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      setWithdrawError("Request not found.");
+      return;
+    }
+
+    const currentUserId = Number(authUserId);
+    if (!Number.isInteger(currentUserId) || currentUserId <= 0) {
+      setWithdrawError("Missing or invalid logged-in user ID.");
+      return;
+    }
+
+    setIsSubmittingWithdraw(true);
+    try {
+      const result = await saveRequestActions(REQUEST_ACTION_TYPES.WITHDRAW, {
+        requestAction: {
+          requestID: requestId,
+          statusBy: currentUserId,
+          statusReason: withdrawReason.trim(),
+          updatedBy: currentUserId,
+          assignedTo: 0,
+          assignedBy: 0,
+          assignedAt: new Date().toISOString(),
+          createdBy: 0,
+        },
+        attachments: [],
+      });
+
+      if (!isRequestActionSuccess(result)) {
+        throw new Error("Request not found or withdrawal could not be saved.");
+      }
+
       toast.warning(`Request ${withdrawTarget.number || withdrawTarget.id} has been withdrawn.`);
       setWithdrawTarget(null);
-    } else {
-      setWithdrawError(res.error || "Withdrawal failed.");
+      setWithdrawReason("");
+      setWithdrawError("");
+      await loadMyRequests();
+    } catch (error) {
+      console.error("Save Withdraw Action Error:", error);
+      setWithdrawError(
+        error instanceof Error ? error.message : "Withdrawal could not be saved."
+      );
+    } finally {
+      setIsSubmittingWithdraw(false);
     }
   };
 
@@ -630,7 +708,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
             s === "rejected" ||
             s.includes("withdraw") ||
             s === "completed";
-          const canModify = !isCompleted;
+          const canModify = !isCompleted && r.modificationCount !== undefined && r.modificationCount < 3;
           const canWithdraw = !isCompleted;
 
           return (
@@ -787,7 +865,9 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
                 <i className="fa-solid fa-ban text-rose-600"></i> Withdraw Approval Request?
               </h3>
               <button
+                type="button"
                 onClick={() => setWithdrawTarget(null)}
+                disabled={isSubmittingWithdraw}
                 className="text-slate-400 hover:text-slate-600 text-lg leading-none"
               >
                 &times;
@@ -825,15 +905,17 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
                 <button
                   type="button"
                   onClick={() => setWithdrawTarget(null)}
+                  disabled={isSubmittingWithdraw}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition"
+                  disabled={isSubmittingWithdraw}
+                  className="px-5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirm Withdrawal
+                  {isSubmittingWithdraw ? "Withdrawing..." : "Confirm Withdrawal"}
                 </button>
               </div>
             </form>

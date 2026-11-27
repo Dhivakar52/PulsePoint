@@ -309,6 +309,9 @@ export default function LoginPage({ setUserRole }: LoginProps) {
       const roleName = String(
         user.roleName ?? (user as Record<string, unknown>).RoleName ?? ""
       ).trim();
+      const tenantId = Number(
+        user.tenanId ?? user.tenantId ?? user.TenantID
+      );
 
       // Update Zustand Auth Store (No localStorage)
       setAuth({
@@ -316,6 +319,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         refreshToken,
         role,
         userId: user.userId,
+        tenantId: Number.isInteger(tenantId) && tenantId > 0 ? tenantId : null,
         roleId: user.roleId,
         roleName: roleName || null,
         email: user.email,

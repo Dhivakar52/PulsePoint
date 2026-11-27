@@ -6,6 +6,7 @@ import {
   fetchRequests,
   fetchUsersCC,
   fetchRequestLog,
+  getModificationCountFromVersionNo,
   fetchRequestVersions,
   type RequestVersionItem,
   fetchRequestComments,
@@ -397,8 +398,14 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
   const requesterDesignation = String(getValue("RequesterDesignation", "Designation") ?? "");
   const requesterOrg = String(getValue("RequesterOrg", "Department", "TenantName", "Entity") ?? "");
   const category = String(getValue("RequestCategory", "RequestCategoryName", "Category") ?? "");
-  const assignedTo = String(getValue("AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
-  const assignedToEmail = String(getValue("AssignedToEmail", "ApproverEmail") ?? "");
+  const assignedTo = String(getValue("PrimaryApproverName", "AssignedTo", "AssignedToName", "AssignedToUserName", "ApproverName") ?? "");
+  const assignedToEmail = String(getValue("PrimaryApproverEmail", "AssignedToEmail", "ApproverEmail") ?? "");
+  const approverOrg = String(getValue("PrimaryApproverOrg") ?? "");
+  const approverDesignation = String(getValue("PrimaryApproverDesignation") ?? "");
+  const secondaryApproverName = String(getValue("SecondaryApproverName") ?? "");
+  const secondaryApproverEmail = String(getValue("SecondaryApproverEmail") ?? "");
+  const secondaryApproverOrg = String(getValue("SecondaryApproverOrg") ?? "");
+  const secondaryApproverDesignation = String(getValue("SecondaryApproverDesignation") ?? "");
 
   // Action-wise attachments mapped from their respective API response properties
   const statusAttachments = mapActionAttachments(
@@ -622,6 +629,12 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     approverName: assignedTo,
     approverEmail: assignedToEmail,
     managerEmail: assignedToEmail,
+    approverOrg,
+    approverDesignation,
+    secondaryApproverName,
+    secondaryApproverEmail,
+    secondaryApproverOrg,
+    secondaryApproverDesignation,
     ccEmail,
     createdAt: String(getValue("SubmissionDate", "CreatedAt") ?? ""),
     submittedDate: String(getValue("SubmissionDate", "SubmittedDate") ?? ""),
@@ -629,6 +642,9 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     updatedAt: String(getValue("UpdatedAt", "ModifiedDate") ?? ""),
     version: rawVersion > 0 ? rawVersion : undefined,
     versionNo: rawVersionNo || (rawVersion > 0 ? `Version-${rawVersion}` : undefined),
+    modificationCount:
+      getModificationCountFromVersionNo(rawVersionNo) ??
+      getModificationCountFromVersionNo(rawVersion > 0 ? rawVersion : undefined),
     attachments,
     supportingDocuments: attachments,
     statusAttachments,
@@ -1435,6 +1451,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Active record for the selected version
   const effectiveItem = activeData || req;
+  const modificationCount = req.modificationCount;
+  const canModifyRequest = modificationCount !== undefined && modificationCount < 3;
   const requestComments = req.comments || effectiveItem.comments || [];
 
   // Financial calculations based on selected version
@@ -1886,6 +1904,15 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
   // Reopen for modify
   const handleStartModify = async () => {
+    if (modificationCount === undefined) {
+      toast.error("Unable to verify the modification limit. Please refresh and try again.");
+      return;
+    }
+    if (modificationCount >= 3) {
+      toast.error("This request has reached the maximum of 3 modification attempts.");
+      return;
+    }
+
     const apiRequestId = getActionRequestId();
     if (apiRequestId <= 0) {
       toast.error("Request not found.");
@@ -2585,7 +2612,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <i className="fa-solid fa-arrow-right-arrow-left text-indigo-600"></i> Delegation &amp; Reassignment
                   </h2>
                   <span className="text-[11px] text-slate-500 font-mono">
-                    {effectiveItem.reassignCount ?? effectiveItem.reassignments.length} of 2 used
+                    {effectiveItem.reassignCount ?? effectiveItem.reassignments.length} of 3 used
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -2758,15 +2785,52 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     {getInitials(effectiveItem.approverName)}
                   </div>
                   <div className="min-w-0 flex-1 flex justify-between items-center">
-                    <h3 className="text-xs font-bold text-slate-900 truncate">
-                      {effectiveItem.approverName || "—"}
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-slate-900 truncate">
+                        {effectiveItem.approverName || "—"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                          {effectiveItem.approverOrg || "—"}
+                        </span> - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                          Primary
+                        </span>
+                      </h3>
+                      {effectiveItem.approverDesignation && (
+                        <p className="text-[10px] text-slate-500 truncate">
+                          {effectiveItem.approverDesignation}
+                        </p>
+                      )}
+                    </div>
                     <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
                       {effectiveItem.approverEmail || "—"}
                     </p>
                   </div>
 
                 </div>
+                {(effectiveItem.secondaryApproverName || effectiveItem.secondaryApproverEmail || effectiveItem.secondaryApproverOrg || effectiveItem.secondaryApproverDesignation) && (
+                  <div className="flex items-start gap-2.5 pt-1.5 border-t border-slate-200/60">
+                    <div className="w-6 h-6 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
+                      {getInitials(effectiveItem.secondaryApproverName)}
+                    </div>
+                    <div className="min-w-0 flex-1 flex justify-between items-center">
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-slate-900 truncate">
+                          {effectiveItem.secondaryApproverName || "—"} - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                            {effectiveItem.secondaryApproverOrg || "—"}
+                          </span> - <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                            Secondary
+                          </span>
+                        </h3>
+                        {effectiveItem.secondaryApproverDesignation && (
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {effectiveItem.secondaryApproverDesignation}
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-600 font-mono truncate mt-0.5">
+                        {effectiveItem.secondaryApproverEmail || "—"}
+                      </p>
+                    </div>
+                  </div>
+                )}
                 <div className="text-[11px] pt-1.5 border-t border-slate-200/60">
                   <span className="text-slate-500 block">CC Notification Email</span>
                   <span className="font-mono text-slate-700 truncate block">
@@ -3245,10 +3309,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       setReassignFiles([]);
                       setModalType("reassign");
                     }}
-                    disabled={(req.reassignCount || 0) >= 2}
+                    disabled={(req.reassignCount || 0) >= 3}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/2)
+                    <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/3)
                   </button>
                   <button
                     type="button"
@@ -3278,9 +3342,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <button
                         type="button"
                         onClick={handleStartModify}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                        disabled={!canModifyRequest}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <i className="fa-solid fa-pen-to-square"></i> Modify Request
+                        <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/3)
                       </button>
                       <button
                         type="button"
@@ -3301,10 +3366,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <button
                         type="button"
                         onClick={handleStartModify}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer"
+                        disabled={!canModifyRequest}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
-                        {(latestVersion || 1) + 1})
+                        {(latestVersion || 1) + 1}) ({modificationCount ?? "—"}/3)
                       </button>
                       <button
                         type="button"
@@ -3591,7 +3657,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             <form onSubmit={handleReassignSubmit} className="p-5 space-y-3 flex-1 overflow-y-auto flex flex-col">
               {/* <p className="text-xs text-slate-500 shrink-0">
                 Re-route approval responsibility to another executive. The request reference receives an audit
-                revision suffix (Used: <b>{req.reassignCount || 0} of 2</b> delegations).
+                revision suffix (Used: <b>{req.reassignCount || 0} of 3</b> delegations).
               </p> */}
 
               {reassignErrors.form && (
