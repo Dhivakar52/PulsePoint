@@ -896,42 +896,48 @@ export default function SelfNominationComponent() {
 
   // File Upload Handlers
   const handleProcessFiles = async (fileList: FileList | File[]) => {
-    if (isUploadingFiles) return;
-    const uploaded = Array.from(fileList);
-    const isCreateRequest = !isModifyMode;
-    const maxFileSizeBytes = isCreateRequest ? 2 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (isUploadingFiles) return;
 
-    let hasOversizedFile = false;
-    const validFiles = uploaded.filter((file) => {
-      if (file.size > maxFileSizeBytes) {
-        if (!isCreateRequest) {
-          toast.error(`File ${file.name} exceeds 10MB limit.`);
-        }
-        hasOversizedFile = true;
-        return false;
-      }
-      return true;
-    });
+  const uploaded = Array.from(fileList);
+  const maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
 
-    if (hasOversizedFile && isCreateRequest) {
-      const sizeError = 'Each file must not exceed 2 MB.';
-      setErrors((prev) => ({ ...prev, files: sizeError }));
-      toast.error(sizeError);
-    } else {
-      setErrors((prev) => ({ ...prev, files: '' }));
+  let hasOversizedFile = false;
+
+  const validFiles = uploaded.filter((file) => {
+    if (file.size > maxFileSizeBytes) {
+      toast.error(`File ${file.name} exceeds 5 MB limit.`);
+      hasOversizedFile = true;
+      return false;
     }
+    return true;
+  });
 
-    if (validFiles.length === 0) return;
+  if (hasOversizedFile) {
+    setErrors((prev) => ({
+      ...prev,
+      files: 'Each file must not exceed 5 MB.',
+    }));
+  } else {
+    setErrors((prev) => ({
+      ...prev,
+      files: '',
+    }));
+  }
 
-    if (files.length + validFiles.length > 4) {
-      toast.error('You can upload a maximum of 4 files.');
-      return;
-    }
+  if (validFiles.length === 0) return;
 
-    setIsUploadingFiles(true);
-    try {
-      const uploadedFiles = await uploadFiles(validFiles);
-      const newDocs: SupportingDocument[] = uploadedFiles.map((uploadedFile, index) => ({
+  if (files.length + validFiles.length > 4) {
+    toast.error('You can upload a maximum of 4 files.');
+    return;
+  }
+
+  setIsUploadingFiles(true);
+
+  try {
+    const uploadedFiles = await uploadFiles(validFiles);
+
+    const newDocs: SupportingDocument[] = uploadedFiles.map(
+      (uploadedFile, index) => ({
         id: uploadedFile.fileNameGUID,
         fileNameGUID: uploadedFile.fileNameGUID,
         name: uploadedFile.originalFileName || validFiles[index].name,
@@ -943,15 +949,19 @@ export default function SelfNominationComponent() {
           year: 'numeric',
         }),
         url: uploadedFile.fileUrl,
-      }));
-      setFiles((prev) => [...prev, ...newDocs]);
-      toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to upload files.');
-    } finally {
-      setIsUploadingFiles(false);
-    }
-  };
+      })
+    );
+
+    setFiles((prev) => [...prev, ...newDocs]);
+    toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
+  } catch (error) {
+    toast.error(
+      error instanceof Error ? error.message : 'Failed to upload files.'
+    );
+  } finally {
+    setIsUploadingFiles(false);
+  }
+};
 
   const removeFile = (docId?: string) => {
     if (previewDoc && (previewDoc.id === docId || previewDoc.name === docId)) {
@@ -1373,7 +1383,7 @@ export default function SelfNominationComponent() {
             {/* 1. Group */}
             <div>
               <label htmlFor="f-group" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Group <span className="text-rose-500">*</span>
+                Sector <span className="text-rose-500">*</span>
               </label>
               <select
                 id="f-group"
@@ -1390,7 +1400,7 @@ export default function SelfNominationComponent() {
                     ? 'Loading groups...'
                     : groupsList.length === 0
                       ? 'No groups available'
-                      : 'Select Group'}
+                      : 'Select Sector'}
                 </option>
                 {groupsList.map((g) => (
                   <option key={g.TenantID} value={String(g.TenantID)}>
@@ -1505,7 +1515,7 @@ export default function SelfNominationComponent() {
           {/* Row 2: 3. Cc */}
           <div>
             <label htmlFor="f-cc-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
-              To Be Informed <span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
+              Info<span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
             </label>
             <div className="p-2 rounded-lg border border-slate-300 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition">
               {ccEmails.map((eml) => (
@@ -1678,7 +1688,7 @@ export default function SelfNominationComponent() {
 
               <div>
               <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Requested Amount <span className="text-rose-500">*</span>
+                Requested Approval Amount <span className="text-rose-500">*</span> (Inclusive of Taxes)
               </label>
               <input
                 id="f-amount"
@@ -1858,7 +1868,7 @@ export default function SelfNominationComponent() {
                   Click to browse or drag and drop supporting documentation
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Accepts PDF, Excel, Word, CSV, and image files up to {isModifyMode ? '10 MB' : '2 MB'} each.
+                  Accepts PDF, Excel, Word, CSV, and image files up to {isModifyMode ? '5 MB' : '5 MB'} each.
                 </p>
                 <input
                   ref={fileInputRef}
