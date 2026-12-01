@@ -325,7 +325,7 @@ const ApprovalComponent: React.FC = () => {
       "Type": r.type || r.category || "",
       "Requester Org": r.department || "",
       "Requested By": r.requesterName || "",
-      "Approver": r.approverName || "",
+      "Approver": r.primaryApproverName  || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
@@ -429,7 +429,7 @@ const ApprovalComponent: React.FC = () => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.approverName || ""}
+              {r.primaryApproverName  || ""}
             </div>
           );
         },

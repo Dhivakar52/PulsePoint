@@ -716,8 +716,14 @@ export interface RequestListItem {
     SubmissionDate?: string;
     DeadlineDate?: string;
     DeadlineStatus?: string | null;
+    ExpectedAmount?: number | string | null;
+    AllocatedAmount?: number | string | null;
     AssignedTo?: string;
     AssignedToEmail?: string;
+    PrimaryApproverName?: string;
+    SecondaryApproverName?: string;
+    PrimaryApproverID?: number;
+    SecondaryApproverID?: number;
 }
 
 export const extractApiTotalCount = (
@@ -823,7 +829,11 @@ export function mapRequestListItem(item: RequestListItem): Nomination {
         submittedDate: item.SubmissionDate || '',
         deadline: item.DeadlineDate || '',
         DeadlineStatus: item.DeadlineStatus || '',
+        expectedAmount: item.ExpectedAmount ?? '',
+        allocatedAmount: item.AllocatedAmount ?? '',
         approverName: item.AssignedTo || '',
+        primaryApproverName: item.PrimaryApproverName || '',
+        secondaryApproverName: item.SecondaryApproverName || '',
         assignedEmployee: item.AssignedTo || '',
         approverEmail: item.AssignedToEmail || '',
         managerEmail: item.AssignedToEmail || '',

@@ -430,7 +430,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
       "Type": r.type || r.category || "",
       "Requester Org": r.department || "",
       "Requested By": r.requesterName || "",
-      "Approver": r.approverName || "",
+      "Approver": r.primaryApproverName  || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
@@ -447,7 +447,7 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
   const handleRemindApprover = (r: Nomination) => {
     nominationService.wfRemind(r.id);
     toast.success(
-      `Reminder sent to ${r.approverName || ""
+      `Reminder sent to ${r.primaryApproverName || ""
       } for request ${r.number || r.id}.`
     );
   };
@@ -634,13 +634,13 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
         },
       },
       {
-        accessorKey: "approverName",
+        accessorKey: "primaryApproverName",
         header: "Approver",
         cell: ({ row }) => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.approverName || ""}
+              {r.primaryApproverName  || ""}
             </div>
           );
         },
@@ -701,15 +701,16 @@ const NominationTable: React.FC<NominationTableProps> = ({ activeTab }) => {
         header: "Actions",
         cell: ({ row }) => {
           const r = row.original;
-          const s = ((r.status as string) || "").toLowerCase();
-          const isPending = s === "Pending Approval";
+          const s = ((r.status as string) || "").toLowerCase().trim();
+          const isPending = s === "pending approval";
           const isCompleted =
             s === "approved" ||
             s === "rejected" ||
             s.includes("withdraw") ||
             s === "completed";
           const canModify = !isCompleted && r.modificationCount !== undefined && r.modificationCount < 3;
-          const canWithdraw = !isCompleted;
+          // const canWithdraw = !isCompleted;
+          const canWithdraw = isPending;
 
           return (
             <div className="flex items-center justify-center w-full">

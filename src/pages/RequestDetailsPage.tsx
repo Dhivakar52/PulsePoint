@@ -1489,9 +1489,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Status flags for the selected version
   const currentStatus = effectiveItem.status || req.status;
   const normalizedStatus = String(currentStatus || "").toLowerCase().trim();
-  const isPending =
-    normalizedStatus.includes("pending") ||
-    normalizedStatus.includes("review");
+  const isPending = normalizedStatus.includes("pending")
   const isClarify = normalizedStatus.includes("clarif");
   const isUnderMod =
     normalizedStatus.includes("modification") ||
@@ -2090,6 +2088,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             <div className="flex items-center gap-2 font-bold">
               <i className="fa-solid fa-pen-ruler text-blue-600"></i>
               <span>Request Reopened for Requester Modification</span>
+              {isRequesterRole && latestVersion >= 4 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold whitespace-nowrap">
+                  <i className="fa-solid fa-circle-info text-amber-600"></i>
+                  This request has reached the maximum of 4 versions. Please create a new request for further changes.
+                </span>
+              )}
             </div>
             <p className="text-blue-800 mt-0.5">
               Active approver sign-offs are paused. The requester is preparing Revision v
@@ -2294,7 +2298,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               </div>
 
               {/* Metadata strip */}
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
+              <div className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
                 <div>
                   <span className="text-slate-500 block">Approval Category</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -2315,6 +2319,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   <span className="text-slate-500 block">Active Version</span>
                   <span className={`font-semibold ${isLatestVersion ? "text-emerald-700" : "text-amber-700"}`}>
                     {currentSelectedVersionNo} {isLatestVersion ? "(Latest)" : "(Read-Only)"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Due Date</span>
+                  <span className="font-medium text-slate-800">
+                    {(effectiveItem.deadline)}
                   </span>
                 </div>
               </div>
@@ -2805,7 +2815,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                   </div>
 
                 </div>
-                {(effectiveItem.secondaryApproverName || effectiveItem.secondaryApproverEmail || effectiveItem.secondaryApproverOrg || effectiveItem.secondaryApproverDesignation) && (
+                {/* {(effectiveItem.secondaryApproverName || effectiveItem.secondaryApproverEmail || effectiveItem.secondaryApproverOrg || effectiveItem.secondaryApproverDesignation) && (
                   <div className="flex items-start gap-2.5 pt-1.5 border-t border-slate-200/60">
                     <div className="w-6 h-6 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
                       {getInitials(effectiveItem.secondaryApproverName)}
@@ -2830,7 +2840,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       </p>
                     </div>
                   </div>
-                )}
+                )} */}
                 <div className="text-[11px] pt-1.5 border-t border-slate-200/60">
                   <span className="text-slate-500 block">CC Notification Email</span>
                   <span className="font-mono text-slate-700 truncate block">
@@ -3335,16 +3345,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <button
                         type="button"
                         onClick={() => setModalType("remind")}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
-                      >
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer">
                         <i className="fa-regular fa-bell"></i> Remind Approver
                       </button>
                       <button
                         type="button"
                         onClick={handleStartModify}
                         disabled={!canModifyRequest}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                         <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/3)
                       </button>
                       <button

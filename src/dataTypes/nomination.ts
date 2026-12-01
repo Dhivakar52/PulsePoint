@@ -199,6 +199,7 @@ export interface Nomination {
   budgetAllocated?: number | string;
   amountBudgeted?: number | string;
   allocatedAmount?: number | string;
+  expectedAmount?: number | string ;
   isBudgeted?: string;
   budgeted?: string;
   budgetedID?: number;
@@ -213,6 +214,10 @@ export interface Nomination {
   updatedAt?: string | number;
   approverOrg?: string;
   approverDesignation?: string;
+  primaryApproverName?: string;
+  primaryApproverEmail?: string;
+  primaryApproverOrg?: string;
+  primaryApproverDesignation?: string;
   secondaryApproverName?: string;
   secondaryApproverEmail?: string;
   secondaryApproverOrg?: string;

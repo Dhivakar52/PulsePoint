@@ -568,56 +568,56 @@ export const DashboardComponent: React.FC = () => {
   // Shared columns definition matching Approval Requests and My Requests:
   // ID -> Title -> Type -> Requester Org -> Requested By -> Approver -> Submission Date -> Deadline -> Status -> Actions
   const buildTableColumns = (onViewDetails: (r: Nomination) => void): ColumnDef<Nomination>[] => [
-    {
-      accessorKey: 'number',
-      header: 'ID',
-      cell: ({ row }) => {
-        const r = row.original;
-        return (
-          <button
-            type="button"
-            className="link mono font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
-            onClick={() => onViewDetails(r)}
-            title="View complete details"
-          >
-            {r.number || ''}
-          </button>
-        );
-      },
-    },
-    {
-      accessorKey: 'title',
-      header: 'Title',
-      cell: ({ row }) => (
-        <div className="font-semibold text-slate-800 truncate" title={row.original.title}>
-          {row.original.title}
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'type',
-      header: 'Type',
-      cell: ({ row }) => {
-        const r = row.original;
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
-            {r.type || r.category || ''}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'requesterOrg',
-      header: 'Requester Org',
-      cell: ({ row }) => {
-        const r = row.original;
-        return (
-          <span className="text-xs text-slate-700 font-medium">
-            {r.department || r.entity || ''}
-          </span>
-        );
-      },
-    },
+    // {
+    //   accessorKey: 'number',
+    //   header: 'ID',
+    //   cell: ({ row }) => {
+    //     const r = row.original;
+    //     return (
+    //       <button
+    //         type="button"
+    //         className="link mono font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+    //         onClick={() => onViewDetails(r)}
+    //         title="View complete details"
+    //       >
+    //         {r.number || ''}
+    //       </button>
+    //     );
+    //   },
+    // },
+    // {
+    //   accessorKey: 'title',
+    //   header: 'Title',
+    //   cell: ({ row }) => (
+    //     <div className="font-semibold text-slate-800 truncate" title={row.original.title}>
+    //       {row.original.title}
+    //     </div>
+    //   ),
+    // },
+    // {
+    //   accessorKey: 'type',
+    //   header: 'Type',
+    //   cell: ({ row }) => {
+    //     const r = row.original;
+    //     return (
+    //       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700">
+    //         {r.type || r.category || ''}
+    //       </span>
+    //     );
+    //   },
+    // },
+    // {
+    //   id: 'requesterOrg',
+    //   header: 'Requester Org',
+    //   cell: ({ row }) => {
+    //     const r = row.original;
+    //     return (
+    //       <span className="text-xs text-slate-700 font-medium">
+    //         {r.department || r.entity || ''}
+    //       </span>
+    //     );
+    //   },
+    // },
     {
       accessorKey: 'requesterName',
       header: 'Requested By',
@@ -631,13 +631,13 @@ export const DashboardComponent: React.FC = () => {
       },
     },
     {
-      accessorKey: 'approverName',
+      accessorKey: 'primaryApproverName',
       header: 'Approver',
       cell: ({ row }) => {
         const r = row.original;
         return (
           <div className="font-medium text-slate-800">
-            {r.approverName || r.assignedEmployee || ''}
+            {r.primaryApproverName  || ''}
           </div>
         );
       },
@@ -681,6 +681,34 @@ export const DashboardComponent: React.FC = () => {
           </div>
         );
       },
+    },
+    {
+      accessorKey: 'expectedAmount',
+      header: 'Expected Amount',
+      cell: ({ row }) => {
+            const amount = row.original.expectedAmount;
+
+            return amount !== null && amount !== undefined && amount !== ''
+                ? `₹ ${Number(amount).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                  })}`
+                : '-';
+        },
+    },
+    {
+        accessorKey: 'allocatedAmount',
+        header: 'Allocated Amount',
+        cell: ({ row }) => {
+            const amount = row.original.allocatedAmount;
+
+            return amount !== null && amount !== undefined && amount !== ''
+                ? `₹ ${Number(amount).toLocaleString('en-IN', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                  })}`
+                : '-';
+        },
     },
     {
       accessorKey: 'status',

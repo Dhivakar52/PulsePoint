@@ -992,11 +992,11 @@ export default function SelfNominationComponent() {
     } else if ((!toUserID || toUserID <= 0) && !isModifyRequest) {
       newErrors.to = 'Select a valid recipient from the To search results.';
     }
-    if (!secondaryInput.trim()) {
-      newErrors.secondary = 'Enter a secondary approver email or details.';
-    } else if ((!secondaryUserID || secondaryUserID <= 0) && !isModifyRequest) {
-      newErrors.secondary = 'Select a valid secondary approver from the search results.';
-    }
+    // if (!secondaryInput.trim()) {
+    //   newErrors.secondary = 'Enter a secondary approver email or details.';
+    // } else if ((!secondaryUserID || secondaryUserID <= 0) && !isModifyRequest) {
+    //   newErrors.secondary = 'Select a valid secondary approver from the search results.';
+    // }
     if (!title.trim()) newErrors.title = 'Enter a request title.';
     if (!details.trim()) newErrors.details = 'Provide details of request.';
     if (!promisedDeliverable.trim()) newErrors.promisedDeliverable = 'Promised / Expected Deliverable is required.';
@@ -1379,7 +1379,7 @@ export default function SelfNominationComponent() {
             )}
           </div>
           {/* 1. Group & To */}
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2">
             {/* 1. Group */}
             <div>
               <label htmlFor="f-group" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1458,7 +1458,7 @@ export default function SelfNominationComponent() {
               {errors.to && <p className="text-[11px] text-rose-600 mt-1">{errors.to}</p>}
             </div>
 
-            <div className="relative">
+            {/* <div className="relative">
               <label htmlFor="f-secondary" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Secondary Approver <span className="text-rose-500">*</span>
               </label>
@@ -1509,7 +1509,7 @@ export default function SelfNominationComponent() {
               </datalist>
 
               {errors.secondary && <p className="text-[11px] text-rose-600 mt-1">{errors.secondary}</p>}
-            </div>
+            </div> */}
           </div>
 
           {/* Row 2: 3. Cc */}
