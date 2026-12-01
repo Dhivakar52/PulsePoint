@@ -20,5 +20,96 @@ export const REQUEST_PARTICIPANT_ROLE_IDS = {
 export type RequestParticipantRoleId =
   (typeof REQUEST_PARTICIPANT_ROLE_IDS)[keyof typeof REQUEST_PARTICIPANT_ROLE_IDS];
 
+export const ALLOWED_EMAIL_DOMAINS = [
+  "srmtech.com",
+  "srmus.edu.in",
+  "srmpresidentoffice.in",
+  "srmist.edu.in",
+  "thefederal.in",
+  "newgenmedia.in",
+  "srmschools.org",
+  "srmholdings.in",
+  "srmap.edu.in",
+] as const;
+
+export type AllowedEmailDomain = (typeof ALLOWED_EMAIL_DOMAINS)[number];
+
+export const ALLOWED_EMAIL_DOMAIN_ERROR =
+  "Please enter an email address from an approved organization domain.";
+
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface AllowedEmailValidationResult {
+  isValid: boolean;
+  normalizedEmail: string;
+  error?: string;
+}
+
+/**
+ * Validates that an email address has a valid format and matches one of
+ * ALLOWED_EMAIL_DOMAINS via an exact case-insensitive domain match.
+ */
+export const validateAllowedEmail = (
+  email: string,
+  allowedDomains: readonly string[] = ALLOWED_EMAIL_DOMAINS
+): AllowedEmailValidationResult => {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (!normalizedEmail || !EMAIL_FORMAT_REGEX.test(normalizedEmail)) {
+    return {
+      isValid: false,
+      normalizedEmail,
+      error: "Enter a valid email address.",
+    };
+  }
+
+  const parts = normalizedEmail.split("@");
+  if (parts.length !== 2) {
+    return {
+      isValid: false,
+      normalizedEmail,
+      error: "Enter a valid email address.",
+    };
+  }
+
+  const [localPart, domain] = parts;
+  if (
+    !localPart ||
+    !domain ||
+    localPart.startsWith(".") ||
+    localPart.endsWith(".") ||
+    localPart.includes("..") ||
+    domain.includes("..")
+  ) {
+    return {
+      isValid: false,
+      normalizedEmail,
+      error: "Enter a valid email address.",
+    };
+  }
+
+  const allowedDomainSet = new Set(
+    allowedDomains.map((allowed) => allowed.trim().toLowerCase())
+  );
+
+  if (!allowedDomainSet.has(domain)) {
+    return {
+      isValid: false,
+      normalizedEmail,
+      error: ALLOWED_EMAIL_DOMAIN_ERROR,
+    };
+  }
+
+  return {
+    isValid: true,
+    normalizedEmail,
+  };
+};
+
+export const isAllowedEmailDomain = (
+  email: string,
+  allowedDomains: readonly string[] = ALLOWED_EMAIL_DOMAINS
+): boolean => validateAllowedEmail(email, allowedDomains).isValid;
+
 export { REQUEST_FIELD_IDS, type RequestFieldId } from './requestFieldConstants';
 

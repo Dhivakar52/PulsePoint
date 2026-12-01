@@ -22,6 +22,11 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { formatToISO, parseDate } from '@/lib/utils';
 import { REQUEST_FIELD_IDS } from '@/constants/requestFieldConstants';
 import {
+  ALLOWED_EMAIL_DOMAINS,
+  ALLOWED_EMAIL_DOMAIN_ERROR,
+  validateAllowedEmail,
+} from '@/constants/requestActionConstants';
+import {
   fetchTenants,
   fetchUsers,
   fetchUsersCC,
@@ -80,6 +85,10 @@ export default function SelfNominationComponent() {
     Array<{ UserID: number; UserName: string; Email: string; TenantName: string }>
   >([]);
   const [isSearchingSecondary, setIsSearchingSecondary] = useState(false);
+  void secondaryInput;
+  void isSecondaryValid;
+  void secondarySearchResults;
+  void isSearchingSecondary;
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
   const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
@@ -113,6 +122,17 @@ export default function SelfNominationComponent() {
 
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Deadline bounds (local today through +20 years for month/year calendar navigation)
+  const todayISO = formatToISO(new Date());
+  const deadlineCalendarBounds = useMemo(() => {
+    const todayDate = parseDate(todayISO) ?? new Date();
+    return {
+      minDate: todayISO,
+      startMonth: new Date(todayDate.getFullYear(), todayDate.getMonth(), 1),
+      endMonth: new Date(todayDate.getFullYear() + 20, 11, 1),
+    };
+  }, [todayISO]);
 
   // Validation Errors & Submitting state
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -787,65 +807,78 @@ export default function SelfNominationComponent() {
 
   // CC handlers
   const addCustomCc = async (valueToAdd?: string) => {
-    const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim().toLowerCase();
+    const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
     if (!raw) return;
 
     const parts = raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
     const newValidEmails: string[] = [];
     const newValidUserIDs: number[] = [];
+    const rejectedParts: string[] = [];
+    let firstErrorMessage = '';
 
     for (const part of parts) {
-      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(part)) {
-        let matchedUser = usersCCList.find(
-          (user) => user.Email.toLowerCase() === part
-        );
-        if (!matchedUser) {
-          try {
-            const response = await fetchUsersCC({
-              searchText: part,
-              pageNo: 1,
-              recordCount: 100,
-              // tenantID: group ? Number(group) : undefined,
-            });
-            const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
-              .map((user) => {
-                const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
-                const directEmail = String(user.Email ?? user.email ?? '').trim();
-                const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
-                  || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
-                  || '';
-                return {
-                  UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
-                  UserName: userName,
-                  Email: directEmail || emailFromUserName,
-                  TenantName: String(user.TenantName ?? user.tenantName ?? ''),
-                };
-              })
-              .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
-            matchedUser = fetchedUsers.find(
-              (user) => user.Email.toLowerCase() === part
-            );
-            if (fetchedUsers.length > 0) {
-              setUsersCCList((prev) => {
-                const merged = [...prev];
-                fetchedUsers.forEach((user) => {
-                  if (!merged.some((existing) => existing.UserID === user.UserID)) {
-                    merged.push(user);
-                  }
-                });
-                return merged;
+      const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
+      if (!validation.isValid) {
+        rejectedParts.push(part);
+        const errorMessage =
+          validation.error === ALLOWED_EMAIL_DOMAIN_ERROR
+            ? ALLOWED_EMAIL_DOMAIN_ERROR
+            : `"${part}" is not a valid email address.`;
+        if (!firstErrorMessage) {
+          firstErrorMessage = errorMessage;
+        }
+        toast.error(errorMessage);
+        continue;
+      }
+
+      const normalizedPart = validation.normalizedEmail;
+      let matchedUser = usersCCList.find(
+        (user) => user.Email.toLowerCase() === normalizedPart
+      );
+      if (!matchedUser) {
+        try {
+          const response = await fetchUsersCC({
+            searchText: normalizedPart,
+            pageNo: 1,
+            recordCount: 100,
+            // tenantID: group ? Number(group) : undefined,
+          });
+          const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
+            .map((user) => {
+              const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+              const directEmail = String(user.Email ?? user.email ?? '').trim();
+              const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
+                || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+                || '';
+              return {
+                UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+                UserName: userName,
+                Email: directEmail || emailFromUserName,
+                TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+              };
+            })
+            .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+          matchedUser = fetchedUsers.find(
+            (user) => user.Email.toLowerCase() === normalizedPart
+          );
+          if (fetchedUsers.length > 0) {
+            setUsersCCList((prev) => {
+              const merged = [...prev];
+              fetchedUsers.forEach((user) => {
+                if (!merged.some((existing) => existing.UserID === user.UserID)) {
+                  merged.push(user);
+                }
               });
-            }
-          } catch (error) {
-            console.error("Failed to fetch exact CC email:", error);
+              return merged;
+            });
           }
+        } catch (error) {
+          console.error("Failed to fetch exact CC email:", error);
         }
-        if (!ccEmails.includes(part) && !newValidEmails.includes(part)) {
-          newValidEmails.push(part);
-          newValidUserIDs.push(matchedUser?.UserID || 0);
-        }
-      } else {
-        toast.error(`"${part}" is not a valid email address.`);
+      }
+      if (!ccEmails.includes(normalizedPart) && !newValidEmails.includes(normalizedPart)) {
+        newValidEmails.push(normalizedPart);
+        newValidUserIDs.push(matchedUser?.UserID || 0);
       }
     }
 
@@ -859,7 +892,16 @@ export default function SelfNominationComponent() {
         })),
       ]);
     }
-    setCustomCcInput('');
+
+    if (firstErrorMessage) {
+      setErrors((prev) => ({ ...prev, cc: firstErrorMessage }));
+      setCustomCcInput(rejectedParts.join(', '));
+    } else {
+      if (errors.cc) {
+        setErrors((prev) => ({ ...prev, cc: '' }));
+      }
+      setCustomCcInput('');
+    }
   };
 
   const removeCcEmail = (emailToRemove: string) => {
@@ -867,6 +909,9 @@ export default function SelfNominationComponent() {
     setCcUsers((prev) =>
       prev.filter((user) => user.Email.toLowerCase() !== emailToRemove.toLowerCase())
     );
+    if (errors.cc) {
+      setErrors((prev) => ({ ...prev, cc: '' }));
+    }
   };
 
   // Budget change handler
@@ -991,6 +1036,26 @@ export default function SelfNominationComponent() {
       newErrors.to = 'Enter recipient email or details.';
     } else if ((!toUserID || toUserID <= 0) && !isModifyRequest) {
       newErrors.to = 'Select a valid recipient from the To search results.';
+    }
+    const pendingCcInput = customCcInput.trim();
+    if (pendingCcInput) {
+      const pendingParts = pendingCcInput.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
+      for (const part of pendingParts) {
+        const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
+        if (!validation.isValid) {
+          newErrors.cc = validation.error || ALLOWED_EMAIL_DOMAIN_ERROR;
+          break;
+        }
+      }
+    }
+    if (!newErrors.cc && ccEmails.length > 0) {
+      for (const emailItem of ccEmails) {
+        const validation = validateAllowedEmail(emailItem, ALLOWED_EMAIL_DOMAINS);
+        if (!validation.isValid) {
+          newErrors.cc = validation.error || ALLOWED_EMAIL_DOMAIN_ERROR;
+          break;
+        }
+      }
     }
     // if (!secondaryInput.trim()) {
     //   newErrors.secondary = 'Enter a secondary approver email or details.';
@@ -1517,7 +1582,13 @@ export default function SelfNominationComponent() {
             <label htmlFor="f-cc-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Info<span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
             </label>
-            <div className="p-2 rounded-lg border border-slate-300 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition">
+            <div
+              className={`p-2 rounded-lg border bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition focus-within:ring-2 ${
+                errors.cc
+                  ? 'border-rose-400 focus-within:ring-rose-200'
+                  : 'border-slate-300 focus-within:border-emerald-600 focus-within:ring-emerald-500/20'
+              }`}
+            >
               {ccEmails.map((eml) => (
                 <span
                   key={eml}
@@ -1544,6 +1615,9 @@ export default function SelfNominationComponent() {
                   setCustomCcInput(value);
                   setCcSearchText(value);
                   setToSearchText('');
+                  if (errors.cc) {
+                    setErrors((prev) => ({ ...prev, cc: '' }));
+                  }
                   const exactUser = usersCCList.find(
                     (user) => user.Email.toLowerCase() === value.trim().toLowerCase()
                   );
@@ -1572,6 +1646,7 @@ export default function SelfNominationComponent() {
                 ))}
               </datalist>
             </div>
+            {errors.cc && <p className="text-[11px] text-rose-600 mt-1">{errors.cc}</p>}
           </div>
 
           {/* 3. Request Title & Request Category */}
@@ -1675,8 +1750,23 @@ export default function SelfNominationComponent() {
               <DatePicker
                 id="f-deadline"
                 value={deadline}
-                minDate={getMinDeadlineDate(0)}
+                minDate={deadlineCalendarBounds.minDate}
+                captionLayout="dropdown"
+                startMonth={deadlineCalendarBounds.startMonth}
+                endMonth={deadlineCalendarBounds.endMonth}
                 onChange={(val) => {
+                  if (val) {
+                    const selected = parseDate(val);
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    if (!selected || selected < today) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        deadline: 'Deadline cannot be in the past.',
+                      }));
+                      return;
+                    }
+                  }
                   setDeadline(val);
                   if (errors.deadline) setErrors((prev) => ({ ...prev, deadline: '' }));
                 }}

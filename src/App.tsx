@@ -2,6 +2,8 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import Layout from './layout/Layout';
 import Login from './pages/auth/Login/LoginPage';
+import CreateAccount from './pages/auth/Login/CreateAccount';
+import Verify from './pages/auth/Login/Verify';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import PageLoader from './components/PageLoader';
@@ -84,8 +86,13 @@ const App: React.FC = () => {
       <Toaster />
       <Router>
         <Routes>
-          {/* Public login route */}
+          {/* Public auth routes */}
           <Route path="/" element={<Login setUserRole={setUserRole} />} />
+          <Route path="/create-account" element={<CreateAccount />} />
+          <Route
+            path="/verify-account"
+            element={<Verify setUserRole={setUserRole} />}
+          />
 
           {/* Protected routes wrapped in Layout with Suspense */}
           <Route
