@@ -113,6 +113,8 @@ export default function SelfNominationComponent() {
   const [amountBudgeted, setAmountBudgeted] = useState<string>('');
   // Reason for Extra Expense
   const [extraReason, setExtraReason] = useState<string>('');
+  // Budget Segment (UI-only field)
+  const [budgetSegment, setBudgetSegment] = useState<string>('');
   // Deadline
   const [deadline, setDeadline] = useState(getMinDeadlineDate(2));
   // 11. Supporting Files
@@ -500,6 +502,7 @@ export default function SelfNominationComponent() {
       setStatusID(0);
       setAmountBudgeted('');
       setExtraReason('');
+      setBudgetSegment('');
       setFiles([]);
       setErrors({});
       return;
@@ -918,6 +921,9 @@ export default function SelfNominationComponent() {
   const handleBudgetedChange = (val: BudgetOption) => {
     setBudgeted(val);
     if (errors.budgeted) setErrors((prev) => ({ ...prev, budgeted: '' }));
+    if (val !== 'Yes') {
+      setBudgetSegment('');
+    }
     if (val === 'No') {
       setAmountBudgeted('0');
       setExtraReason('');
@@ -929,6 +935,7 @@ export default function SelfNominationComponent() {
   };
 
   const isBudgetedOption = budgeted === 'Yes' || budgeted === 'Partially';
+  const isYesBudgeted = budgeted.trim().toLowerCase() === 'yes';
   const parsedExpectedAmount = Number(amount);
   const parsedBudgetAmount = Number(amountBudgeted);
   const isExtraExpenseRequired =
@@ -1720,6 +1727,7 @@ export default function SelfNominationComponent() {
                       handleBudgetedChange(selectedOption.Name as BudgetOption);
                     } else {
                       setBudgeted('');
+                      setBudgetSegment('');
                     }
                     if (errors.budgeted) setErrors((prev) => ({ ...prev, budgeted: '' }));
                   }}
@@ -1832,32 +1840,53 @@ export default function SelfNominationComponent() {
             )}
           </div>
 
-          {/* Conditional Field: Reason for Extra Expense — Displayed when Amount Budgeted < Expected Amount */}
-          {isExtraExpenseRequired && (
-            <div>
-              <label htmlFor="f-extraReason" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Reason for Extra Expense <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                id="f-extraReason"
-                rows={3}
-                value={extraReason}
-                onChange={(e) => {
-                  setExtraReason(e.target.value);
-                  if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
-                }}
-                placeholder="Explain the justification for exceeding the allocated budget amount..."
-                className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition resize-y ${errors.extraReason
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
-                  }`}
-              />
-              <div className="flex items-center justify-between mt-1">
-                <p className="text-[11px] text-amber-600 font-medium">
-                  Expected amount ({formatINR(amount)}) exceeds the budgeted amount ({formatINR(amountBudgeted)}). Justification is mandatory.
-                </p>
-              </div>
-              {errors.extraReason && <p className="text-[11px] text-rose-600 mt-1">{errors.extraReason}</p>}
+          {/* Conditional Fields: Budget Segment (when Yes) & Reason for Extra Expense */}
+          {(isYesBudgeted || isExtraExpenseRequired) && (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              {isYesBudgeted && (
+                <div className="md:col-span-6">
+                  <label htmlFor="f-budgetSegment" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Budget Segment
+                  </label>
+                  <input
+                    id="f-budgetSegment"
+                    type="text"
+                    maxLength={20}
+                    value={budgetSegment}
+                    onChange={(e) => setBudgetSegment(e.target.value.slice(0, 20))}
+                    placeholder="Enter budget segment"
+                    className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:border-emerald-600 focus:ring-emerald-500/20 transition"
+                  />
+                </div>
+              )}
+
+              {isExtraExpenseRequired && (
+                <div className={isYesBudgeted ? 'md:col-span-6' : 'md:col-span-12'}>
+                  <label htmlFor="f-extraReason" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Reason for Extra Expense <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    id="f-extraReason"
+                    rows={3}
+                    value={extraReason}
+                    onChange={(e) => {
+                      setExtraReason(e.target.value);
+                      if (errors.extraReason) setErrors((prev) => ({ ...prev, extraReason: '' }));
+                    }}
+                    placeholder="Explain the justification for exceeding the allocated budget amount..."
+                    className={`w-full text-xs py-2.5 px-3 rounded-lg border bg-white focus:outline-none focus:ring-2 transition resize-y ${errors.extraReason
+                      ? 'border-rose-400 focus:ring-rose-200'
+                      : 'border-slate-300 focus:border-emerald-600 focus:ring-emerald-500/20'
+                      }`}
+                  />
+                  <div className="flex items-center justify-between mt-1">
+                    <p className="text-[11px] text-amber-600 font-medium">
+                      Expected amount ({formatINR(amount)}) exceeds the budgeted amount ({formatINR(amountBudgeted)}). Justification is mandatory.
+                    </p>
+                  </div>
+                  {errors.extraReason && <p className="text-[11px] text-rose-600 mt-1">{errors.extraReason}</p>}
+                </div>
+              )}
             </div>
           )}
 
