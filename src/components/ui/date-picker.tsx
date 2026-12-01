@@ -3,7 +3,7 @@ import { isValid } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 import { cn, parseDate, formatDateDDMMYYYY, formatToISO } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
-import { Calendar } from "./calendar";
+import { Calendar, type CalendarProps } from "./calendar";
 
 export interface DatePickerProps {
   id?: string;
@@ -16,7 +16,14 @@ export interface DatePickerProps {
   className?: string;
   allowClear?: boolean;
   required?: boolean;
+  captionLayout?: CalendarProps["captionLayout"];
+  startMonth?: Date;
+  endMonth?: Date;
+  calendarClassNames?: CalendarProps["classNames"];
 }
+
+const normalizeDay = (date: Date): Date =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
 export function DatePicker({
   id,
@@ -28,6 +35,10 @@ export function DatePicker({
   disabled = false,
   className,
   allowClear = false,
+  captionLayout,
+  startMonth,
+  endMonth,
+  calendarClassNames,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
 
@@ -36,11 +47,48 @@ export function DatePicker({
   const minD = React.useMemo(() => parseDate(minDate), [minDate]);
   const maxD = React.useMemo(() => parseDate(maxDate), [maxDate]);
 
-  const handleSelect = (selectedDate: Date | undefined) => {
-    if (selectedDate && isValid(selectedDate)) {
+  const isDateDisabled = React.useCallback(
+    (date: Date): boolean => {
+      const normalized = normalizeDay(date);
+      if (minD && normalized < normalizeDay(minD)) {
+        return true;
+      }
+      if (maxD && normalized > normalizeDay(maxD)) {
+        return true;
+      }
+      return false;
+    },
+    [minD, maxD]
+  );
+
+  const selectedDate = React.useMemo(() => {
+    if (!parsedDate || isDateDisabled(parsedDate)) {
+      return undefined;
+    }
+    return parsedDate;
+  }, [parsedDate, isDateDisabled]);
+
+  const [displayMonth, setDisplayMonth] = React.useState<Date | undefined>(
+    () => selectedDate ?? minD ?? new Date()
+  );
+
+  React.useEffect(() => {
+    if (open) {
+      setDisplayMonth(selectedDate ?? minD ?? new Date());
+    }
+  }, [open, selectedDate, minD]);
+
+  const handleSelect = (nextDate: Date | undefined) => {
+    if (nextDate && isValid(nextDate)) {
+      if (isDateDisabled(nextDate)) {
+        return;
+      }
       // Store in YYYY-MM-DD format for backend/state compatibility
-      const str = formatToISO(selectedDate);
+      const str = formatToISO(nextDate);
       onChange?.(str);
+    } else if (!allowClear && selectedDate) {
+      setOpen(false);
+      return;
     } else {
       onChange?.("");
     }
@@ -87,17 +135,15 @@ export function DatePicker({
       <PopoverContent className="w-auto p-2" align="start">
         <Calendar
           mode="single"
-          selected={parsedDate}
+          selected={selectedDate}
+          month={displayMonth}
+          onMonthChange={setDisplayMonth}
           onSelect={handleSelect}
-          disabled={(date) => {
-            if (minD && date < new Date(minD.getFullYear(), minD.getMonth(), minD.getDate())) {
-              return true;
-            }
-            if (maxD && date > new Date(maxD.getFullYear(), maxD.getMonth(), maxD.getDate())) {
-              return true;
-            }
-            return false;
-          }}
+          disabled={isDateDisabled}
+          captionLayout={captionLayout}
+          startMonth={startMonth}
+          endMonth={endMonth}
+          classNames={calendarClassNames}
           autoFocus
         />
       </PopoverContent>

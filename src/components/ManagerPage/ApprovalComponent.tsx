@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { UserCheck, Eye, RefreshCw, Info } from "lucide-react";
+import { UserCheck, Eye, RefreshCw } from "lucide-react";
 import type Nomination from "@/dataTypes/nomination";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
@@ -325,7 +325,7 @@ const ApprovalComponent: React.FC = () => {
       "Type": r.type || r.category || "",
       "Requester Org": r.department || "",
       "Requested By": r.requesterName || "",
-      "Approver": r.primaryApproverName  || "",
+      "Approver": r.primaryApproverName || "",
       "Submission Date": formatDate(r.createdAt || r.submittedDate),
       "Deadline": r.deadline || "",
       "Status": r.status,
@@ -357,7 +357,7 @@ const ApprovalComponent: React.FC = () => {
                     className="inline-flex items-center ms-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
                     title={r.RequestParticipantRole || "CC User"}
                   >
-                    Info  <Info />
+                    Info
                   </span>
                 )}
               </span>
@@ -429,7 +429,7 @@ const ApprovalComponent: React.FC = () => {
           const r = row.original;
           return (
             <div className="font-medium text-slate-800">
-              {r.primaryApproverName  || ""}
+              {r.primaryApproverName || ""}
             </div>
           );
         },

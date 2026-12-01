@@ -1398,13 +1398,37 @@ export const fetchGroups = async (
 
 export const fetchTenants = fetchGroups;
 
+export interface ApiRequesterDashboardCount {
+    TotalRequests?: number | null;
+    UnderModification?: number | null;
+    Pending?: number | null;
+    Delegated?: number | null;
+    Approved?: number | null;
+    Rejected?: number | null;
+    Clarification?: number | null;
+    Withdrawn?: number | null;
+}
+
+export interface ApiApproverDashboardCount {
+    ApproverTotalRequests?: number | null;
+    ApproverUnderModification?: number | null;
+    ApproverPending?: number | null;
+    ApproverDelegated?: number | null;
+    ApproverApproved?: number | null;
+    ApproverRejected?: number | null;
+    ApproverClarification?: number | null;
+    ApproverWithdrawn?: number | null;
+}
+
 export interface ApiDashboardSummary {
-    TotalRequests: number;
-    Pending: number;
-    Approved: number;
-    Rejected: number;
-    Clarification: number;
-    Withdrawn: number;
+    RequesterCount?: ApiRequesterDashboardCount[];
+    ApproverCount?: ApiApproverDashboardCount[];
+    TotalRequests?: number;
+    Pending?: number;
+    Approved?: number;
+    Rejected?: number;
+    Clarification?: number;
+    Withdrawn?: number;
 }
 
 export const fetchDashboard = async (

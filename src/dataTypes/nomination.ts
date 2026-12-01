@@ -117,6 +117,9 @@ export interface RequestComment {
   authorName: string;
   authorEmail: string;
   authorRole?: string;
+  participantRoleId?: number | null;
+  participantRole?: string;
+  isCcUser?: boolean;
   commentedBy?: number;
   createdBy?: number;
   text: string;
@@ -199,7 +202,7 @@ export interface Nomination {
   budgetAllocated?: number | string;
   amountBudgeted?: number | string;
   allocatedAmount?: number | string;
-  expectedAmount?: number | string ;
+  expectedAmount?: number | string;
   isBudgeted?: string;
   budgeted?: string;
   budgetedID?: number;
@@ -241,6 +244,7 @@ export interface Nomination {
   reassignmentAttachments?: SupportingDocument[];
   vertical?: string;
   ccEmail?: string;
+  ccUserIds?: number[];
   reassignCount?: number;
   modificationCount?: number;
   nonAction?: boolean;

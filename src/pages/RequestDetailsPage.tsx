@@ -29,11 +29,11 @@ import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, Rea
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "sonner";
-import { formatDateDDMMYYYY, parseDate } from "@/lib/utils";
+import { formatDateDDMMYYYY, formatToISO, parseDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getStatusConfig } from "@/config/status.config";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Eye, ChevronLeft, ChevronRight } from "lucide-react";
+import { Eye, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
 import FilePreviewModal from "@/components/SelfNomination/FilePreviewModal";
 
 // Format currency in INR
@@ -206,12 +206,37 @@ const mapRequestComments = (data: unknown, requestId: number): RequestComment[] 
     const createdAt = getValue("CreatedAt", "CreatedDate", "CommentedAt", "CommentDate");
     const updatedAt = getValue("UpdatedAt", "UpdatedDate", "ModifiedDate");
     const version = Number(getValue("Version", "VersionNo"));
+    const participantRoleId = parseParticipantRoleId(
+      getValue("RequestParticipantRoleID", "ParticipantRoleID", "CommenterRoleID")
+    );
+    const rawParticipantRole = getValue(
+      "RequestParticipantRole",
+      "ParticipantRole",
+      "ParticipantRoleName"
+    );
+    const participantRole =
+      typeof rawParticipantRole === "string" && rawParticipantRole.trim() !== ""
+        ? rawParticipantRole.trim()
+        : undefined;
+    const authorRole = String(getValue("RoleName", "AuthorRole", "UserRole") ?? "").trim();
+    const rawIsCc = getValue("IsCC", "IsCc", "IsCcUser", "IsCCUser");
+    const normalizedCombinedRole = (participantRole || authorRole).toLowerCase();
+    const isCcFromComment =
+      rawIsCc === true ||
+      rawIsCc === 1 ||
+      String(rawIsCc ?? "").toLowerCase() === "true" ||
+      participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER ||
+      /\bcc\b|cc[\s_-]*user/i.test(normalizedCombinedRole);
+
     return {
       id: String(commentId ?? `comment-${index}`),
       requestId: String(getValue("RequestID") ?? requestId),
       authorName: String(getValue("CommentedByName", "UserName", "AuthorName", "CreatedByName") ?? (userId ? ` ${userId}` : "User")),
       authorEmail: String(getValue("CommentedByEmail", "Email", "AuthorEmail") ?? ""),
-      authorRole: String(getValue("RoleName", "AuthorRole") ?? ""),
+      authorRole,
+      participantRoleId,
+      participantRole,
+      isCcUser: isCcFromComment || undefined,
       commentedBy: Number(userId) || undefined,
       createdBy: Number(getValue("CreatedBy")) || undefined,
       text: String(getValue("CommentsText", "CommentText", "Text") ?? ""),
@@ -223,6 +248,122 @@ const mapRequestComments = (data: unknown, requestId: number): RequestComment[] 
       version: version > 0 ? version : undefined,
     };
   }).filter((comment) => comment.text.trim() !== "");
+
+const isCurrentUserComment = (
+  comment: RequestComment,
+  currentUserEmail: string,
+  currentUserId: number
+): boolean => {
+  const commentEmail = (comment.authorEmail || "").trim().toLowerCase();
+  if (currentUserEmail && commentEmail && commentEmail === currentUserEmail) {
+    return true;
+  }
+  if (
+    Number.isInteger(currentUserId) &&
+    currentUserId > 0 &&
+    ((comment.commentedBy !== undefined && comment.commentedBy === currentUserId) ||
+      (comment.createdBy !== undefined && comment.createdBy === currentUserId))
+  ) {
+    return true;
+  }
+  return false;
+};
+
+interface ApprovalCommentRoleContext {
+  isOwnComment: boolean;
+  isCurrentUserCcRole: boolean;
+  ccEmailSet: Set<string>;
+  ccUserIdSet: Set<number>;
+  requesterEmail: string;
+  approverEmail: string;
+  secondaryApproverEmail: string;
+  assignedToId?: number;
+}
+
+const getApprovalCommentRoleMeta = (
+  comment: RequestComment,
+  context: ApprovalCommentRoleContext
+): { isCcComment: boolean; badgeLabel: string | null; badgeClassName: string } => {
+  const rawRoleText = (comment.participantRole || comment.authorRole || "").trim();
+  const normalizedRole = rawRoleText.toLowerCase();
+
+  const isExplicitNonCcRole =
+    comment.participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.REQUESTER ||
+    comment.participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER ||
+    normalizedRole === "admin" ||
+    normalizedRole.includes("approver") ||
+    normalizedRole.includes("requester");
+
+  const commentEmail = (comment.authorEmail || "").trim().toLowerCase();
+  const commentUserId = comment.commentedBy ?? comment.createdBy;
+  const isKnownRequesterOrApprover =
+    (commentEmail !== "" &&
+      (commentEmail === context.requesterEmail ||
+        commentEmail === context.approverEmail ||
+        commentEmail === context.secondaryApproverEmail)) ||
+    (commentUserId !== undefined &&
+      context.assignedToId !== undefined &&
+      commentUserId === context.assignedToId);
+
+  const matchesCcRecipientList =
+    !isKnownRequesterOrApprover &&
+    ((commentEmail !== "" && context.ccEmailSet.has(commentEmail)) ||
+      (commentUserId !== undefined && context.ccUserIdSet.has(commentUserId)));
+
+  const isCcComment =
+    Boolean(comment.isCcUser) ||
+    comment.participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER ||
+    /\bcc\b|cc[\s_-]*user/i.test(normalizedRole) ||
+    (!isExplicitNonCcRole &&
+      ((context.isOwnComment && context.isCurrentUserCcRole) || matchesCcRecipientList));
+
+  if (isCcComment) {
+    return {
+      isCcComment: true,
+      badgeLabel: "CC User",
+      badgeClassName:
+        "bg-purple-100 text-purple-800 border border-purple-200",
+    };
+  }
+
+  if (!rawRoleText) {
+    return {
+      isCcComment: false,
+      badgeLabel: null,
+      badgeClassName: "",
+    };
+  }
+
+  if (normalizedRole === "admin") {
+    return {
+      isCcComment: false,
+      badgeLabel: rawRoleText,
+      badgeClassName: "bg-blue-100 text-blue-800 border border-blue-200 uppercase tracking-wider",
+    };
+  }
+
+  if (normalizedRole.includes("approver")) {
+    return {
+      isCcComment: false,
+      badgeLabel: rawRoleText,
+      badgeClassName: "bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider",
+    };
+  }
+
+  if (normalizedRole.includes("requester")) {
+    return {
+      isCcComment: false,
+      badgeLabel: rawRoleText,
+      badgeClassName: "bg-sky-100 text-sky-800 border border-sky-200 uppercase tracking-wider",
+    };
+  }
+
+  return {
+    isCcComment: false,
+    badgeLabel: rawRoleText,
+    badgeClassName: "bg-slate-200 text-slate-700 uppercase tracking-wider",
+  };
+};
 
 const getApiValue = (record: RequestApiRecord, ...keys: string[]): unknown => {
   const wantedKeys = new Set(keys.map((key) => key.toLowerCase()));
@@ -563,6 +704,11 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
       : "")
     .filter(Boolean)
     .join(", ");
+  const ccUserIds = ccRecords
+    .map((item) => item && typeof item === "object"
+      ? Number(getApiValue(item as RequestApiRecord, "CCUserID", "UserID", "userId"))
+      : 0)
+    .filter((id) => Number.isInteger(id) && id > 0);
 
   const reqStatusStr = String(getValue("RequestStatus", "Status") ?? "");
   const isApproved = reqStatusStr.toLowerCase() === "approved";
@@ -636,6 +782,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     secondaryApproverOrg,
     secondaryApproverDesignation,
     ccEmail,
+    ccUserIds,
     createdAt: String(getValue("SubmissionDate", "CreatedAt") ?? ""),
     submittedDate: String(getValue("SubmissionDate", "SubmittedDate") ?? ""),
     submittedAt: String(getValue("SubmissionDate", "SubmittedAt") ?? ""),
@@ -731,6 +878,15 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [reassignEmail, setReassignEmail] = useState<string>("");
   const [reassignName, setReassignName] = useState<string>("");
   const [reassignDeadline, setReassignDeadline] = useState<string>(minDeadlineISO());
+  const todayCutoffISO = formatToISO(new Date());
+  const cutoffCalendarBounds = useMemo(() => {
+    const todayDate = parseDate(todayCutoffISO) ?? new Date();
+    return {
+      minDate: todayCutoffISO,
+      startMonth: new Date(todayDate.getFullYear(), todayDate.getMonth(), 1),
+      endMonth: new Date(todayDate.getFullYear() + 20, 11, 1),
+    };
+  }, [todayCutoffISO]);
   const [reassignReason, setReassignReason] = useState<string>("");
   const [reassignFiles, setReassignFiles] = useState<SupportingDocument[]>([]);
   const [reassignErrors, setReassignErrors] = useState<Record<string, string>>({});
@@ -739,6 +895,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Supporting attachments download & preview tracking state
   const [downloadingFileKeys, setDownloadingFileKeys] = useState<Record<string, boolean>>({});
   const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
+  const [isActivityExpanded, setIsActivityExpanded] = useState<boolean>(true);
 
   const handlePreviewAttachment = (file: SupportingDocument) => {
     const hasIdentifier = Boolean(
@@ -946,6 +1103,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         .filter(Boolean)
         .join(", ")
       : req.ccEmail;
+    const ccUserIds = ccRecords.length > 0
+      ? ccRecords
+        .map((c: Record<string, unknown>) => Number(c.CCUserID ?? c.UserID ?? c.userID ?? 0))
+        .filter((id) => Number.isInteger(id) && id > 0)
+      : req.ccUserIds;
 
     // Map AttachmentDetails
     const rawAtts = Array.isArray(jsonRecord.AttachmentDetails)
@@ -1023,6 +1185,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       type: String(jsonRecord.RequestCategory ?? req.type ?? ""),
       deadline: String(jsonRecord.DeadlineDate ?? req.deadline ?? ""),
       ccEmail,
+      ccUserIds,
       attachments: mappedAttachments,
       supportingDocuments: mappedAttachments,
       statusAttachments,
@@ -1505,6 +1668,203 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER;
   const isCcUserRole =
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER;
+  const isApprovalDetailsRoute =
+    mode === "approvals" || location.pathname.startsWith("/approvals");
+
+  const ccEmailSet = new Set(
+    (effectiveItem.ccEmail || req.ccEmail || "")
+      .split(",")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const ccUserIdSet = new Set<number>([
+    ...(req.ccUserIds || []),
+    ...(effectiveItem.ccUserIds || []),
+  ]);
+  const approvalCommentRoleContextBase = {
+    isCurrentUserCcRole: isCcUserRole,
+    ccEmailSet,
+    ccUserIdSet,
+    requesterEmail: (effectiveItem.requesterEmail || req.requesterEmail || "")
+      .trim()
+      .toLowerCase(),
+    approverEmail: (effectiveItem.approverEmail || req.approverEmail || "")
+      .trim()
+      .toLowerCase(),
+    secondaryApproverEmail: (
+      effectiveItem.secondaryApproverEmail ||
+      req.secondaryApproverEmail ||
+      ""
+    )
+      .trim()
+      .toLowerCase(),
+    assignedToId: effectiveItem.AssignedToID ?? req.AssignedToID,
+  };
+
+  const renderApprovalCommentBubble = (
+    comment: RequestComment,
+    isReply = false
+  ) => {
+    const currentUserIdNum = Number(storeUserId);
+    const isOwnComment = isCurrentUserComment(
+      comment,
+      currentUserEmail,
+      currentUserIdNum
+    );
+    const canManage =
+      isOwnComment ||
+      comment.commentedBy === currentUserIdNum ||
+      currentUserRole === "admin";
+    const isEditing = editingCommentId === comment.id;
+    const roleMeta = getApprovalCommentRoleMeta(comment, {
+      ...approvalCommentRoleContextBase,
+      isOwnComment,
+    });
+
+    const avatarToneClass = isOwnComment
+      ? "bg-gradient-to-tr from-emerald-600 to-teal-600 text-white"
+      : roleMeta.isCcComment
+        ? "bg-gradient-to-tr from-purple-600 to-violet-600 text-white"
+        : isReply
+          ? "bg-gradient-to-tr from-slate-600 to-slate-800 text-white"
+          : "bg-gradient-to-tr from-blue-600 to-indigo-600 text-white";
+
+    const bubbleToneClass = isOwnComment
+      ? "rounded-2xl rounded-tr-sm bg-emerald-50/90 border border-emerald-200/90 text-slate-800"
+      : roleMeta.isCcComment
+        ? "rounded-2xl rounded-tl-sm bg-purple-50/45 border border-purple-200/90 text-slate-800"
+        : "rounded-2xl rounded-tl-sm bg-white border border-slate-200/80 text-slate-800";
+
+    const replySideClass = isReply
+      ? isOwnComment
+        ? "pr-3 sm:pr-5 border-r-2 border-emerald-300/80 mr-1.5 sm:mr-2.5"
+        : "pl-3 sm:pl-5 border-l-2 border-sky-200/80 ml-1.5 sm:ml-2.5"
+      : "";
+
+    return (
+      <div key={comment.id} className={replySideClass}>
+        <div
+          className={`flex items-start gap-2.5 ${isOwnComment ? "flex-row-reverse justify-start" : "justify-start"
+            }`}
+        >
+          <div
+            className={`${isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"
+              } rounded-full font-bold flex items-center justify-center shrink-0 shadow-xs ${avatarToneClass}`}
+          >
+            {getInitials(comment.authorName)}
+          </div>
+
+          <div
+            className={`flex flex-col min-w-0 max-w-[85%] sm:max-w-[78%] ${isOwnComment ? "items-end" : "items-start"
+              }`}
+          >
+            <div
+              className={`max-w-full shadow-2xs transition ${isReply ? "px-3 py-2 text-xs" : "px-3.5 py-2.5 text-xs"
+                } ${bubbleToneClass} ${isEditing ? "w-full min-w-[220px] sm:min-w-[260px]" : ""
+                }`}
+            >
+              <div
+                className={`flex items-center gap-1.5 sm:gap-2 flex-wrap ${isReply ? "mb-0.5" : "mb-1"
+                  }`}
+              >
+                <span className="font-bold text-slate-900 text-xs">
+                  {comment.authorName}
+                </span>
+                {roleMeta.badgeLabel && (
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 shrink-0 ${roleMeta.isCcComment
+                      ? "rounded-full tracking-wide"
+                      : "rounded"
+                      } ${roleMeta.badgeClassName}`}
+                  >
+                    {roleMeta.badgeLabel}
+                  </span>
+                )}
+                <span
+                  className={`${isReply ? "text-[9px]" : "text-[10px]"
+                    } text-slate-400 font-mono`}
+                >
+                  {fmtDateTime(comment.createdAt)}
+                </span>
+                {comment.updatedAt && (
+                  <span className="text-[10px] text-slate-400 italic">
+                    (edited)
+                  </span>
+                )}
+              </div>
+
+              {isEditing ? (
+                <div className="mt-2 space-y-2">
+                  <textarea
+                    value={editCommentText}
+                    onChange={(e) => setEditCommentText(e.target.value)}
+                    rows={2}
+                    className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    autoFocus
+                  />
+                  <div className="flex items-center gap-1.5 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setEditingCommentId(null)}
+                      className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveEditComment(comment)}
+                      disabled={isSubmittingComment}
+                      className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-emerald-700 cursor-pointer shadow-xs"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words [overflow-wrap:anywhere] text-left">
+                  {comment.text}
+                </div>
+              )}
+            </div>
+
+            {!isEditing && isLatestVersion && (
+              <div
+                className={`flex items-center gap-3 ${isReply ? "text-[10px] mt-0.5" : "text-[11px] mt-1"
+                  } font-semibold text-slate-500 ${isOwnComment ? "justify-end mr-1.5" : "justify-start ml-1.5"
+                  }`}
+              >
+                {!isReply && commentPermission.allowed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyingTo(comment);
+                      setEditingCommentId(null);
+                    }}
+                    className="hover:text-blue-600 cursor-pointer"
+                  >
+                    Reply
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCommentId(comment.id);
+                      setEditCommentText(comment.text);
+                      if (!isReply) setReplyingTo(null);
+                    }}
+                    className="hover:text-slate-800 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   // Clarification events from timeline
   const clarifyEvents = effectiveItem.clarifications?.length
@@ -1761,7 +2121,18 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     if (!reassignGroup) errs.group = "Please select an approver group.";
     if (!reassignEmail) errs.email = "Please select an approver email.";
     if (!reassignName) errs.name = "Approver name must be populated.";
-    if (!reassignDeadline) errs.deadline = "Please select a revised deadline date.";
+    if (!reassignDeadline) {
+      errs.deadline = "Please select a revised deadline date.";
+    } else {
+      const selectedCutoff = parseDate(reassignDeadline);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (!selectedCutoff) {
+        errs.deadline = "Please select a valid revised deadline date.";
+      } else if (selectedCutoff < today) {
+        errs.deadline = "Revised approval cutoff date cannot be in the past.";
+      }
+    }
     if (!reassignReason.trim()) errs.reason = "Please enter a reassignment reason.";
 
     if (Object.keys(errs).length > 0) {
@@ -2015,13 +2386,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       if (!isActive) void handleVersionChange(v.VersionNo);
                     }}
                     aria-current={isActive ? "true" : undefined}
-                    className={`px-2 py-0.5 rounded-md transition cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? isLatestVersion
-                          ? "bg-emerald-600 text-white shadow-2xs"
-                          : "bg-amber-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-white"
-                    }`}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer whitespace-nowrap ${isActive
+                      ? isLatestVersion
+                        ? "bg-emerald-600 text-white shadow-2xs"
+                        : "bg-amber-600 text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-white"
+                      }`}
                   >
                     {v.VersionNo}
                   </button>
@@ -2850,98 +3220,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               </div>
             </div>
 
-            {/* Request Activity & Approval History (Chronological Timeline) */}
-            <div className="rounded-lg border border-slate-200/90 p-3 bg-slate-50/40 flex flex-col min-h-[320px] max-h-[380px]">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5 pb-1 border-b border-slate-200/70 shrink-0">
-                <i className="fa-solid fa-timeline text-indigo-600"></i> Request Activity &amp; Approval History
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 pt-1.5 scroll-smooth">
-                <ol className="relative border-l border-slate-200 ml-2.5 space-y-3 pt-1">
-                  {isRequestLogLoading ? (
-                    <li className="ml-3 text-xs text-slate-400">Loading request activity...</li>
-                  ) : effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
-                    effectiveItem.timeline.map((event: TimelineEvent, idx: number) => {
-                      const evConfig = getStatusConfig(event.status || event.action || "");
-                      return (
-                        <li key={idx} className="ml-3 text-xs">
-                          <div
-                            className={`absolute -left-1.5 mt-1.5 h-2.5 w-2.5 rounded-full border border-white ${evConfig.dotClass}`}
-                          ></div>
-                          <div className="flex items-center justify-between flex-wrap gap-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-slate-900 text-xs">{event.action}</span>
-                              {event.status && <StatusBadge status={event.status} size="xs" />}
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-mono">{fmtDateTime(event.at)}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            by <span className="font-medium text-slate-700">{event.by}</span>
-                          </div>
-                          {event.note && (
-                            <div className="text-xs text-slate-600 bg-white p-2 rounded mt-1 border border-slate-200/80 leading-relaxed whitespace-pre-wrap">
-                              {event.note}
-                            </div>
-                          )}
-                          {event.attachments && event.attachments.length > 0 && (
-                            <div className="mt-1.5 space-y-1">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">
-                                Action Attachments:
-                              </span>
-                              <div className="grid gap-1 sm:grid-cols-2">
-                                {event.attachments.map((file: SupportingDocument, aIdx: number) => {
-                                  const fileKey = file.id || file.fileNameGUID || `timeline-file-${idx}-${aIdx}`;
-                                  const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                                  return (
-                                    <div
-                                      key={fileKey}
-                                      className="flex items-center justify-between p-1.5 rounded bg-white border border-slate-200 text-xs shadow-2xs"
-                                    >
-                                      <div
-                                        className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                        onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                        title={`Click to download ${file.name}`}
-                                      >
-                                        <i className="fa-regular fa-file text-slate-500 shrink-0"></i>
-                                        <div className="min-w-0 flex-1">
-                                          <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                            {file.name}
-                                          </span>
-                                          <span className="text-[9px] text-slate-400 font-mono">
-                                            {((file.size || 0) / 1024).toFixed(1)} KB
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        disabled={isDownloading}
-                                        onClick={() => handleDownloadAttachment(file, aIdx)}
-                                        className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                        title={`Download ${file.name}`}
-                                      >
-                                        {isDownloading ? (
-                                          <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                        ) : (
-                                          <i className="fa-solid fa-download"></i>
-                                        )}
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })
-                  ) : (
-                    <li className="ml-3 text-xs text-slate-400">No events recorded.</li>
-                  )}
-                </ol>
-              </div>
-            </div>
-
-            {/* 6. Interactive Discussion & Comments Section (Positioned on Right Side) */}
+            {/* 6. Interactive Discussion & Comments Section (Positioned on Right Side above Activity History) */}
             <div className="rounded-xl border border-sky-200/80 p-4 sm:p-5 bg-sky-50/60 shadow-2xs flex flex-col min-h-[320px] max-h-[420px]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-sky-200/70 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
@@ -2979,6 +3258,22 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     .map((comment) => {
                       const allThread = requestComments;
                       const replies = allThread.filter((r) => r.parentId === comment.id);
+
+                      if (isApprovalDetailsRoute) {
+                        return (
+                          <div key={comment.id} className="space-y-2">
+                            {renderApprovalCommentBubble(comment, false)}
+                            {replies.length > 0 && (
+                              <div className="space-y-2 pt-0.5">
+                                {replies.map((reply) =>
+                                  renderApprovalCommentBubble(reply, true)
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
                       const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
                       const canManage = isAuthor || comment.commentedBy === Number(storeUserId) || currentUserRole === "admin";
                       const isEditing = editingCommentId === comment.id;
@@ -3253,6 +3548,123 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
               </form>
             </div>
+
+            {/* Request Activity & Approval History (Collapsible Accordion) */}
+            <div className="rounded-lg border border-slate-200/90 bg-slate-50/40 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setIsActivityExpanded((prev) => !prev)}
+                aria-expanded={isActivityExpanded}
+                aria-controls="request-activity-accordion-panel"
+                className={`w-full px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 transition-colors cursor-pointer ${isActivityExpanded ? "border-b border-slate-200/70" : ""
+                  }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <i className="fa-solid fa-timeline text-indigo-600 shrink-0"></i>
+                  <span className="truncate">Request Activity &amp; Approval History</span>
+                </span>
+                {isActivityExpanded ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+              </button>
+
+              <div
+                id="request-activity-accordion-panel"
+                aria-hidden={!isActivityExpanded}
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${isActivityExpanded
+                  ? "grid-rows-[1fr] opacity-100 visible"
+                  : "grid-rows-[0fr] opacity-0 invisible pointer-events-none"
+                  }`}
+              >
+                <div className="overflow-hidden min-h-0">
+                  <div className="p-3 pt-1.5 min-h-[260px] max-h-[340px] overflow-y-auto pr-1.5 scroll-smooth">
+                    <ol className="relative border-l border-slate-200 ml-2.5 space-y-3 pt-1">
+                      {isRequestLogLoading ? (
+                        <li className="ml-3 text-xs text-slate-400">Loading request activity...</li>
+                      ) : effectiveItem.timeline && effectiveItem.timeline.length > 0 ? (
+                        effectiveItem.timeline.map((event: TimelineEvent, idx: number) => {
+                          const evConfig = getStatusConfig(event.status || event.action || "");
+                          return (
+                            <li key={idx} className="ml-3 text-xs">
+                              <div
+                                className={`absolute -left-1.5 mt-1.5 h-2.5 w-2.5 rounded-full border border-white ${evConfig.dotClass}`}
+                              ></div>
+                              <div className="flex items-center justify-between flex-wrap gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-slate-900 text-xs">{event.action}</span>
+                                  {event.status && <StatusBadge status={event.status} size="xs" />}
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-mono">{fmtDateTime(event.at)}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                by <span className="font-medium text-slate-700">{event.by}</span>
+                              </div>
+                              {event.note && (
+                                <div className="text-xs text-slate-600 bg-white p-2 rounded mt-1 border border-slate-200/80 leading-relaxed whitespace-pre-wrap">
+                                  {event.note}
+                                </div>
+                              )}
+                              {event.attachments && event.attachments.length > 0 && (
+                                <div className="mt-1.5 space-y-1">
+                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">
+                                    Action Attachments:
+                                  </span>
+                                  <div className="grid gap-1 sm:grid-cols-2">
+                                    {event.attachments.map((file: SupportingDocument, aIdx: number) => {
+                                      const fileKey = file.id || file.fileNameGUID || `timeline-file-${idx}-${aIdx}`;
+                                      const isDownloading = Boolean(downloadingFileKeys[fileKey]);
+                                      return (
+                                        <div
+                                          key={fileKey}
+                                          className="flex items-center justify-between p-1.5 rounded bg-white border border-slate-200 text-xs shadow-2xs"
+                                        >
+                                          <div
+                                            className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
+                                            onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
+                                            title={`Click to download ${file.name}`}
+                                          >
+                                            <i className="fa-regular fa-file text-slate-500 shrink-0"></i>
+                                            <div className="min-w-0 flex-1">
+                                              <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
+                                                {file.name}
+                                              </span>
+                                              <span className="text-[9px] text-slate-400 font-mono">
+                                                {((file.size || 0) / 1024).toFixed(1)} KB
+                                              </span>
+                                            </div>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            disabled={isDownloading}
+                                            onClick={() => handleDownloadAttachment(file, aIdx)}
+                                            className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
+                                            title={`Download ${file.name}`}
+                                          >
+                                            {isDownloading ? (
+                                              <i className="fa-solid fa-circle-notch fa-spin"></i>
+                                            ) : (
+                                              <i className="fa-solid fa-download"></i>
+                                            )}
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })
+                      ) : (
+                        <li className="ml-3 text-xs text-slate-400">No events recorded.</li>
+                      )}
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -3261,143 +3673,143 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           (!isCcUserRole &&
             ((isApproverRole && isPending) ||
               (isRequesterRole && (isPending || isUnderMod || isClarify))))) && (
-          <div className="pt-3 mt-1 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 p-3.5 sm:p-4 rounded-xl border">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-              <i className="fa-solid fa-clipboard-check text-emerald-600"></i>
-              <span>
-                {!isLatestVersion
-                  ? "Version Status"
-                  : isApproverRole
-                  ? "Approval Actions"
-                  : "Request Actions"}
-              </span>
-            </div>
+            <div className="pt-3 mt-1 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70 p-3.5 sm:p-4 rounded-xl border">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                <i className="fa-solid fa-clipboard-check text-emerald-600"></i>
+                <span>
+                  {!isLatestVersion
+                    ? "Version Status"
+                    : isApproverRole
+                      ? "Approval Actions"
+                      : "Request Actions"}
+                </span>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-              {!isLatestVersion ? (
-                // Actions are locked on historical versions
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
-                  <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
-                </div>
-              ) : isApproverRole && isPending ? (
-                // Direct Approver Actions (NO OTP REQUIRED)
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setApproveRemarks("");
-                      setApproveError("");
-                      setApproveFiles([]);
-                      setModalType("approve");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shadow-2xs cursor-pointer"
-                  >
-                    <i className="fa-solid fa-circle-check"></i> Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClarifyText("");
-                      setClarifyComments("");
-                      setClarifyError("");
-                      setClarifyFiles([]);
-                      setModalType("clarify");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition shadow-2xs cursor-pointer"
-                  >
-                    <i className="fa-solid fa-circle-question"></i> Seek Clarification
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReassignGroup("");
-                      setReassignEmail("");
-                      setReassignName("");
-                      setReassignDeadline(minDeadlineISO());
-                      setReassignReason("");
-                      setReassignErrors({});
-                      setReassignFiles([]);
-                      setModalType("reassign");
-                    }}
-                    disabled={(req.reassignCount || 0) >= 3}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/3)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectReason("");
-                      setRejectFiles([]);
-                      setRejectError("");
-                      setModalType("reject");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition shadow-2xs cursor-pointer"
-                  >
-                    <i className="fa-solid fa-circle-xmark"></i> Reject
-                  </button>
-                </>
-              ) : isRequesterRole ? (
-                // Requester Actions
-                <>
-                  {isPending && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setModalType("remind")}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer">
-                        <i className="fa-regular fa-bell"></i> Remind Approver
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleStartModify}
-                        disabled={!canModifyRequest}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                        <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/3)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWithdrawReason("");
-                          setWithdrawError("");
-                          setModalType("withdraw");
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
-                      >
-                        <i className="fa-solid fa-ban"></i> Withdraw Request
-                      </button>
-                    </>
-                  )}
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                {!isLatestVersion ? (
+                  // Actions are locked on historical versions
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+                    <i className="fa-solid fa-lock text-[11px]"></i> Historical Version (Read-Only)
+                  </div>
+                ) : isApproverRole && isPending ? (
+                  // Direct Approver Actions (NO OTP REQUIRED)
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApproveRemarks("");
+                        setApproveError("");
+                        setApproveFiles([]);
+                        setModalType("approve");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition shadow-2xs cursor-pointer"
+                    >
+                      <i className="fa-solid fa-circle-check"></i> Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClarifyText("");
+                        setClarifyComments("");
+                        setClarifyError("");
+                        setClarifyFiles([]);
+                        setModalType("clarify");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition shadow-2xs cursor-pointer"
+                    >
+                      <i className="fa-solid fa-circle-question"></i> Seek Clarification
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReassignGroup("");
+                        setReassignEmail("");
+                        setReassignName("");
+                        setReassignDeadline(minDeadlineISO());
+                        setReassignReason("");
+                        setReassignErrors({});
+                        setReassignFiles([]);
+                        setModalType("reassign");
+                      }}
+                      disabled={(req.reassignCount || 0) >= 3}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/3)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectReason("");
+                        setRejectFiles([]);
+                        setRejectError("");
+                        setModalType("reject");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition shadow-2xs cursor-pointer"
+                    >
+                      <i className="fa-solid fa-circle-xmark"></i> Reject
+                    </button>
+                  </>
+                ) : isRequesterRole ? (
+                  // Requester Actions
+                  <>
+                    {isPending && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setModalType("remind")}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer">
+                          <i className="fa-regular fa-bell"></i> Remind Approver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleStartModify}
+                          disabled={!canModifyRequest}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                          <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/3)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWithdrawReason("");
+                            setWithdrawError("");
+                            setModalType("withdraw");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
+                        >
+                          <i className="fa-solid fa-ban"></i> Withdraw Request
+                        </button>
+                      </>
+                    )}
 
-                  {(isUnderMod || isClarify) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleStartModify}
-                        disabled={!canModifyRequest}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
-                        {(latestVersion || 1) + 1}) ({modificationCount ?? "—"}/3)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWithdrawReason("");
-                          setWithdrawError("");
-                          setModalType("withdraw");
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
-                      >
-                        <i className="fa-solid fa-ban"></i> Withdraw Request
-                      </button>
-                    </>
-                  )}
-                </>
-              ) : null}
+                    {(isUnderMod || isClarify) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleStartModify}
+                          disabled={!canModifyRequest}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
+                          {(latestVersion || 1) + 1}) ({modificationCount ?? "—"}/3)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWithdrawReason("");
+                            setWithdrawError("");
+                            setModalType("withdraw");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition shadow-2xs cursor-pointer"
+                        >
+                          <i className="fa-solid fa-ban"></i> Withdraw Request
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : null}
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </div>
 
       {/* =========================================================================
@@ -3740,13 +4152,33 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </label>
                 <DatePicker
                   value={reassignDeadline}
-                  minDate={minDeadlineISO()}
-                  onChange={(d) => setReassignDeadline(d)}
+                  minDate={cutoffCalendarBounds.minDate}
+                  captionLayout="dropdown"
+                  startMonth={cutoffCalendarBounds.startMonth}
+                  endMonth={cutoffCalendarBounds.endMonth}
+                  onChange={(d) => {
+                    if (d) {
+                      const selectedCutoff = parseDate(d);
+                      const today = new Date();
+                      today.setHours(0, 0, 0, 0);
+                      if (!selectedCutoff || selectedCutoff < today) {
+                        setReassignErrors((prev) => ({
+                          ...prev,
+                          deadline: "Revised approval cutoff date cannot be in the past.",
+                        }));
+                        return;
+                      }
+                    }
+                    setReassignDeadline(d);
+                    if (reassignErrors.deadline) {
+                      setReassignErrors((prev) => ({ ...prev, deadline: "" }));
+                    }
+                  }}
                   placeholder="Select cutoff date"
                   className={reassignErrors.deadline ? "border-rose-400" : ""}
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Minimum 3 business days required (earliest: {fmtDate(minDeadlineISO())}).
+                  Select today or a future approval cutoff date.
                 </p>
                 {reassignErrors.deadline && (
                   <p className="text-xs text-rose-600 mt-1">{reassignErrors.deadline}</p>

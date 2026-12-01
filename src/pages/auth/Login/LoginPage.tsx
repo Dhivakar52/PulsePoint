@@ -3,16 +3,9 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import srmLogo from "../../../assets/images/srm_login_logo.png";
 import loginBg from "../../../assets/images/login_left_img.png";
-import { USER_ROLES, normalizeRole, type UserRole } from "../../../dataTypes/roles";
+import type { UserRole } from "../../../dataTypes/roles";
 import { toast } from "sonner";
-import { OtpEmailPreviewModal } from "@/components/auth/OtpEmailPreviewModal";
-import {
-  loginUser,
-  validateOtp,
-  generateOtp,
-  updateUserPassword,
-} from "@/services/servicesApi";
-import { useAuthStore } from "@/store/useAuthStore";
+import { loginUser, updateUserPassword } from "@/services/servicesApi";
 import {
   ArrowLeft,
   Eye,
@@ -22,47 +15,26 @@ import {
   ShieldCheck,
   AlertCircle,
   Loader2,
-  Phone,
-  UserPlus,
 } from "lucide-react";
+
+const PENDING_VERIFY_STORAGE_KEY = "easyapprove_pending_verify";
 
 interface LoginProps {
   setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
 }
 
-// ✅ Allowed signup domains
-const ALLOWED_SIGNUP_DOMAINS = [
-  "srmtech.com",
-  "srmhospital.com",
-  "srmuniversity.edu.in",
-  "puthiyathalaimurai.com",
-  "srmmhs.com",
-  "newgenmedia.in",
-  "srmist.edu.in",
-  "srmpresidentoffice.in"
-
-] as const;
-
-const isAllowedSignupEmail = (value: string): boolean => {
-  const normalized = value.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return false;
-  const domain = normalized.split("@")[1];
-  return ALLOWED_SIGNUP_DOMAINS.includes(domain as (typeof ALLOWED_SIGNUP_DOMAINS)[number]);
-};
-
 export default function LoginPage({ setUserRole }: LoginProps) {
-  const setAuth = useAuthStore((state) => state.setAuth);
+  void setUserRole;
 
-  const [step, setStep] = useState<
-    "credentials" | "otp" | "forgot-password" | "signup"
-  >("credentials");
+  const [step, setStep] = useState<"credentials" | "forgot-password">(
+    "credentials"
+  );
 
   // Login state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [otp, setOtp] = useState("");
 
   // Forgot password state
   const [newPassword, setNewPassword] = useState("");
@@ -70,47 +42,9 @@ export default function LoginPage({ setUserRole }: LoginProps) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Signup state (static UI only)
-  const [signupEmail, setSignupEmail] = useState("");
-  const [signupPhone, setSignupPhone] = useState("");
-  const [signupPassword, setSignupPassword] = useState("");
-  const [signupConfirmPassword, setSignupConfirmPassword] = useState("");
-  const [showSignupPassword, setShowSignupPassword] = useState(false);
-  const [showSignupConfirmPassword, setShowSignupConfirmPassword] =
-    useState(false);
-
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isEmailPreviewOpen, setIsEmailPreviewOpen] = useState(false);
   const navigate = useNavigate();
-
-  // Helper to authenticate user and redirect directly to Dashboard
-  const _authenticateUser = (targetEmail: string, targetRole: UserRole) => {
-    let targetName = "Demo User";
-    if (targetRole === USER_ROLES.ADMIN) {
-      targetName = "Demo Admin";
-    } else if (targetRole === USER_ROLES.APPROVER) {
-      targetName = targetEmail.includes("karthik")
-        ? "Karthik Subramanian"
-        : "Demo Approver";
-    }
-
-    setAuth({
-      token: "demo_token_" + Date.now(),
-      role: targetRole,
-      userId: targetRole === USER_ROLES.ADMIN ? 1 : 2,
-      roleId: targetRole === USER_ROLES.ADMIN ? 1 : 2,
-      email: targetEmail,
-      name: targetName,
-    });
-
-    if (setUserRole) {
-      setUserRole(targetRole);
-    }
-
-    navigate("/dashboard", { replace: true });
-  };
-  void _authenticateUser;
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,16 +63,32 @@ export default function LoginPage({ setUserRole }: LoginProps) {
       });
 
       if (response.otpRequired) {
-        setEmail(response.email || email.trim());
-        setStep("otp");
-        setOtp("");
+        const verifiedEmail = (response.email || email).trim();
+        try {
+          sessionStorage.setItem(
+            PENDING_VERIFY_STORAGE_KEY,
+            JSON.stringify({ email: verifiedEmail, source: "login" })
+          );
+        } catch {
+          // Ignore storage failures
+        }
         toast.success("OTP sent successfully");
+        navigate("/verify-account", {
+          state: { email: verifiedEmail, source: "login" },
+        });
       } else {
         toast.error(response.message || "Login failed");
       }
-    } catch (error: any) {
+    } catch (err: unknown) {
+      const errorMessage =
+        typeof err === "object" && err !== null && "response" in err
+          ? (err as { response?: { data?: { message?: unknown } } }).response
+              ?.data?.message
+          : undefined;
       toast.error(
-        error?.response?.data?.message || "Invalid email or password"
+        typeof errorMessage === "string" && errorMessage.trim()
+          ? errorMessage
+          : "Invalid email or password"
       );
     } finally {
       setIsLoading(false);
@@ -251,161 +201,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!otp.trim()) {
-      toast.error("Enter OTP");
-      return;
-    }
-
-    if (otp.trim().length !== 4) {
-      toast.error("Enter valid 4-digit OTP");
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      const response = await validateOtp({
-        email: email.trim(),
-        otp: otp.trim(),
-      });
-
-      const token =
-        response.token ||
-        (response as any).Token ||
-        (response as any).accessToken;
-      const user = response.user || (response as any).User;
-
-      if (!token || !user) {
-        toast.error(response.message || "OTP validation failed");
-        return;
-      }
-
-      let role: UserRole;
-
-      if (
-        Number(user.roleId) === 1 ||
-        String(user.roleName || "").toLowerCase() === "admin"
-      ) {
-        role = USER_ROLES.ADMIN;
-      } else if (
-        Number(user.roleId) === 2 ||
-        String(user.roleName || "").toLowerCase() === "user"
-      ) {
-        role = USER_ROLES.USER;
-      } else {
-        role = normalizeRole(user.roleName);
-      }
-
-      const refreshToken =
-        response.refreshtoken ||
-        (response as any).refreshToken ||
-        (response as any).RefreshToken;
-      const roleName = String(
-        user.roleName ?? (user as Record<string, unknown>).RoleName ?? ""
-      ).trim();
-      const tenantId = Number(
-        user.tenanId ?? user.tenantId ?? user.TenantID
-      );
-
-      // Update Zustand Auth Store (No localStorage)
-      setAuth({
-        token,
-        refreshToken,
-        role,
-        userId: user.userId,
-        tenantId: Number.isInteger(tenantId) && tenantId > 0 ? tenantId : null,
-        roleId: user.roleId,
-        roleName: roleName || null,
-        email: user.email,
-        name: user.fullName || user.userName || user.email,
-      });
-
-      if (setUserRole) {
-        setUserRole(role);
-      }
-
-      toast.success("Login successful");
-
-      navigate("/dashboard", { replace: true });
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Invalid OTP");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (!email.trim()) {
-      toast.error("Email address not found");
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-
-      await generateOtp(email.trim());
-
-      setOtp("");
-      setError(null);
-
-      toast.success("OTP resent successfully");
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Unable to resend OTP");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Static signup submit — domain-restricted validation
-  const handleSignupSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const normalizedEmail = signupEmail.trim().toLowerCase();
-
-    // 1) Format check
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setError("Enter a valid email address.");
-      return;
-    }
-
-    // 2) Domain whitelist check
-    if (!isAllowedSignupEmail(normalizedEmail)) {
-      setError(
-        "This email domain is not allowed. Please use an official SRM Group email (srmpresidentoffice.in, srmtech.com, srmhospital.com, srmuniversity.edu.in, puthiyathalaimurai.com, srmmhs.com,newgenmedia.in,srmist.edu.in)."
-      );
-      return;
-    }
-
-    // 3) Phone check
-    if (signupPhone.length !== 10) {
-      setError("Enter a valid 10-digit phone number.");
-      return;
-    }
-
-    // 4) Password checks
-    if (!signupPassword) {
-      setError("Enter a password.");
-      return;
-    }
-    if (signupPassword !== signupConfirmPassword) {
-      setError("Password and confirmation do not match.");
-      return;
-    }
-
-    toast.success("Sign up successful! You can now sign in with your email.");
-    // Optionally reset the form and return to sign-in
-    setSignupEmail("");
-    setSignupPhone("");
-    setSignupPassword("");
-    setSignupConfirmPassword("");
-    setStep("credentials");
   };
 
   return (
@@ -589,7 +384,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                   type="button"
                   onClick={() => {
                     setError(null);
-                    setStep("signup");
+                    navigate("/create-account");
                   }}
                   className="text-[#008744] font-semibold hover:underline cursor-pointer"
                 >
@@ -597,7 +392,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                 </button>
               </p>
             </div>
-          ) : step === "forgot-password" ? (
+          ) : (
             /* ---------- FORGOT PASSWORD STEP ---------- */
             <div className="animate-[fadeIn_0.3s_ease-out]">
               <button
@@ -738,328 +533,9 @@ export default function LoginPage({ setUserRole }: LoginProps) {
                 </button>
               </form>
             </div>
-          ) : step === "signup" ? (
-            /* ---------- SIGN UP STEP (Static UI) ---------- */
-            <div className="animate-[fadeIn_0.3s_ease-out]">
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setStep("credentials");
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#008744] transition mb-5 px-2 py-1 -ml-2 rounded-lg hover:bg-emerald-50"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Back to login
-              </button>
-
-              <div className="mb-6">
-                <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 mb-4">
-                  <UserPlus className="w-5 h-5 text-[#008744]" />
-                </div>
-                <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 mb-1.5">
-                  Create your account
-                </h2>
-                <p className="text-sm text-slate-500">
-                  Sign up to get started with Sameeksha
-                </p>
-              </div>
-
-              {error && (
-                <div className="p-3 mb-5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{error}</span>
-                </div>
-              )}
-
-              <form
-                onSubmit={handleSignupSubmit}
-                className="space-y-4"
-                noValidate
-              >
-                {/* Email */}
-                <div>
-                  <label
-                    htmlFor="signup-email"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Email Address
-                  </label>
-                  <div className="relative group">
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#008744] transition-colors" />
-                    <input
-                      id="signup-email"
-                      type="email"
-                      value={signupEmail}
-                      onChange={(e) => setSignupEmail(e.target.value)}
-                      placeholder="Enter Your Email"
-                      autoComplete="email"
-                      className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50/60 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#008744]/15 focus:border-[#008744] transition-all"
-                    />
-                  </div>
-                  {/* <p className="text-[11px] text-slate-400 mt-1">
-                    Allowed domains: srmtech.com, srmhospital.com,
-                    srmuniversity.edu.in, puthiyathalaimurai.com, srmmhs.com
-                  </p> */}
-                </div>
-
-                {/* Phone Number with 91+ prefix */}
-                <div>
-                  <label
-                    htmlFor="signup-phone"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Phone Number
-                  </label>
-                  <div className="relative group flex items-stretch rounded-xl border border-slate-200 bg-slate-50/60 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#008744]/15 focus-within:border-[#008744] transition-all overflow-hidden">
-                    <span className="inline-flex items-center gap-1 pl-3.5 pr-2.5 text-sm font-semibold text-slate-600 border-r border-slate-200 bg-slate-100/70 select-none">
-                      <Phone className="w-3.5 h-3.5 text-slate-400" />
-                      +91
-                    </span>
-                    <input
-                      id="signup-phone"
-                      type="tel"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={10}
-                      value={signupPhone}
-                      onChange={(e) =>
-                        setSignupPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
-                      }
-                      placeholder="9876543210"
-                      autoComplete="tel-national"
-                      className="flex-1 min-w-0 px-3 py-2.5 text-sm bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none tracking-wide"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    Enter 10-digit mobile number
-                  </p>
-                </div>
-
-                {/* Password */}
-                <div>
-                  <label
-                    htmlFor="signup-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Password
-                  </label>
-                  <div className="relative group">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#008744] transition-colors" />
-                    <input
-                      id="signup-password"
-                      type={showSignupPassword ? "text" : "password"}
-                      value={signupPassword}
-                      onChange={(e) => setSignupPassword(e.target.value)}
-                      placeholder="Create a password"
-                      autoComplete="new-password"
-                      className="w-full pl-10 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50/60 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#008744]/15 focus:border-[#008744] transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShowSignupPassword(!showSignupPassword)
-                      }
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition cursor-pointer p-1 rounded-md hover:bg-slate-100"
-                      title={
-                        showSignupPassword ? "Hide password" : "Show password"
-                      }
-                      aria-label={
-                        showSignupPassword ? "Hide password" : "Show password"
-                      }
-                    >
-                      {showSignupPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Confirm Password */}
-                <div>
-                  <label
-                    htmlFor="signup-confirm-password"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Confirm Password
-                  </label>
-                  <div className="relative group">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#008744] transition-colors" />
-                    <input
-                      id="signup-confirm-password"
-                      type={showSignupConfirmPassword ? "text" : "password"}
-                      value={signupConfirmPassword}
-                      onChange={(e) =>
-                        setSignupConfirmPassword(e.target.value)
-                      }
-                      placeholder="Re-enter your password"
-                      autoComplete="new-password"
-                      className="w-full pl-10 pr-11 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50/60 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#008744]/15 focus:border-[#008744] transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShowSignupConfirmPassword(
-                          !showSignupConfirmPassword
-                        )
-                      }
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition cursor-pointer p-1 rounded-md hover:bg-slate-100"
-                      title={
-                        showSignupConfirmPassword
-                          ? "Hide password"
-                          : "Show password"
-                      }
-                      aria-label={
-                        showSignupConfirmPassword
-                          ? "Hide password"
-                          : "Show password"
-                      }
-                    >
-                      {showSignupConfirmPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#008744] hover:bg-[#00733a] text-white text-sm font-semibold shadow-lg shadow-emerald-600/15 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99]"
-                >
-                  {isLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <span>Create Account</span>
-                  )}
-                </button>
-              </form>
-
-              <p className="mt-6 text-center text-xs text-slate-500">
-                Already have an account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setStep("credentials");
-                  }}
-                  className="text-[#008744] font-semibold hover:underline cursor-pointer"
-                >
-                  Sign in
-                </button>
-              </p>
-            </div>
-          ) : (
-            /* ---------- OTP STEP ---------- */
-            <div className="animate-[fadeIn_0.3s_ease-out]">
-              <div className="mb-6">
-                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 mb-4">
-                  <ShieldCheck className="w-6 h-6 text-[#008744]" />
-                </div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900">
-                    Verify your identity
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setIsEmailPreviewOpen(true)}
-                    className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#008744] transition cursor-pointer shrink-0"
-                    title="Preview OTP Email"
-                    aria-label="Preview OTP Email"
-                  >
-                    <Mail className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-sm text-slate-500 leading-relaxed">
-                  Enter the 4-digit code sent to{" "}
-                  <span className="font-semibold text-slate-800 break-all">
-                    {email}
-                  </span>
-                </p>
-              </div>
-
-              {error && (
-                <div className="p-3 mb-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleOtpSubmit} className="space-y-4" noValidate>
-                <div>
-                  <label
-                    htmlFor="login-otp"
-                    className="block text-xs font-semibold text-slate-700 mb-2"
-                  >
-                    Security Code
-                  </label>
-                  <input
-                    id="login-otp"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={4}
-                    value={otp}
-                    onChange={(e) =>
-                      setOtp(e.target.value.replace(/\D/g, ""))
-                    }
-                    className="w-full text-center text-3xl font-mono tracking-[0.8em] font-bold py-3.5 bg-slate-50/60 focus:bg-white rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#008744]/15 focus:border-[#008744] transition-all placeholder:text-slate-300"
-                    placeholder="••••"
-                    autoComplete="one-time-code"
-                    autoFocus
-                  />
-                  <p className="text-center text-xs text-slate-500 mt-3">
-                    Didn&apos;t receive the code?{" "}
-                    <button
-                      type="button"
-                      onClick={handleResendOtp}
-                      disabled={isLoading}
-                      className="text-[#008744] font-semibold hover:underline cursor-pointer disabled:opacity-50"
-                    >
-                      Resend
-                    </button>
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#008744] hover:bg-[#00733a] text-white text-sm font-semibold shadow-lg shadow-emerald-600/15 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99]"
-                >
-                  {isLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <span>Verify &amp; Continue</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setStep("credentials");
-                  }}
-                  className="w-full py-2.5 px-4 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-sm font-medium transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back to login
-                </button>
-              </form>
-            </div>
           )}
         </div>
       </div>
-
-      {/* OTP Email Template Preview Modal */}
-      <OtpEmailPreviewModal
-        isOpen={isEmailPreviewOpen}
-        onClose={() => setIsEmailPreviewOpen(false)}
-        recipientEmail={email}
-      />
     </div>
   );
 }

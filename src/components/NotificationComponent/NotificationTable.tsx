@@ -3,9 +3,9 @@ import { useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
 import {
-  extractApiTotalCount,
   fetchNotificationLog,
   getNotificationTargetPath,
+  isApiMutationFailure,
   normalizeServerPageRows,
   parseParticipantRoleId,
   saveNotificationRead,
@@ -23,11 +23,23 @@ import { useAuthStore } from "@/store/useAuthStore";
 
 type NotificationApiRecord = Record<string, unknown>;
 
-const getNotificationValue = (record: NotificationApiRecord, ...keys: string[]): unknown => {
-  const wanted = new Set(keys.map((key) => key.toLowerCase()));
-  return Object.entries(record).find(([key, value]) =>
-    wanted.has(key.toLowerCase()) && value !== undefined && value !== null
-  )?.[1];
+const getNotificationValue = (
+  record: NotificationApiRecord,
+  ...keys: string[]
+): unknown => {
+  const entries = Object.entries(record);
+  for (const wantedKey of keys) {
+    const lowerWanted = wantedKey.toLowerCase();
+    const match = entries.find(
+      ([key, value]) =>
+        key.toLowerCase() === lowerWanted &&
+        value !== undefined &&
+        value !== null &&
+        (typeof value !== "string" || value.trim() !== "")
+    );
+    if (match) return match[1];
+  }
+  return undefined;
 };
 
 const getNotificationRecords = (data: unknown): NotificationApiRecord[] => {
@@ -42,16 +54,33 @@ const getNotificationRecords = (data: unknown): NotificationApiRecord[] => {
       }
     }
     if (Array.isArray(value)) {
-      return value.filter(
+      const objects = value.filter(
         (item): item is NotificationApiRecord =>
           typeof item === "object" && item !== null && !Array.isArray(item)
       );
+      if (
+        objects.length === 1 &&
+        getNotificationValue(objects[0], "NotificationID") === undefined
+      ) {
+        const nestedKey = Object.keys(objects[0]).find((key) =>
+          ["notificationlog", "notifications", "data", "result", "items"].includes(
+            key.toLowerCase()
+          )
+        );
+        if (nestedKey) {
+          value = objects[0][nestedKey];
+          continue;
+        }
+      }
+      return objects;
     }
     if (!value || typeof value !== "object") return [];
 
     const record = value as NotificationApiRecord;
     const wrapperKey = Object.keys(record).find((key) =>
-      ["notificationlog", "data", "result", "items"].includes(key.toLowerCase())
+      ["notificationlog", "notifications", "data", "result", "items"].includes(
+        key.toLowerCase()
+      )
     );
     if (wrapperKey) {
       value = record[wrapperKey];
@@ -62,44 +91,79 @@ const getNotificationRecords = (data: unknown): NotificationApiRecord[] => {
   return [];
 };
 
-const NOTIFICATION_STATUS_BY_ID: Record<number, string> = {
-  1: "Pending Approval",
-  2: "Approved",
-  3: "Rejected",
-  4: "Withdrawn",
-  5: "Clarifications",
-  6: "Under Modification",
-  7: "Delegated",
-  8: "Rejected By Non-Action",
+const extractNotificationTotalCount = (
+  rawResponse: unknown,
+  records: NotificationApiRecord[]
+): number => {
+  for (const record of records) {
+    const rawTotal = getNotificationValue(
+      record,
+      "TotalRowCount",
+      "TotalCount"
+    );
+    if (rawTotal !== undefined) {
+      const parsed = Number(rawTotal);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return Math.floor(parsed);
+      }
+    }
+  }
+
+  if (rawResponse && typeof rawResponse === "object" && !Array.isArray(rawResponse)) {
+    const rawTotal = getNotificationValue(
+      rawResponse as NotificationApiRecord,
+      "TotalRowCount",
+      "TotalCount"
+    );
+    if (rawTotal !== undefined) {
+      const parsed = Number(rawTotal);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return Math.floor(parsed);
+      }
+    }
+  }
+
+  return 0;
 };
 
 const mapNotification = (record: NotificationApiRecord): SystemNotification | null => {
   const notificationID = Number(getNotificationValue(record, "NotificationID"));
   if (!Number.isInteger(notificationID) || notificationID <= 0) return null;
 
-  const title = String(getNotificationValue(record, "Title") ?? "Notification");
+  const title = String(getNotificationValue(record, "Title") ?? "").trim();
   const rawStatus = getNotificationValue(record, "Status");
-  const rawStatusId = Number(getNotificationValue(record, "StatusID"));
-  const statusLabel =
+  const statusDisplay =
     typeof rawStatus === "string" && rawStatus.trim() !== ""
       ? rawStatus.trim()
-      : Number.isInteger(rawStatusId) && rawStatusId in NOTIFICATION_STATUS_BY_ID
-        ? NOTIFICATION_STATUS_BY_ID[rawStatusId]
-        : "";
-  const isRead = String(getNotificationValue(record, "IsRead") ?? "").toLowerCase();
-  const requestID = getNotificationValue(record, "RequestID");
+      : "—";
+  const rawIsRead = getNotificationValue(record, "IsRead");
+  const isReadStr = String(rawIsRead ?? "").trim().toLowerCase();
+  const rawRequestID = Number(getNotificationValue(record, "RequestID"));
+  const validRequestId =
+    Number.isInteger(rawRequestID) && rawRequestID > 0
+      ? String(rawRequestID)
+      : undefined;
   const requestParticipantRoleId = parseParticipantRoleId(
     getNotificationValue(record, "RequestParticipantRoleID")
   );
   const rawParticipantRole = getNotificationValue(record, "RequestParticipantRole");
+  const timeDisplay = String(
+    getNotificationValue(record, "TimeAgo", "CreatedAt") ?? ""
+  ).trim();
+
   return {
     id: String(notificationID),
     title,
-    type: statusLabel || title,
+    type: statusDisplay,
     message: String(getNotificationValue(record, "NotificationContent") ?? ""),
-    time: String(getNotificationValue(record, "TimeAgo", "CreatedAt") ?? ""),
-    read: isRead === "yes" || isRead === "true" || isRead === "1",
-    requestId: requestID === undefined ? undefined : String(requestID),
+    time: timeDisplay,
+    read:
+      rawIsRead === true ||
+      rawIsRead === 1 ||
+      isReadStr === "yes" ||
+      isReadStr === "true" ||
+      isReadStr === "1",
+    requestId: validRequestId,
     requestParticipantRoleId,
     requestParticipantRole:
       typeof rawParticipantRole === "string" && rawParticipantRole.trim() !== ""
@@ -109,9 +173,16 @@ const mapNotification = (record: NotificationApiRecord): SystemNotification | nu
 };
 
 const isSuccessfulReadResponse = (response: unknown): boolean => {
+  if (typeof response === "boolean") return response;
   if (typeof response === "number") return Number.isInteger(response) && response > 0;
-  if (typeof response === "string" && /^\d+$/.test(response.trim())) {
-    return Number(response) > 0;
+  if (typeof response === "string") {
+    const trimmed = response.trim();
+    if (/^-?\d+$/.test(trimmed)) return Number(trimmed) > 0;
+    if (trimmed.toLowerCase() === "true") return true;
+    return !isApiMutationFailure(response);
+  }
+  if (response && typeof response === "object") {
+    return !isApiMutationFailure(response);
   }
   return false;
 };
@@ -192,7 +263,8 @@ export const NotificationTable: React.FC = () => {
   const navigate = useNavigate();
   const userID = useAuthStore((state) => state.userId);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
-  const [totalRowCount, setTotalRowCount] = useState<number | null>(null);
+  const [totalRowCount, setTotalRowCount] = useState<number>(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [search, setSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -209,9 +281,11 @@ export const NotificationTable: React.FC = () => {
 
     const loadNotifications = async () => {
       setIsLoading(true);
+      setLoadError(null);
       if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
         setNotifications([]);
         setTotalRowCount(0);
+        setLoadError("Unable to load notifications: logged-in user ID is missing.");
         setIsLoading(false);
         toast.error("Unable to load notifications: logged-in user ID is missing.");
         return;
@@ -219,7 +293,7 @@ export const NotificationTable: React.FC = () => {
 
       try {
         const response = await fetchNotificationLog(userID, {
-          isUnRead: filter === "all",
+          ...(filter === "unread" ? { IsUnRead: true } : {}),
           pageNo: currentPage,
           recordCount: pageSize,
           ...(debouncedSearch ? { searchText: debouncedSearch } : {}),
@@ -232,14 +306,12 @@ export const NotificationTable: React.FC = () => {
           return;
         }
 
-        const parsedTotal = extractApiTotalCount(rawRecords, 0);
-        const notificationsByID = new Map<string, SystemNotification>();
-        rawRecords.forEach((record) => {
-          const notification = mapNotification(record);
-          if (notification?.id) notificationsByID.set(notification.id, notification);
-        });
+        const parsedTotal = extractNotificationTotalCount(response, rawRecords);
+        const mappedNotifications = rawRecords
+          .map((record) => mapNotification(record))
+          .filter((item): item is SystemNotification => item !== null);
         const loadedNotifications = normalizeServerPageRows(
-          [...notificationsByID.values()],
+          mappedNotifications,
           currentPage,
           pageSize
         );
@@ -251,6 +323,7 @@ export const NotificationTable: React.FC = () => {
         console.error("Fetch Notifications Error:", error);
         setNotifications([]);
         setTotalRowCount(0);
+        setLoadError("Unable to load notifications.");
         toast.error("Unable to load notifications.");
       } finally {
         if (!cancelled && fetchSeq === fetchSeqRef.current) {
@@ -271,15 +344,8 @@ export const NotificationTable: React.FC = () => {
     setCurrentPage(1);
   };
 
-  const isServerPaginated =
-    totalRowCount !== null &&
-    totalRowCount >= notifications.length &&
-    notifications.length <= pageSize;
-
-  const unreadCount =
-    filter === "unread" && isServerPaginated
-      ? totalRowCount
-      : notifications.filter((n) => !n.read).length;
+  const unreadOnPage = notifications.filter((n) => !n.read).length;
+  const unreadCount = filter === "unread" ? totalRowCount : unreadOnPage;
 
   const handleMarkAsRead = useCallback(async (id?: string) => {
     const notificationID = Number(id);
@@ -297,7 +363,7 @@ export const NotificationTable: React.FC = () => {
           : notification)
       );
       if (filter === "unread") {
-        setTotalRowCount((prev) => (prev !== null ? Math.max(0, prev - 1) : prev));
+        setTotalRowCount((prev) => Math.max(0, prev - 1));
         setReloadTick((tick) => tick + 1);
       }
       window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
@@ -309,10 +375,14 @@ export const NotificationTable: React.FC = () => {
   }, [filter, userID]);
 
   const handleMarkAllAsRead = async () => {
-    const notificationIDs = notifications
-      .filter((notification) => !notification.read)
-      .map((notification) => Number(notification.id))
-      .filter((notificationID) => Number.isInteger(notificationID) && notificationID > 0);
+    const notificationIDs = Array.from(
+      new Set(
+        notifications
+          .filter((notification) => !notification.read)
+          .map((notification) => Number(notification.id))
+          .filter((notificationID) => Number.isInteger(notificationID) && notificationID > 0)
+      )
+    );
     if (notificationIDs.length === 0) return;
 
     try {
@@ -325,9 +395,7 @@ export const NotificationTable: React.FC = () => {
         : current.map((notification) => ({ ...notification, read: true }))
       );
       if (filter === "unread") {
-        setTotalRowCount((prev) =>
-          prev !== null ? Math.max(0, prev - notificationIDs.length) : prev
-        );
+        setTotalRowCount((prev) => Math.max(0, prev - notificationIDs.length));
         setReloadTick((tick) => tick + 1);
       }
       window.dispatchEvent(new CustomEvent("easyapprove_notifications_updated"));
@@ -351,21 +419,7 @@ export const NotificationTable: React.FC = () => {
     navigate(targetPath);
   }, [navigate]);
 
-  // Filter list client-side only when backend returns unpaginated results
-  const filteredList = useMemo(() => {
-    const base = filter === "unread" ? notifications.filter((n) => !n.read) : notifications;
-    if (isServerPaginated || !search.trim()) return base;
-    const q = search.trim().toLowerCase();
-    return base.filter(
-      (n) =>
-        (n.type && n.type.toLowerCase().includes(q)) ||
-        (n.title && n.title.toLowerCase().includes(q)) ||
-        (n.message && n.message.toLowerCase().includes(q)) ||
-        (n.time && n.time.toLowerCase().includes(q))
-    );
-  }, [notifications, filter, search, isServerPaginated]);
-
-  const effectiveTotalRecords = isServerPaginated ? totalRowCount : filteredList.length;
+  const effectiveTotalRecords = totalRowCount;
   const totalPages = Math.max(1, Math.ceil(effectiveTotalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
@@ -375,13 +429,7 @@ export const NotificationTable: React.FC = () => {
     }
   }, [isLoading, currentPage, totalPages]);
 
-  const paginatedList = useMemo(() => {
-    if (isServerPaginated) return filteredList;
-    return filteredList.slice(
-      (safeCurrentPage - 1) * pageSize,
-      safeCurrentPage * pageSize
-    );
-  }, [filteredList, safeCurrentPage, pageSize, isServerPaginated]);
+  const paginatedList = notifications;
 
   // Standardized columns matching required schema: Type, Message, Time (+ Actions)
   const columns = useMemo<ColumnDef<SystemNotification>[]>(
@@ -391,24 +439,24 @@ export const NotificationTable: React.FC = () => {
         header: "Type",
         cell: ({ row }) => {
           const n = row.original;
-          // const isUnread = !n.read;
-          const typeText = n.type || n.title || "Notification";
-          const cfg = getStatusConfig(typeText);
-          const displayType = typeText;
+          const statusText = n.type?.trim() || "—";
 
+          if (statusText === "—") {
+            return (
+              <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+                —
+              </span>
+            );
+          }
+
+          const cfg = getStatusConfig(statusText);
           return (
             <div className="flex items-center gap-2 whitespace-nowrap">
-              {/* {isUnread && (
-                <span
-                  className="w-2 h-2 rounded-full bg-emerald-600 shrink-0"
-                  title="Unread notification"
-                />
-              )} */}
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cfg.badgeClass}`}
               >
                 <i className={`${cfg.iconClass} text-[10px]`} />
-                {displayType}
+                {statusText}
               </span>
             </div>
           );
@@ -533,7 +581,7 @@ export const NotificationTable: React.FC = () => {
             <button
               type="button"
               onClick={handleMarkAllAsRead}
-              disabled={unreadCount === 0}
+              disabled={unreadOnPage === 0}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CheckCheck className="w-4 h-4 text-blue-600" />
@@ -550,13 +598,27 @@ export const NotificationTable: React.FC = () => {
           </div>
         </div>
 
+        {/* Error banner with retry when API fails */}
+        {loadError && !isLoading && (
+          <div className="mx-4 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-3">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadTick((tick) => tick + 1)}
+              className="px-3 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-semibold hover:bg-rose-100 transition cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Standardized React DataTable Component */}
         <DataTable
           columns={columns}
           data={paginatedList}
           isLoading={isLoading}
           skeletonRows={pageSize || 10}
-          emptyMessage="No notifications found in this view."
+          emptyMessage={loadError || "No notifications found in this view."}
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
