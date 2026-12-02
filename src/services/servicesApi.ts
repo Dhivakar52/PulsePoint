@@ -1,8 +1,12 @@
 
+import { isCancel } from 'axios';
 import { useAuthStore } from '@/store/useAuthStore';
 import axiosInstance from './axiosService';
 import type Nomination from '@/dataTypes/nomination';
-import { REQUEST_PARTICIPANT_ROLE_IDS } from '@/constants/requestActionConstants';
+import {
+    REQUEST_PARTICIPANT_ROLE_IDS,
+    type RequestActionOtpType,
+} from '@/constants/requestActionConstants';
 
 export interface ApiResponse<T = unknown> {
     success?: boolean;
@@ -235,23 +239,33 @@ export interface GenerateOtpResponse {
     referenceID?: number;
     result?: string;
     Result?: string;
+    ResultMsg?: string;
+    resultMsg?: string;
+    message?: string;
+    Message?: string;
+    success?: boolean;
+    Success?: boolean;
     [key: string]: unknown;
 }
 
-export interface ValidateOtpResponse {
-    token?: string;
-    Token?: string;
-    accessToken?: string;
-    refreshToken?: string;
-    UserID?: number;
-    userID?: number;
+export interface AuthUser {
+    userId?: string | number;
+    UserID?: string | number;
+    userName?: string;
     UserName?: string;
+    fullName?: string;
+    FullName?: string;
+    email?: string;
     Email?: string;
-    PhoneNo?: string;
-    RoleID?: number;
+    roleId?: number | string;
+    RoleID?: number | string;
+    roleName?: string;
     RoleName?: string;
-    Result?: string;
-    result?: string;
+    tenantId?: number | string;
+    TenantID?: number | string;
+    tenanId?: number | string;
+    tenantName?: string;
+    TenantName?: string;
     [key: string]: unknown;
 }
 
@@ -267,54 +281,90 @@ export interface LoginRequest {
 
 export interface LoginResponse {
     message?: string;
+    Message?: string;
+    token?: string;
+    Token?: string;
+    accessToken?: string;
+    refreshtoken?: string;
+    refreshToken?: string;
+    RefreshToken?: string;
     otpRequired?: boolean;
     email?: string;
+    user?: AuthUser;
+    User?: AuthUser;
+    [key: string]: unknown;
 }
 
 export interface ValidateOtpRequest {
+    type: RequestActionOtpType;
     email: string;
     otp: string;
 }
 
-export interface OtpLoginResponse {
-    message?: string;
-    token?: string;
-    refreshtoken?: string;
-    user?: {
-        userId: string;
-        userName: string;
-        fullName: string;
-        email: string;
-        roleId: number;
-        roleName: string;
-        [key: string]: unknown;
-    };
-    [key: string]: unknown;
+export interface ValidateOtpResponse extends LoginResponse {
+    UserID?: number;
+    userID?: number;
+    UserName?: string;
+    Email?: string;
+    PhoneNo?: string;
+    RoleID?: number;
+    RoleName?: string;
+    Result?: string;
+    result?: string;
+    ResultMsg?: string;
+    success?: boolean;
+    Success?: boolean;
 }
-// Step 1: Validate credentials and generate OTP
-export const loginUser = async (
-    data: LoginRequest
+
+export type OtpLoginResponse = ValidateOtpResponse;
+
+export const login = async (
+    email: string,
+    password: string
 ): Promise<LoginResponse> => {
-    const response = await axiosInstance.post(
-        "/api/login",
-        data
+    const response = await axiosInstance.post<LoginResponse>(
+        '/api/login',
+        {
+            email: email.trim(),
+            password,
+        }
     );
 
     return response.data;
 };
 
-// Step 2: Validate OTP and receive JWT
-export const validateOtp = async (
-    data: ValidateOtpRequest
-): Promise<OtpLoginResponse> => {
-    const email = (data.email || (data as { Email?: string }).Email || "").trim();
-    const otp = (data.otp || (data as { OTP?: string }).OTP || "").trim();
+export const loginUser = async (
+    data: LoginRequest
+): Promise<LoginResponse> => login(data.email, data.password);
 
-    const response = await axiosInstance.post(
-        "/api/validateotp",
-        { email, otp },
+export function validateOtp(
+    type: RequestActionOtpType,
+    email: string,
+    otp: string
+): Promise<ValidateOtpResponse>;
+export function validateOtp(
+    data: ValidateOtpRequest
+): Promise<ValidateOtpResponse>;
+export async function validateOtp(
+    typeOrData: RequestActionOtpType | ValidateOtpRequest,
+    emailArg?: string,
+    otpArg?: string
+): Promise<ValidateOtpResponse> {
+    const type =
+        typeof typeOrData === 'object' ? typeOrData.type : typeOrData;
+    const email = (
+        typeof typeOrData === 'object' ? typeOrData.email : (emailArg ?? '')
+    ).trim();
+    const otp = (
+        typeof typeOrData === 'object' ? typeOrData.otp : (otpArg ?? '')
+    ).trim();
+
+    const response = await axiosInstance.post<ValidateOtpResponse>(
+        '/api/validateotp',
+        null,
         {
             params: {
+                type,
                 email,
                 otp,
             },
@@ -322,29 +372,22 @@ export const validateOtp = async (
     );
 
     return response.data;
-};
+}
 
 export const generateOtp = async (
     email: string
 ): Promise<GenerateOtpResponse> => {
-    try {
-        const response = await axiosInstance.post(
-            '/api/generateotp',
-            null,
-            {
-                params: {
-                    Email: email,
-                },
-            }
-        );
+    const response = await axiosInstance.post<GenerateOtpResponse>(
+        '/api/generateotp',
+        null,
+        {
+            params: {
+                email: email.trim(),
+            },
+        }
+    );
 
-        console.log('Generate OTP Response:', response.data);
-
-        return response.data;
-    } catch (error) {
-        console.error('Generate OTP Error:', error);
-        throw error;
-    }
+    return response.data;
 };
 
 export interface UpdateUserPasswordRequest {
@@ -352,27 +395,45 @@ export interface UpdateUserPasswordRequest {
     password: string;
 }
 
-export const updateUserPassword = async (
-    data: UpdateUserPasswordRequest
-) => {
-    try {
-        const response = await axiosInstance.put(
-            '/api/updateuserpassword',
-            null,
-            {
-                params: {
-                    UserEmail: data.userEmail,
-                    PwdHash: data.password,
-                },
-            }
-        );
+export type UpdateUserPasswordResponse =
+    | number
+    | boolean
+    | string
+    | ApiResponse<unknown>;
 
-        return response.data;
-    } catch (error) {
-        console.error('Update User Password Error:', error);
-        throw error;
-    }
-};
+export function updateUserPassword(
+    email: string,
+    pwdHash: string
+): Promise<UpdateUserPasswordResponse>;
+export function updateUserPassword(
+    data: UpdateUserPasswordRequest
+): Promise<UpdateUserPasswordResponse>;
+export async function updateUserPassword(
+    emailOrData: string | UpdateUserPasswordRequest,
+    pwdHashArg?: string
+): Promise<UpdateUserPasswordResponse> {
+    const userEmail = (
+        typeof emailOrData === 'string' ? emailOrData : emailOrData.userEmail
+    ).trim();
+    const pwdHash =
+        typeof emailOrData === 'string'
+            ? (pwdHashArg ?? '')
+            : emailOrData.password;
+
+    // EasyApproveAPI AuthController.UpdateUserPassword encrypts PwdHash server-side via Utility.EncryptPassword.
+    const response = await axiosInstance.put<UpdateUserPasswordResponse>(
+        '/api/updateuserpassword',
+        null,
+        {
+            params: {
+                UserEmail: userEmail,
+                PwdHash: pwdHash,
+            },
+        }
+    );
+
+    return response.data;
+}
 
 export interface RoleParams extends PaginationParams {
     roleID?: number;
@@ -491,7 +552,9 @@ export interface SaveUserModel {
     firstName: string;
     lastName: string;
     phoneNo: string;
+    alternativePhoneNo?: string;
     email: string;
+    alternativeEmail?: string;
     pwdHash: string;
     designation: string;
     isUserActive: boolean;
@@ -499,6 +562,12 @@ export interface SaveUserModel {
     createdBy: number;
     updatedBy: number;
 }
+
+export type SaveUserResponse =
+    | number
+    | boolean
+    | string
+    | ApiResponse<unknown>;
 
 export interface UserRequest {
     userID?: number;
@@ -568,18 +637,14 @@ export const fetchUsersCC = async (
 
 export const saveUser = async (
     data: SaveUserModel | UserRequest
-) => {
-    try {
-        const response = await axiosInstance.post(
-            '/api/saveusers',
-            data
-        );
+): Promise<SaveUserResponse> => {
+    // EasyApproveAPI UserController.SaveUser encrypts model.PwdHash server-side via Utility.EncryptPassword.
+    const response = await axiosInstance.post<SaveUserResponse>(
+        '/api/saveusers',
+        data
+    );
 
-        return response.data;
-    } catch (error) {
-        console.error('Save User Error:', error);
-        throw error;
-    }
+    return response.data;
 };
 
 export const updateUser = async (
@@ -871,6 +936,64 @@ export const fetchDropdown = async (
     }
 };
 
+interface UserRequestListEndpointOptions {
+    endpointPrefix: string;
+    errorLabel: string;
+}
+
+const fetchUserRequestListEndpoint = async <TParams extends RequestFilterParams>(
+    { endpointPrefix, errorLabel }: UserRequestListEndpointOptions,
+    userIDOrParams?: number | TParams,
+    optionalParams?: TParams,
+    signal?: AbortSignal
+) => {
+    try {
+        let userID: number | undefined;
+        let params: TParams | undefined;
+
+        if (typeof userIDOrParams === 'number') {
+            userID = userIDOrParams;
+            params = optionalParams;
+        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
+            params = userIDOrParams;
+            userID = params.userID !== undefined ? Number(params.userID) : undefined;
+        } else {
+            params = optionalParams;
+        }
+
+        if (userID === undefined) {
+            const storeUserID = useAuthStore.getState().userId;
+            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
+        }
+
+        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
+            throw new Error(`Valid UserID is required to call ${endpointPrefix}/{userID}.`);
+        }
+
+        const restParams = { ...params };
+        delete restParams.userID;
+        const queryParams = {
+            ...restParams,
+            ...(restParams.categoryID !== undefined && restParams.catID === undefined
+                ? { catID: restParams.categoryID }
+                : {}),
+        };
+
+        const response = await axiosInstance.get(
+            `${endpointPrefix}/${userID}`,
+            { params: queryParams, signal }
+        );
+
+        return response.data;
+    } catch (error) {
+        if (isCancel(error)) {
+            throw error;
+        }
+        console.error(`${errorLabel}:`, error);
+        throw error;
+    }
+};
+
 export interface ApprovalUsersParams extends PaginationParams {
     userID?: number;
     tenantID?: number;
@@ -885,51 +1008,18 @@ export interface ApprovalUsersParams extends PaginationParams {
 
 export const fetchApprovalUsers = async (
     userIDOrParams?: number | ApprovalUsersParams,
-    optionalParams?: ApprovalUsersParams
-) => {
-    try {
-        let userID: number | undefined;
-        let params: ApprovalUsersParams | undefined;
-
-        if (typeof userIDOrParams === 'number') {
-            userID = userIDOrParams;
-            params = optionalParams;
-        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
-            params = userIDOrParams;
-            userID = params.userID !== undefined ? Number(params.userID) : undefined;
-        } else {
-            params = optionalParams;
-        }
-
-        if (userID === undefined) {
-            const storeUserID = useAuthStore.getState().userId;
-            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
-        }
-
-        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
-            throw new Error('Valid UserID is required to call /api/approvalusers/{userID}.');
-        }
-
-        const restParams = { ...params };
-        delete restParams.userID;
-        const queryParams = {
-            ...restParams,
-            ...(restParams.categoryID !== undefined && restParams.catID === undefined
-                ? { catID: restParams.categoryID }
-                : {}),
-        };
-
-        const response = await axiosInstance.get(
-            `/api/approvalusers/${userID}`,
-            { params: queryParams }
-        );
-
-        return response.data;
-    } catch (error) {
-        console.error('Fetch Approval Users Error:', error);
-        throw error;
-    }
-};
+    optionalParams?: ApprovalUsersParams,
+    signal?: AbortSignal
+) =>
+    fetchUserRequestListEndpoint(
+        {
+            endpointPrefix: '/api/approvalusers',
+            errorLabel: 'Fetch Approval Users Error',
+        },
+        userIDOrParams,
+        optionalParams,
+        signal
+    );
 
 export interface RequestFilterParams extends PaginationParams {
     userID?: number;
@@ -942,53 +1032,37 @@ export interface RequestFilterParams extends PaginationParams {
     searchText?: string;
 }
 
+export type InfoUsersParams = RequestFilterParams;
+
+export const fetchInfoUsers = async (
+    userIDOrParams?: number | InfoUsersParams,
+    optionalParams?: InfoUsersParams,
+    signal?: AbortSignal
+) =>
+    fetchUserRequestListEndpoint(
+        {
+            endpointPrefix: '/api/infousers',
+            errorLabel: 'Fetch Info Users Error',
+        },
+        userIDOrParams,
+        optionalParams,
+        signal
+    );
+
 export const fetchMyRequests = async (
     userIDOrParams?: number | RequestFilterParams,
-    optionalParams?: RequestFilterParams
-) => {
-    try {
-        let userID: number | undefined;
-        let params: RequestFilterParams | undefined;
-
-        if (typeof userIDOrParams === 'number') {
-            userID = userIDOrParams;
-            params = optionalParams;
-        } else if (userIDOrParams && typeof userIDOrParams === 'object') {
-            params = userIDOrParams;
-            userID = params.userID !== undefined ? Number(params.userID) : undefined;
-        } else {
-            params = optionalParams;
-        }
-
-        if (userID === undefined) {
-            const storeUserID = useAuthStore.getState().userId;
-            userID = storeUserID !== null && storeUserID !== undefined ? Number(storeUserID) : undefined;
-        }
-
-        if (!userID || !Number.isInteger(Number(userID)) || Number(userID) <= 0) {
-            throw new Error('Valid UserID is required to call /api/myrequests/{userID}.');
-        }
-
-        const restParams = { ...params };
-        delete restParams.userID;
-        const queryParams = {
-            ...restParams,
-            ...(restParams.categoryID !== undefined && restParams.catID === undefined
-                ? { catID: restParams.categoryID }
-                : {}),
-        };
-
-        const response = await axiosInstance.get(
-            `/api/myrequests/${userID}`,
-            { params: queryParams }
-        );
-
-        return response.data;
-    } catch (error) {
-        console.error('Fetch My Requests Error:', error);
-        throw error;
-    }
-};
+    optionalParams?: RequestFilterParams,
+    signal?: AbortSignal
+) =>
+    fetchUserRequestListEndpoint(
+        {
+            endpointPrefix: '/api/myrequests',
+            errorLabel: 'Fetch My Requests Error',
+        },
+        userIDOrParams,
+        optionalParams,
+        signal
+    );
 
 export interface RequestModel {
     RequestID?: number;
@@ -1517,6 +1591,8 @@ export interface NotificationLogParams extends PaginationParams {
     NotificationID?: number;
     isUnRead?: boolean;
     IsUnRead?: boolean;
+    isUnread?: boolean;
+    IsUnread?: boolean;
     pageNo?: number;
     recordCount?: number;
     searchText?: string;
@@ -1533,34 +1609,43 @@ const resolveNotificationUserID = (userID?: string | number): number => {
 
 export const fetchNotificationLog = async (
     userID?: string | number,
-    params?: NotificationLogParams
+    params?: NotificationLogParams,
+    signal?: AbortSignal
 ) => {
     const id = resolveNotificationUserID(userID);
-    const query = new URLSearchParams();
-    const isUnRead = params?.IsUnRead !== undefined ? params.IsUnRead : params?.isUnRead;
-    if (isUnRead !== undefined) {
-        query.set('IsUnRead', String(isUnRead));
+    const queryParams: Record<string, string | number | boolean> = {};
+    const isUnRead =
+        params?.IsUnRead ??
+        params?.IsUnread ??
+        params?.isUnRead ??
+        params?.isUnread;
+    if (typeof isUnRead === 'boolean') {
+        queryParams.IsUnRead = isUnRead;
     }
     const notifID = params?.NotificationID ?? params?.notificationID;
     if (notifID !== undefined) {
-        query.set('NotificationID', String(notifID));
+        queryParams.NotificationID = notifID;
     }
     if (params?.pageNo !== undefined) {
-        query.set('pageNo', String(params.pageNo));
+        queryParams.pageNo = params.pageNo;
     }
     if (params?.recordCount !== undefined) {
-        query.set('recordCount', String(params.recordCount));
+        queryParams.recordCount = params.recordCount;
     }
     if (params?.searchText !== undefined && params.searchText.trim() !== '') {
-        query.set('searchText', params.searchText.trim());
+        queryParams.searchText = params.searchText.trim();
     }
 
     try {
-        const queryString = query.toString();
-        const url = `/api/notificationlog/${id}${queryString ? `?${queryString}` : ''}`;
-        const response = await axiosInstance.get(url);
+        const response = await axiosInstance.get(`/api/notificationlog/${id}`, {
+            params: queryParams,
+            signal,
+        });
         return response.data;
     } catch (error) {
+        if (isCancel(error)) {
+            throw error;
+        }
         console.error('Fetch Notification Log Error:', error);
         throw error;
     }
@@ -1637,6 +1722,8 @@ export const logout = (): void => {
 };
 
 const servicesApi = {
+    login,
+    loginUser,
     generateOtp,
     validateOtp,
     logout,
@@ -1661,6 +1748,7 @@ const servicesApi = {
 
     fetchDropdown,
     fetchApprovalUsers,
+    fetchInfoUsers,
     fetchGroups,
     fetchTenants,
 

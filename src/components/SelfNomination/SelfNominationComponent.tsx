@@ -948,72 +948,72 @@ export default function SelfNominationComponent() {
 
   // File Upload Handlers
   const handleProcessFiles = async (fileList: FileList | File[]) => {
-  if (isUploadingFiles) return;
+    if (isUploadingFiles) return;
 
-  const uploaded = Array.from(fileList);
-  const maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
+    const uploaded = Array.from(fileList);
+    const maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
 
-  let hasOversizedFile = false;
+    let hasOversizedFile = false;
 
-  const validFiles = uploaded.filter((file) => {
-    if (file.size > maxFileSizeBytes) {
-      toast.error(`File ${file.name} exceeds 5 MB limit.`);
-      hasOversizedFile = true;
-      return false;
+    const validFiles = uploaded.filter((file) => {
+      if (file.size > maxFileSizeBytes) {
+        toast.error(`File ${file.name} exceeds 5 MB limit.`);
+        hasOversizedFile = true;
+        return false;
+      }
+      return true;
+    });
+
+    if (hasOversizedFile) {
+      setErrors((prev) => ({
+        ...prev,
+        files: 'Each file must not exceed 5 MB.',
+      }));
+    } else {
+      setErrors((prev) => ({
+        ...prev,
+        files: '',
+      }));
     }
-    return true;
-  });
 
-  if (hasOversizedFile) {
-    setErrors((prev) => ({
-      ...prev,
-      files: 'Each file must not exceed 5 MB.',
-    }));
-  } else {
-    setErrors((prev) => ({
-      ...prev,
-      files: '',
-    }));
-  }
+    if (validFiles.length === 0) return;
 
-  if (validFiles.length === 0) return;
+    if (files.length + validFiles.length > 4) {
+      toast.error('You can upload a maximum of 4 files.');
+      return;
+    }
 
-  if (files.length + validFiles.length > 4) {
-    toast.error('You can upload a maximum of 4 files.');
-    return;
-  }
+    setIsUploadingFiles(true);
 
-  setIsUploadingFiles(true);
+    try {
+      const uploadedFiles = await uploadFiles(validFiles);
 
-  try {
-    const uploadedFiles = await uploadFiles(validFiles);
+      const newDocs: SupportingDocument[] = uploadedFiles.map(
+        (uploadedFile, index) => ({
+          id: uploadedFile.fileNameGUID,
+          fileNameGUID: uploadedFile.fileNameGUID,
+          name: uploadedFile.originalFileName || validFiles[index].name,
+          size: uploadedFile.fileSize || validFiles[index].size,
+          type: uploadedFile.fileType || validFiles[index].type || 'application/octet-stream',
+          uploadedAt: new Date().toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }),
+          url: uploadedFile.fileUrl,
+        })
+      );
 
-    const newDocs: SupportingDocument[] = uploadedFiles.map(
-      (uploadedFile, index) => ({
-        id: uploadedFile.fileNameGUID,
-        fileNameGUID: uploadedFile.fileNameGUID,
-        name: uploadedFile.originalFileName || validFiles[index].name,
-        size: uploadedFile.fileSize || validFiles[index].size,
-        type: uploadedFile.fileType || validFiles[index].type || 'application/octet-stream',
-        uploadedAt: new Date().toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        }),
-        url: uploadedFile.fileUrl,
-      })
-    );
-
-    setFiles((prev) => [...prev, ...newDocs]);
-    toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
-  } catch (error) {
-    toast.error(
-      error instanceof Error ? error.message : 'Failed to upload files.'
-    );
-  } finally {
-    setIsUploadingFiles(false);
-  }
-};
+      setFiles((prev) => [...prev, ...newDocs]);
+      toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to upload files.'
+      );
+    } finally {
+      setIsUploadingFiles(false);
+    }
+  };
 
   const removeFile = (docId?: string) => {
     if (previewDoc && (previewDoc.id === docId || previewDoc.name === docId)) {
@@ -1590,11 +1590,10 @@ export default function SelfNominationComponent() {
               Info<span className="text-slate-400 font-normal text-xs ml-1">Optional</span>
             </label>
             <div
-              className={`p-2 rounded-lg border bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition focus-within:ring-2 ${
-                errors.cc
-                  ? 'border-rose-400 focus-within:ring-rose-200'
-                  : 'border-slate-300 focus-within:border-emerald-600 focus-within:ring-emerald-500/20'
-              }`}
+              className={`p-2 rounded-lg border bg-white min-h-[42px] flex flex-wrap items-center gap-1.5 transition focus-within:ring-2 ${errors.cc
+                ? 'border-rose-400 focus-within:ring-rose-200'
+                : 'border-slate-300 focus-within:border-emerald-600 focus-within:ring-emerald-500/20'
+                }`}
             >
               {ccEmails.map((eml) => (
                 <span
@@ -1710,7 +1709,7 @@ export default function SelfNominationComponent() {
               {errors.approvalType && <p className="text-[11px] text-rose-600 mt-1">{errors.approvalType}</p>}
             </div>
 
-             <div>
+            <div>
               {/* Is This Budgeted in FY Allocation? */}
               <div>
                 <label htmlFor="f-budgeted" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1749,11 +1748,11 @@ export default function SelfNominationComponent() {
             </div>
           </div>
 
-          {/* 4. Budget & Deadline */}
+          {/* 4. Budget & Due Date */}
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="f-deadline" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Deadline <span className="text-rose-500">*</span>
+                Due Date <span className="text-rose-500">*</span>
               </label>
               <DatePicker
                 id="f-deadline"
@@ -1784,7 +1783,7 @@ export default function SelfNominationComponent() {
               {errors.deadline && <p className="text-[11px] text-rose-600 mt-1">{errors.deadline}</p>}
             </div>
 
-              <div>
+            <div>
               <label htmlFor="f-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Requested Approval Amount <span className="text-rose-500">*</span> (Inclusive of Taxes)
               </label>

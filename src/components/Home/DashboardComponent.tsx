@@ -13,6 +13,7 @@ import {
   extractApiTotalCount,
   fetchApprovalUsers,
   fetchDashboard,
+  fetchInfoUsers,
   fetchMyRequests,
   mapRequestListItem,
   normalizeServerPageRows,
@@ -55,27 +56,37 @@ export const DashboardComponent: React.FC = () => {
   const [approvalTotalRecords, setApprovalTotalRecords] = useState(0);
   const [myRequestRecords, setMyRequestRecords] = useState<Nomination[]>([]);
   const [myRequestsTotalRecords, setMyRequestsTotalRecords] = useState(0);
+  const [infoRequests, setInfoRequests] = useState<Nomination[]>([]);
+  const [infoTotalRecords, setInfoTotalRecords] = useState(0);
   const [approverSummaryRecord, setApproverSummaryRecord] =
     useState<SummaryCountRecord>(null);
   const [requesterSummaryRecord, setRequesterSummaryRecord] =
     useState<SummaryCountRecord>(null);
   const [approvalSearch, setApprovalSearch] = useState('');
   const [myRequestsSearch, setMyRequestsSearch] = useState('');
+  const [infoSearch, setInfoSearch] = useState('');
   const [approvalPage, setApprovalPage] = useState(1);
   const [myRequestsPage, setMyRequestsPage] = useState(1);
+  const [infoPage, setInfoPage] = useState(1);
   const [approvalPageSize, setApprovalPageSize] = useState(5);
   const [myRequestsPageSize, setMyRequestsPageSize] = useState(5);
+  const [infoPageSize, setInfoPageSize] = useState(5);
   const [isApprovalLoading, setIsApprovalLoading] = useState(true);
   const [isMyRequestsLoading, setIsMyRequestsLoading] = useState(false);
+  const [isInfoLoading, setIsInfoLoading] = useState(false);
+  const [infoError, setInfoError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const approvalFetchSeqRef = useRef(0);
   const myRequestsFetchSeqRef = useRef(0);
+  const infoFetchSeqRef = useRef(0);
 
   const resetApprovalPage = useCallback(() => setApprovalPage(1), []);
   const resetMyRequestsPage = useCallback(() => setMyRequestsPage(1), []);
+  const resetInfoPage = useCallback(() => setInfoPage(1), []);
   const debouncedApprovalSearch = useDebouncedSearch(approvalSearch, resetApprovalPage);
   const debouncedMyRequestsSearch = useDebouncedSearch(myRequestsSearch, resetMyRequestsPage);
+  const debouncedInfoSearch = useDebouncedSearch(infoSearch, resetInfoPage);
 
   const authUserId = useAuthStore((state) => state.userId);
   const shouldLoadMyRequests = hasLoadedMyRequests || activeTab === 'my-request';
@@ -247,6 +258,71 @@ export const DashboardComponent: React.FC = () => {
     };
   }, [authUserId, shouldLoadMyRequests, myRequestsPage, myRequestsPageSize, debouncedMyRequestsSearch, refreshTick]);
 
+  // Load server-paginated Info Requests whenever the Info tab is opened
+  useEffect(() => {
+    if (activeTab !== 'info') return;
+
+    const userID = Number(authUserId || useAuthStore.getState().userId || 0);
+    if (!Number.isInteger(userID) || userID <= 0) {
+      setInfoRequests([]);
+      setInfoTotalRecords(0);
+      setInfoError('Unable to fetch info requests: user ID is missing.');
+      setIsInfoLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+    const controller = new AbortController();
+    const fetchSeq = ++infoFetchSeqRef.current;
+
+    const loadInfoRequests = async () => {
+      setIsInfoLoading(true);
+      setInfoError(null);
+      try {
+        const response = await fetchInfoUsers(
+          userID,
+          {
+            pageNo: infoPage,
+            recordCount: infoPageSize,
+            ...(debouncedInfoSearch ? { searchText: debouncedInfoSearch } : {}),
+          },
+          controller.signal
+        );
+        if (!isMounted || fetchSeq !== infoFetchSeqRef.current) return;
+
+        const infoItems = parseApiResponse<RequestListItem>(response);
+        if (infoItems.length === 0 && infoPage > 1) {
+          setInfoPage(1);
+          return;
+        }
+
+        const totalCount = extractApiTotalCount(infoItems);
+        const mapped = infoItems.map(mapRequestListItem);
+        setInfoTotalRecords(totalCount);
+        setInfoRequests(normalizeServerPageRows(mapped, infoPage, infoPageSize));
+      } catch (error) {
+        if (!isMounted || axios.isCancel(error) || fetchSeq !== infoFetchSeqRef.current) {
+          return;
+        }
+        console.error('Fetch Info Users Error:', error);
+        toast.error('Unable to fetch info requests.');
+        setInfoError('Unable to fetch info requests.');
+        setInfoRequests([]);
+        setInfoTotalRecords(0);
+      } finally {
+        if (isMounted && fetchSeq === infoFetchSeqRef.current) {
+          setIsInfoLoading(false);
+        }
+      }
+    };
+
+    void loadInfoRequests();
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [activeTab, authUserId, infoPage, infoPageSize, debouncedInfoSearch, refreshTick]);
+
   const getValidRequestId = (r: Nomination): number | null => {
     const parsed = Number(r.RequestID);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -342,7 +418,7 @@ export const DashboardComponent: React.FC = () => {
         const r = row.original;
         return (
           <div className="font-medium text-slate-800">
-            {r.primaryApproverName  || ''}
+            {r.primaryApproverName || ''}
           </div>
         );
       },
@@ -391,29 +467,29 @@ export const DashboardComponent: React.FC = () => {
       accessorKey: 'expectedAmount',
       header: 'Expected Amount',
       cell: ({ row }) => {
-            const amount = row.original.expectedAmount;
+        const amount = row.original.expectedAmount;
 
-            return amount !== null && amount !== undefined && amount !== ''
-                ? `₹ ${Number(amount).toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                  })}`
-                : '-';
-        },
+        return amount !== null && amount !== undefined && amount !== ''
+          ? `₹ ${Number(amount).toLocaleString('en-IN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`
+          : '-';
+      },
     },
     {
-        accessorKey: 'allocatedAmount',
-        header: 'Allocated Amount',
-        cell: ({ row }) => {
-            const amount = row.original.allocatedAmount;
+      accessorKey: 'allocatedAmount',
+      header: 'Allocated Amount',
+      cell: ({ row }) => {
+        const amount = row.original.allocatedAmount;
 
-            return amount !== null && amount !== undefined && amount !== ''
-                ? `₹ ${Number(amount).toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                  })}`
-                : '-';
-        },
+        return amount !== null && amount !== undefined && amount !== ''
+          ? `₹ ${Number(amount).toLocaleString('en-IN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`
+          : '-';
+      },
     },
     {
       accessorKey: 'status',
@@ -450,6 +526,11 @@ export const DashboardComponent: React.FC = () => {
   const myRequestColumns = useMemo<ColumnDef<Nomination>[]>(
     () => buildTableColumns(handleViewMyRequestDetails),
     [handleViewMyRequestDetails]
+  );
+
+  const infoColumns = useMemo<ColumnDef<Nomination>[]>(
+    () => buildTableColumns(handleViewApprovalDetails),
+    [handleViewApprovalDetails]
   );
 
   const approveRequestGridProps = {
@@ -494,6 +575,25 @@ export const DashboardComponent: React.FC = () => {
     emptyMessage: 'No requests found.',
   };
 
+  const infoGridProps = {
+    title: 'Info Requests',
+    icon: <Info size={17} />,
+    iconContainerClassName: 'bg-blue-50 text-blue-600',
+    totalRecords: infoTotalRecords,
+    search: infoSearch,
+    onSearchChange: setInfoSearch,
+    searchPlaceholder: 'Search info requests...',
+    searchFocusClassName: 'focus:ring-blue-500/20 focus:border-blue-500',
+    columns: infoColumns,
+    data: infoRequests,
+    isLoading: isInfoLoading,
+    page: infoPage,
+    pageSize: infoPageSize,
+    onPageChange: setInfoPage,
+    onPageSizeChange: setInfoPageSize,
+    emptyMessage: infoError || 'No info requests found.',
+  };
+
   return (
     <div className="p-4 sm:p-6 lg:p-8">
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
@@ -523,7 +623,7 @@ export const DashboardComponent: React.FC = () => {
         </TabsContent>
 
         <TabsContent value="info">
-          <DashboardRequestGrid {...approveRequestGridProps} />
+          <DashboardRequestGrid {...infoGridProps} />
         </TabsContent>
       </Tabs>
     </div>

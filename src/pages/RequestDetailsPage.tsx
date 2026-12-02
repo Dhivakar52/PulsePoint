@@ -2693,7 +2693,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
                 <div>
                   <span className="text-slate-500 block">Due Date</span>
-                  <span className="font-medium text-slate-800">
+                  <span className="font-bold text-amber-800">
                     {(effectiveItem.deadline)}
                   </span>
                 </div>
@@ -2719,7 +2719,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-white border border-slate-200">
                   <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-0.5">
-                    Expected (Incl. Tax)
+                    Requested Amount (Incl. Tax)
                   </span>
                   <div className="flex items-baseline gap-1.5 flex-wrap">
                     {prevExpectedAmount !== null && prevExpectedAmount !== expectedAmount && (
