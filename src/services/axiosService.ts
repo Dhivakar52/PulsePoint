@@ -22,6 +22,7 @@ const excludedApis: string[] = [
     '/api/login',
     '/api/generateotp',
     '/api/validateotp',
+    '/api/updateuserpassword',
 ];
 
 function extractPathname(url?: string): string {
@@ -149,8 +150,9 @@ axiosInstance.interceptors.response.use(
 
     (error) => {
 
-        // Unauthorized
-        if (error.response?.status === 401) {
+        // Unauthorized (preserve expired-session handling for protected endpoints;
+        // do not reload away from auth flows when login/OTP validation returns 401)
+        if (error.response?.status === 401 && !isExcludedUrl(error.config?.url)) {
             useAuthStore.getState().logout();
 
             if (typeof window !== 'undefined') {

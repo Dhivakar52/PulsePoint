@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { isCancel } from "axios";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
 import {
@@ -271,12 +272,15 @@ export const NotificationTable: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(10);
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [isMarkingRead, setIsMarkingRead] = useState(false);
   const fetchSeqRef = useRef(0);
+  const markReadLockRef = useRef(false);
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 250);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const fetchSeq = ++fetchSeqRef.current;
 
     const loadNotifications = async () => {
@@ -292,12 +296,17 @@ export const NotificationTable: React.FC = () => {
       }
 
       try {
-        const response = await fetchNotificationLog(userID, {
-          ...(filter === "unread" ? { IsUnRead: true } : {}),
-          pageNo: currentPage,
-          recordCount: pageSize,
-          ...(debouncedSearch ? { searchText: debouncedSearch } : {}),
-        });
+        const isUnRead = filter === "all";
+        const response = await fetchNotificationLog(
+          userID,
+          {
+            IsUnRead: isUnRead,
+            pageNo: currentPage,
+            recordCount: pageSize,
+            ...(debouncedSearch ? { searchText: debouncedSearch } : {}),
+          },
+          controller.signal
+        );
         if (cancelled || fetchSeq !== fetchSeqRef.current) return;
 
         const rawRecords = getNotificationRecords(response);
@@ -317,9 +326,13 @@ export const NotificationTable: React.FC = () => {
         );
 
         setNotifications(loadedNotifications);
-        setTotalRowCount(parsedTotal);
+        setTotalRowCount(
+          parsedTotal > 0 ? parsedTotal : mappedNotifications.length
+        );
       } catch (error) {
-        if (cancelled || fetchSeq !== fetchSeqRef.current) return;
+        if (cancelled || isCancel(error) || fetchSeq !== fetchSeqRef.current) {
+          return;
+        }
         console.error("Fetch Notifications Error:", error);
         setNotifications([]);
         setTotalRowCount(0);
@@ -335,11 +348,13 @@ export const NotificationTable: React.FC = () => {
     void loadNotifications();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [filter, userID, currentPage, pageSize, debouncedSearch, reloadTick]);
 
-  // Reset to page 1 whenever filter or search changes
+  // Reset to page 1 whenever filter changes; ignore re-selecting the active filter
   const handleFilterChange = (newFilter: "all" | "unread") => {
+    if (newFilter === filter) return;
     setFilter(newFilter);
     setCurrentPage(1);
   };
@@ -350,7 +365,10 @@ export const NotificationTable: React.FC = () => {
   const handleMarkAsRead = useCallback(async (id?: string) => {
     const notificationID = Number(id);
     if (!Number.isInteger(notificationID) || notificationID <= 0) return;
+    if (markReadLockRef.current) return;
 
+    markReadLockRef.current = true;
+    setIsMarkingRead(true);
     try {
       const result = await saveNotificationRead(userID ?? undefined, [notificationID]);
       if (!isSuccessfulReadResponse(result)) {
@@ -371,10 +389,14 @@ export const NotificationTable: React.FC = () => {
     } catch (error) {
       console.error("Mark Notification Read Error:", error);
       toast.error(error instanceof Error ? error.message : "The notification could not be marked as read.");
+    } finally {
+      markReadLockRef.current = false;
+      setIsMarkingRead(false);
     }
   }, [filter, userID]);
 
   const handleMarkAllAsRead = async () => {
+    if (markReadLockRef.current) return;
     const notificationIDs = Array.from(
       new Set(
         notifications
@@ -385,6 +407,8 @@ export const NotificationTable: React.FC = () => {
     );
     if (notificationIDs.length === 0) return;
 
+    markReadLockRef.current = true;
+    setIsMarkingRead(true);
     try {
       const result = await saveNotificationRead(userID ?? undefined, notificationIDs);
       if (!isSuccessfulReadResponse(result)) {
@@ -403,6 +427,9 @@ export const NotificationTable: React.FC = () => {
     } catch (error) {
       console.error("Mark All Notifications Read Error:", error);
       toast.error(error instanceof Error ? error.message : "Notifications could not be marked as read.");
+    } finally {
+      markReadLockRef.current = false;
+      setIsMarkingRead(false);
     }
   };
 
@@ -581,7 +608,7 @@ export const NotificationTable: React.FC = () => {
             <button
               type="button"
               onClick={handleMarkAllAsRead}
-              disabled={unreadOnPage === 0}
+              disabled={unreadOnPage === 0 || isMarkingRead || isLoading}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CheckCheck className="w-4 h-4 text-blue-600" />

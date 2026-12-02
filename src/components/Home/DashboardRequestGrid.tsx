@@ -14,8 +14,8 @@ export interface DashboardRequestGridProps {
   onSearchChange: (value: string) => void;
   searchPlaceholder: string;
   searchFocusClassName?: string;
-  viewAllLabel: string;
-  onViewAll: () => void;
+  viewAllLabel?: string;
+  onViewAll?: () => void;
   columns: ColumnDef<Nomination>[];
   data: Nomination[];
   isLoading: boolean;
@@ -74,14 +74,16 @@ export const DashboardRequestGrid: React.FC<DashboardRequestGridProps> = ({
               className={`pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 w-44 sm:w-56 transition ${searchFocusClassName}`}
             />
           </div>
-          <button
-            type="button"
-            onClick={onViewAll}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center gap-1 cursor-pointer"
-          >
-            <span>{viewAllLabel}</span>
-            <ChevronRight size={14} />
-          </button>
+          {viewAllLabel && onViewAll && (
+            <button
+              type="button"
+              onClick={onViewAll}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition flex items-center gap-1 cursor-pointer"
+            >
+              <span>{viewAllLabel}</span>
+              <ChevronRight size={14} />
+            </button>
+          )}
         </div>
       </div>
 

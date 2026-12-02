@@ -1,3 +1,21 @@
+export const REQUEST_ACTION = {
+  SIGNUP_OTP: 43,
+  LOGIN_OTP: 44,
+  FORGOT_PASSWORD_OTP: 45,
+} as const;
+
+export type RequestActionOtpType =
+  (typeof REQUEST_ACTION)[keyof typeof REQUEST_ACTION];
+
+export const DEFAULT_TENANT_ID = 1 as const;
+
+export const USER_ROLE_IDS = {
+  ADMIN: 1,
+  USER: 2,
+} as const;
+
+export const DEFAULT_SIGNUP_ROLE_ID = USER_ROLE_IDS.USER;
+
 export const REQUEST_ACTION_TYPES = {
   APPROVE: 1,
   REJECT: 2,

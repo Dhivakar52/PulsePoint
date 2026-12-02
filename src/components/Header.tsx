@@ -296,11 +296,11 @@ export const Header: React.FC<HeaderProps> = ({
                 <p className="text-[11px] text-slate-500 truncate">{userEmail}</p>
               </div>
 
-              <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+              {/* <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                 Account
-              </div>
+              </div> */}
 
-              <button
+              {/* <button
                 type="button"
                 onClick={() => {
                   setIsProfileOpen(false);
@@ -310,7 +310,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <HomeIcon className="h-4 w-4 text-slate-500" />
                 <span>Executive Dashboard</span>
-              </button>
+              </button> */}
 
               {/* <button
                 type="button"
@@ -324,7 +324,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>My Profile Card</span>
               </button> */}
 
-              <div className="my-1 border-t border-slate-100" />
+              {/* <div className="my-1 border-t border-slate-100" /> */}
 
               <button
                 type="button"
