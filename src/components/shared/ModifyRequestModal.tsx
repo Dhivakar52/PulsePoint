@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, UploadCloud, Paperclip, ArrowLeft, Eye, Download } from 'lucide-react';
 import type Nomination from '@/dataTypes/nomination';
 import type { SupportingDocument } from '@/dataTypes/nomination';
@@ -8,9 +8,15 @@ import { toast } from '@/components/ui/sonner';
 import { uploadFiles } from '@/services/servicesApi';
 import AttachmentPreviewModal from '@/components/shared/AttachmentPreviewModal';
 import {
+  MAX_SUPPORTING_FILE_SIZE_BYTES,
+  MAX_SUPPORTING_FILE_SIZE_ERROR,
+  MAX_SUPPORTING_FILE_SIZE_HELPER,
+} from '@/constants/requestActionConstants';
+import {
   canDownloadAttachment,
   canPreviewAttachment,
   downloadAttachmentDocument,
+  partitionFilesBySize,
 } from '@/lib/attachmentUtils';
 
 interface ModifyRequestModalProps {
@@ -51,27 +57,42 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
   const [deadline, setDeadline] = useState(nomination?.deadline || '2026-10-30');
   const [extraReason, setExtraReason] = useState(nomination?.extraReason || '');
   const [files, setFiles] = useState<SupportingDocument[]>(nomination?.supportingDocuments || []);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [fileSizeError, setFileSizeError] = useState('');
   const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const uploadedFiles = e.target.files;
-    if (!uploadedFiles || uploadedFiles.length === 0) return;
-    const filesToUpload = Array.from(uploadedFiles);
-    e.target.value = '';
+  const processSelectedFiles = async (fileList: FileList | File[]) => {
+    if (isUploadingFiles) return;
+
+    const { validFiles, hasOversizedFile } = partitionFilesBySize(
+      fileList,
+      MAX_SUPPORTING_FILE_SIZE_BYTES
+    );
+
+    if (hasOversizedFile) {
+      setFileSizeError(MAX_SUPPORTING_FILE_SIZE_ERROR);
+      toast.error(MAX_SUPPORTING_FILE_SIZE_ERROR);
+    } else {
+      setFileSizeError('');
+    }
+
+    if (validFiles.length === 0) return;
+
     setIsUploadingFiles(true);
     try {
-      const uploadResults = await uploadFiles(filesToUpload);
+      const uploadResults = await uploadFiles(validFiles);
       const newDocs: SupportingDocument[] = uploadResults.map((file, index) => ({
         id: file.fileNameGUID,
         fileNameGUID: file.fileNameGUID,
-        name: file.originalFileName || filesToUpload[index].name,
-        size: file.fileSize || filesToUpload[index].size,
-        type: file.fileType || filesToUpload[index].type || 'application/octet-stream',
+        name: file.originalFileName || validFiles[index].name,
+        size: file.fileSize || validFiles[index].size,
+        type: file.fileType || validFiles[index].type || 'application/octet-stream',
         uploadedAt: new Date().toLocaleDateString('en-IN'),
         url: file.fileUrl,
-        rawFile: filesToUpload[index],
+        rawFile: validFiles[index],
       }));
       setFiles((prev) => [...prev, ...newDocs]);
       toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
@@ -317,11 +338,48 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
               ))}
             </div>
 
-            <label className="flex items-center justify-center gap-2 p-3 border-2 border-dashed border-slate-200 rounded-xl hover:border-emerald-500 hover:bg-emerald-50/20 cursor-pointer transition text-xs text-slate-600 font-medium">
-              <UploadCloud size={16} className="text-emerald-700" />
-              <span>{isUploadingFiles ? 'Uploading...' : 'Attach Additional File'}</span>
-              <input type="file" multiple className="hidden" disabled={isUploadingFiles} onChange={handleFileUpload} />
-            </label>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                if (e.dataTransfer.files) {
+                  void processSelectedFiles(e.dataTransfer.files);
+                }
+              }}
+              onClick={() => !isUploadingFiles && fileInputRef.current?.click()}
+              className={`flex flex-col items-center justify-center gap-1 p-3 border-2 border-dashed rounded-xl cursor-pointer transition text-center select-none ${
+                isDragging
+                  ? 'border-emerald-500 bg-emerald-50/40'
+                  : 'border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/20'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
+                <UploadCloud size={16} className="text-emerald-700" />
+                <span>{isUploadingFiles ? 'Uploading...' : 'Click to browse or drag & drop files'}</span>
+              </div>
+              <p className="text-[11px] text-slate-400">{MAX_SUPPORTING_FILE_SIZE_HELPER}</p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                disabled={isUploadingFiles}
+                onChange={(e) => {
+                  if (e.target.files) {
+                    void processSelectedFiles(e.target.files);
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            {fileSizeError && (
+              <p className="text-[11px] text-rose-600 mt-1.5">{fileSizeError}</p>
+            )}
           </div>
 
           {/* Footer buttons */}

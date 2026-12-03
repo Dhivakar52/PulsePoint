@@ -93,11 +93,11 @@ export const ProfileCardPage: React.FC = () => {
   // Active status check
   const isStatusActive = Boolean(
     userData?.IsUserActive === 'Active' ||
-      userData?.IsUserActive === true ||
-      userData?.IsUserActive === 1 ||
-      userData?.IsUserActive === '1' ||
-      (typeof userData?.IsUserActive === 'string' &&
-        userData.IsUserActive.trim().toLowerCase() === 'active')
+    userData?.IsUserActive === true ||
+    userData?.IsUserActive === 1 ||
+    userData?.IsUserActive === '1' ||
+    (typeof userData?.IsUserActive === 'string' &&
+      userData.IsUserActive.trim().toLowerCase() === 'active')
   );
 
   // Compute initials for the avatar
@@ -111,7 +111,7 @@ export const ProfileCardPage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8  space-y-6">
       {/* Page Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
@@ -294,11 +294,10 @@ export const ProfileCardPage: React.FC = () => {
                   </span>
 
                   <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-2xs ${
-                      isStatusActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-rose-50 text-rose-700 border-rose-200'
-                    }`}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-2xs ${isStatusActive
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
                   >
                     {isStatusActive ? (
                       <>
@@ -472,11 +471,10 @@ export const ProfileCardPage: React.FC = () => {
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs hover:shadow-md hover:border-emerald-300 transition duration-200 flex flex-col justify-between">
                 <div className="flex items-center justify-between mb-3">
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-inner ${
-                      isStatusActive
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-rose-50 text-rose-700'
-                    }`}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-inner ${isStatusActive
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-rose-50 text-rose-700'
+                      }`}
                   >
                     <Activity size={20} />
                   </div>
@@ -488,11 +486,10 @@ export const ProfileCardPage: React.FC = () => {
                   <span className="text-xs text-slate-500 block mb-0.5">Status</span>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                        isStatusActive
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isStatusActive
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
                     >
                       {isStatusActive ? (
                         <>
@@ -512,35 +509,7 @@ export const ProfileCardPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Navigation Footer Banner */}
-          <div className="rounded-2xl bg-gradient-to-r from-slate-900 to-[#0B132B] text-white p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
-            <div className="space-y-1 text-center sm:text-left">
-              <h4 className="text-sm sm:text-base font-bold text-white">
-                Need to submit a nomination or check status?
-              </h4>
-              <p className="text-xs text-slate-400">
-                Quickly jump to your workflows, track approvals, or manage your requests.
-              </p>
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => navigate('/my-request')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/15 transition cursor-pointer"
-              >
-                <span>My Requests</span>
-                <ArrowRight size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/create-request')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#08805e] hover:bg-[#066a4e] text-white font-semibold text-xs transition cursor-pointer shadow-sm"
-              >
-                <span>Create Request</span>
-                <ArrowRight size={13} />
-              </button>
-            </div>
-          </div>
+
         </div>
       )}
     </div>

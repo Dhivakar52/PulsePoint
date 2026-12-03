@@ -14,9 +14,14 @@ import { toast } from "@/components/ui/sonner";
 import { uploadFiles } from "@/services/servicesApi";
 import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
 import {
+  MAX_SUPPORTING_FILE_SIZE_HELPER,
+  MAX_SUPPORTING_FILE_SIZE_MB,
+} from "@/constants/requestActionConstants";
+import {
   canDownloadAttachment,
   canPreviewAttachment,
   downloadAttachmentDocument,
+  formatMaxFileSizeError,
 } from "@/lib/attachmentUtils";
 
 export interface ActionAttachmentSectionProps {
@@ -72,9 +77,9 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
   onChange,
   onUploadStateChange,
   maxFiles = 4,
-  maxSizeMB = 10,
+  maxSizeMB = MAX_SUPPORTING_FILE_SIZE_MB,
   label = "Supporting Document Attachment",
-  helperText = "Optional · PDF, Word, Excel, CSV, Text or Images up to 10 MB each",
+  helperText = "Optional · PDF, Word, Excel, CSV, Text or Images",
   disabled = false,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -127,10 +132,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
     }
 
     if (hasOversizedFile) {
-      const msg =
-        maxSizeMB === 10
-          ? "Each file must not exceed 10 MB."
-          : `Each file must not exceed ${maxSizeMB} MB.`;
+      const msg = formatMaxFileSizeError(maxSizeMB);
       setSizeError(msg);
       toast.error(msg);
     } else {
@@ -237,7 +239,13 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
               Click to browse or drag &amp; drop files
             </span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">{helperText}</p>
+          <p className="text-[11px] text-slate-400 mt-1">
+            {helperText}
+            {" · "}
+            {maxSizeMB === MAX_SUPPORTING_FILE_SIZE_MB
+              ? MAX_SUPPORTING_FILE_SIZE_HELPER
+              : `Maximum file size: ${maxSizeMB} MB per file`}
+          </p>
           <input
             ref={fileInputRef}
             type="file"

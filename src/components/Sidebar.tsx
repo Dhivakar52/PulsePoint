@@ -7,12 +7,9 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
 import {
-  fetchApprovalUsers,
-  fetchNotificationLog,
   fetchUsers,
   parseApiResponse,
   type ApiUser,
-  type RequestListItem,
 } from '../services/servicesApi';
 import { useAuthStore } from '../store/useAuthStore';
 import layoutLogo from '../assets/images/layout_logo.png';
@@ -53,66 +50,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(
     location.pathname.startsWith('/admin-setting') || location.pathname.startsWith('/profile-card')
   );
-  const [pendingCount, setPendingCount] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    const updateCounts = async () => {
-      const currentUserID = Number(userID);
-      if (!Number.isInteger(currentUserID) || currentUserID <= 0) {
-        setPendingCount(0);
-        setUnreadCount(0);
-        return;
-      }
-
-      const [approvalResult, notificationResult] = await Promise.allSettled([
-        fetchApprovalUsers(currentUserID, { pageNo: 1, recordCount: 1000 }),
-        fetchNotificationLog(currentUserID, { isUnRead: false }),
-      ]);
-      if (cancelled) return;
-
-      if (approvalResult.status === 'fulfilled') {
-        const approvalRecords = parseApiResponse<RequestListItem>(approvalResult.value);
-        const pending = approvalRecords.filter((request) => {
-          const status = String(request.RequestStatus ?? '').toLowerCase();
-          return status.includes('pending') ||
-            status.includes('review') ||
-            status.includes('re-assign') ||
-            status.includes('modification') ||
-            status.includes('clarif');
-        }).length;
-        setPendingCount(pending);
-      } else {
-        console.error('Unable to fetch approval badge count:', approvalResult.reason);
-        setPendingCount(0);
-      }
-
-      if (notificationResult.status === 'fulfilled') {
-        const notificationRecords = parseApiResponse<NotificationApiRecord>(notificationResult.value);
-        const totalCount = Number(getApiField(notificationRecords[0] ?? {}, 'TotalRowCount'));
-        const unreadTotal = Number.isInteger(totalCount) && totalCount >= 0
-          ? totalCount
-          : notificationRecords.filter((record) => {
-            const isRead = String(getApiField(record, 'IsRead') ?? '').toLowerCase();
-            return isRead === 'no' || isRead === 'false' || isRead === '0';
-          }).length;
-        setUnreadCount(unreadTotal);
-      } else {
-        console.error('Unable to fetch unread notification badge count:', notificationResult.reason);
-        setUnreadCount(0);
-      }
-    };
-
-    void updateCounts();
-    window.addEventListener('easyapprove_nominations_updated', updateCounts);
-    window.addEventListener('easyapprove_notifications_updated', updateCounts);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('easyapprove_nominations_updated', updateCounts);
-      window.removeEventListener('easyapprove_notifications_updated', updateCounts);
-    };
-  }, [userID]);
 
   useEffect(() => {
     let cancelled = false;
@@ -364,19 +301,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   {showExpandedContent && (
-                    <>
-                      <span className="truncate flex-1">{item.title}</span>
-                      {(item.title === 'Notification' || item.title === 'Notifications') && unreadCount > 0 && (
-                        <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white min-w-4 h-4">
-                          {unreadCount}
-                        </span>
-                      )}
-                      {(item.title === 'Approval List' || item.title === 'Approvals') && pendingCount > 0 && (
-                        <span className="ml-auto inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-white min-w-4 h-4">
-                          {pendingCount}
-                        </span>
-                      )}
-                    </>
+                    <span className="truncate flex-1">{item.title}</span>
                   )}
                 </Link>
               );

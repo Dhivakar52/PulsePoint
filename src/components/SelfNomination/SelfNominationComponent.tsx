@@ -10,7 +10,11 @@ import {
   Download,
 } from 'lucide-react';
 import AttachmentPreviewModal from '@/components/shared/AttachmentPreviewModal';
-import { canDownloadAttachment, downloadAttachmentDocument } from '@/lib/attachmentUtils';
+import {
+  canDownloadAttachment,
+  downloadAttachmentDocument,
+  partitionFilesBySize,
+} from '@/lib/attachmentUtils';
 import {
   type BudgetOption,
   formatINR,
@@ -26,6 +30,9 @@ import { REQUEST_FIELD_IDS } from '@/constants/requestFieldConstants';
 import {
   ALLOWED_EMAIL_DOMAINS,
   ALLOWED_EMAIL_DOMAIN_ERROR,
+  MAX_SUPPORTING_FILE_SIZE_BYTES,
+  MAX_SUPPORTING_FILE_SIZE_ERROR,
+  MAX_SUPPORTING_FILE_SIZE_HELPER,
   validateAllowedEmail,
 } from '@/constants/requestActionConstants';
 import {
@@ -955,25 +962,17 @@ export default function SelfNominationComponent() {
   const handleProcessFiles = async (fileList: FileList | File[]) => {
     if (isUploadingFiles) return;
 
-    const uploaded = Array.from(fileList);
-    const maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
-
-    let hasOversizedFile = false;
-
-    const validFiles = uploaded.filter((file) => {
-      if (file.size > maxFileSizeBytes) {
-        toast.error(`File ${file.name} exceeds 5 MB limit.`);
-        hasOversizedFile = true;
-        return false;
-      }
-      return true;
-    });
+    const { validFiles, hasOversizedFile } = partitionFilesBySize(
+      fileList,
+      MAX_SUPPORTING_FILE_SIZE_BYTES
+    );
 
     if (hasOversizedFile) {
       setErrors((prev) => ({
         ...prev,
-        files: 'Each file must not exceed 5 MB.',
+        files: MAX_SUPPORTING_FILE_SIZE_ERROR,
       }));
+      toast.error(MAX_SUPPORTING_FILE_SIZE_ERROR);
     } else {
       setErrors((prev) => ({
         ...prev,
@@ -1994,7 +1993,7 @@ export default function SelfNominationComponent() {
                   Click to browse or drag and drop supporting documentation
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Accepts PDF, Excel, Word, CSV, and image files up to {isModifyMode ? '5 MB' : '5 MB'} each.
+                  Accepts PDF, Excel, Word, CSV, and image files. {MAX_SUPPORTING_FILE_SIZE_HELPER}
                 </p>
                 <input
                   ref={fileInputRef}

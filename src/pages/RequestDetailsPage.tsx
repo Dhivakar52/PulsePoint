@@ -198,14 +198,92 @@ const getCommentRecords = (data: unknown): RequestApiRecord[] => {
   return [];
 };
 
-const mapRequestComments = (data: unknown, requestId: number): RequestComment[] =>
-  getCommentRecords(data).map((record, index) => {
+const parseCommentRecordList = (
+  records: RequestApiRecord[],
+  requestId: number,
+  fallbackParentId: string | null = null
+): RequestComment[] => {
+  const mapped: RequestComment[] = [];
+
+  records.forEach((record, index) => {
     const getValue = (...keys: string[]) => getApiValue(record, ...keys);
     const commentId = getValue("RequestCommentID", "CommentID", "ID", "Id");
-    const parentId = getValue("ParentCommentID", "ParentID");
-    const userId = getValue("CommentedBy", "CommentedByID", "UserID", "CreatedBy");
-    const createdAt = getValue("CreatedAt", "CreatedDate", "CommentedAt", "CommentDate");
-    const updatedAt = getValue("UpdatedAt", "UpdatedDate", "ModifiedDate");
+    const resolvedId =
+      commentId !== undefined && commentId !== null && String(commentId).trim() !== ""
+        ? String(commentId).trim()
+        : `comment-${fallbackParentId ?? "root"}-${index}`;
+
+    const rawParentId = getValue("ParentCommentID", "ParentID");
+    const parsedParentIdNum = Number(rawParentId);
+    const parentId =
+      rawParentId !== undefined &&
+      rawParentId !== null &&
+      String(rawParentId).trim() !== "" &&
+      Number.isFinite(parsedParentIdNum) &&
+      parsedParentIdNum > 0
+        ? String(parsedParentIdNum)
+        : fallbackParentId;
+
+    const rawCommentedBy = getValue("CommentedBy");
+    const rawExplicitUserId = getValue(
+      "CommentedByID",
+      "commentedByID",
+      "CommentedByUserID",
+      "commentedByUserID",
+      "UserID",
+      "userID"
+    );
+    const rawCreatedBy = getValue("CreatedBy", "createdBy");
+
+    const numericFromCommentedBy =
+      typeof rawCommentedBy === "number" ||
+      (typeof rawCommentedBy === "string" && /^\d+$/.test(rawCommentedBy.trim()))
+        ? Number(rawCommentedBy)
+        : 0;
+    const numericExplicitUserId = Number(rawExplicitUserId);
+    const numericCreatedBy = Number(rawCreatedBy);
+
+    const resolvedCommentedById =
+      Number.isInteger(numericExplicitUserId) && numericExplicitUserId > 0
+        ? numericExplicitUserId
+        : Number.isInteger(numericFromCommentedBy) && numericFromCommentedBy > 0
+          ? numericFromCommentedBy
+          : Number.isInteger(numericCreatedBy) && numericCreatedBy > 0
+            ? numericCreatedBy
+            : undefined;
+
+    const createdById =
+      Number.isInteger(numericCreatedBy) && numericCreatedBy > 0
+        ? numericCreatedBy
+        : resolvedCommentedById;
+
+    const rawExplicitName = getValue(
+      "CommentedByName",
+      "UserName",
+      "AuthorName",
+      "CreatedByName"
+    );
+    const nameFromCommentedBy =
+      typeof rawCommentedBy === "string" &&
+      rawCommentedBy.trim() !== "" &&
+      !/^\d+$/.test(rawCommentedBy.trim())
+        ? rawCommentedBy.trim()
+        : "";
+    const authorName =
+      (rawExplicitName !== undefined && String(rawExplicitName).trim() !== ""
+        ? String(rawExplicitName).trim()
+        : nameFromCommentedBy) ||
+      (resolvedCommentedById ? `User ${resolvedCommentedById}` : "User");
+
+    const createdAt = getValue("CommentedAt", "CreatedAt", "CreatedDate", "CommentDate");
+    const updatedAtRaw = getValue("UpdatedAt", "UpdatedDate", "ModifiedDate");
+    const updatedAt =
+      updatedAtRaw !== undefined &&
+      updatedAtRaw !== null &&
+      String(updatedAtRaw).trim() !== ""
+        ? (updatedAtRaw as string | number)
+        : undefined;
+
     const version = Number(getValue("Version", "VersionNo"));
     const participantRoleId = parseParticipantRoleId(
       getValue("RequestParticipantRoleID", "ParticipantRoleID", "CommenterRoleID")
@@ -229,44 +307,138 @@ const mapRequestComments = (data: unknown, requestId: number): RequestComment[] 
       participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER ||
       /\bcc\b|cc[\s_-]*user/i.test(normalizedCombinedRole);
 
-    return {
-      id: String(commentId ?? `comment-${index}`),
+    const text = String(getValue("CommentsText", "CommentText", "Text") ?? "");
+    const childRecords = getApiArray(
+      record,
+      "ChildComments",
+      "childComments",
+      "Replies",
+      "replies"
+    ).filter(
+      (child): child is RequestApiRecord =>
+        typeof child === "object" && child !== null && !Array.isArray(child)
+    );
+    const replies = parseCommentRecordList(childRecords, requestId, resolvedId);
+
+    if (text.trim() === "" && replies.length === 0) {
+      return;
+    }
+
+    mapped.push({
+      id: resolvedId,
       requestId: String(getValue("RequestID") ?? requestId),
-      authorName: String(getValue("CommentedByName", "UserName", "AuthorName", "CreatedByName") ?? (userId ? ` ${userId}` : "User")),
-      authorEmail: String(getValue("CommentedByEmail", "Email", "AuthorEmail") ?? ""),
+      authorName,
+      authorEmail: String(getValue("CommentedByEmail", "Email", "AuthorEmail") ?? "").trim(),
       authorRole,
       participantRoleId,
       participantRole,
       isCcUser: isCcFromComment || undefined,
-      commentedBy: Number(userId) || undefined,
-      createdBy: Number(getValue("CreatedBy")) || undefined,
-      text: String(getValue("CommentsText", "CommentText", "Text") ?? ""),
+      commentedBy: resolvedCommentedById,
+      createdBy: createdById,
+      text,
       createdAt: (createdAt as string | number | undefined) ?? new Date().toISOString(),
-      updatedAt: updatedAt as string | number | undefined,
-      parentId: parentId === undefined || parentId === null || Number(parentId) === 0
-        ? null
-        : String(parentId),
+      updatedAt,
+      parentId,
+      replies,
       version: version > 0 ? version : undefined,
-    };
-  }).filter((comment) => comment.text.trim() !== "");
+    });
+  });
+
+  return mapped;
+};
+
+
+const buildCommentTree = (comments: RequestComment[]): RequestComment[] => {
+  if (!comments || comments.length === 0) return [];
+
+  const nodeMap = new Map<string, RequestComment>();
+  const orderedIds: string[] = [];
+
+  const collect = (items: RequestComment[], inheritedParentId: string | null = null) => {
+    items.forEach((item) => {
+      const normalizedParentId =
+        item.parentId && item.parentId !== "0" && item.parentId !== item.id
+          ? item.parentId
+          : inheritedParentId && inheritedParentId !== item.id
+            ? inheritedParentId
+            : null;
+
+      const existing = nodeMap.get(item.id);
+      if (!existing) {
+        orderedIds.push(item.id);
+        nodeMap.set(item.id, {
+          ...item,
+          parentId: normalizedParentId,
+          replies: [],
+        });
+      } else if (!existing.parentId && normalizedParentId) {
+        existing.parentId = normalizedParentId;
+      }
+
+      if (item.replies && item.replies.length > 0) {
+        collect(item.replies, item.id);
+      }
+    });
+  };
+
+  collect(comments);
+
+  const roots: RequestComment[] = [];
+  orderedIds.forEach((nodeId) => {
+    const node = nodeMap.get(nodeId);
+    if (!node) return;
+    if (node.parentId && nodeMap.has(node.parentId)) {
+      const parent = nodeMap.get(node.parentId)!;
+      parent.replies = parent.replies || [];
+      parent.replies.push(node);
+    } else {
+      roots.push(node);
+    }
+  });
+
+  return roots;
+};
+
+const countCommentTree = (comments: RequestComment[]): number =>
+  comments.reduce(
+    (sum, item) => sum + 1 + (item.replies?.length ? countCommentTree(item.replies) : 0),
+    0
+  );
+
+const mapRequestComments = (data: unknown, requestId: number): RequestComment[] =>
+  buildCommentTree(parseCommentRecordList(getCommentRecords(data), requestId));
 
 const isCurrentUserComment = (
   comment: RequestComment,
   currentUserEmail: string,
-  currentUserId: number
+  currentUserId: number,
+  currentUserName = ""
 ): boolean => {
-  const commentEmail = (comment.authorEmail || "").trim().toLowerCase();
-  if (currentUserEmail && commentEmail && commentEmail === currentUserEmail) {
-    return true;
-  }
+  const commentUserId = comment.commentedBy ?? comment.createdBy;
   if (
     Number.isInteger(currentUserId) &&
     currentUserId > 0 &&
-    ((comment.commentedBy !== undefined && comment.commentedBy === currentUserId) ||
-      (comment.createdBy !== undefined && comment.createdBy === currentUserId))
+    commentUserId !== undefined &&
+    commentUserId > 0
   ) {
-    return true;
+    return commentUserId === currentUserId;
   }
+
+  const commentEmail = (comment.authorEmail || "").trim().toLowerCase();
+  if (currentUserEmail && commentEmail) {
+    return commentEmail === currentUserEmail;
+  }
+
+  const normalizedCurrentName = currentUserName.trim().toLowerCase();
+  const normalizedAuthorName = (comment.authorName || "").trim().toLowerCase();
+  if (
+    normalizedCurrentName &&
+    normalizedAuthorName &&
+    normalizedAuthorName !== "user"
+  ) {
+    return normalizedAuthorName === normalizedCurrentName;
+  }
+
   return false;
 };
 
@@ -321,7 +493,7 @@ const getApprovalCommentRoleMeta = (
   if (isCcComment) {
     return {
       isCcComment: true,
-      badgeLabel: "CC User",
+      badgeLabel: "Info",
       badgeClassName:
         "bg-purple-100 text-purple-800 border border-purple-200",
     };
@@ -825,7 +997,8 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     StatusAt: String(getValue("StatusAt") ?? ""),
     TenantID: Number(getValue("TenantID")) || undefined,
     AssignedToID: Number(getValue("AssignedToID")) || undefined,
-    reassignCount: Number(getValue("NoofReassigned")) || 0,
+    reassignCount: Number(getValue("NoofPrimaryReassigned", "noofPrimaryReassigned")) || 0,
+    NoofPrimaryReassigned: Number(getValue("NoofPrimaryReassigned", "noofPrimaryReassigned")) || 0,
     TotalCount: Number(getValue("TotalCount")) || undefined,
     BudgetValue: getValue("BudgetValue") as string | undefined,
   };
@@ -1330,7 +1503,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
     setIsSubmittingComment(true);
     try {
-      const parentCommentId = comment.parentId ? Number(comment.parentId) : null;
+      const parsedParentId = comment.parentId ? Number(comment.parentId) : null;
+      const parentCommentId =
+        parsedParentId !== null && Number.isInteger(parsedParentId) && parsedParentId > 0
+          ? parsedParentId
+          : null;
       const payload: SaveRequestCommentsPayload = {
         RequestCommentID: commentId,
         RequestID: requestId,
@@ -1611,6 +1788,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const modificationCount = req.modificationCount;
   const canModifyRequest = modificationCount !== undefined && modificationCount < 3;
   const requestComments = req.comments || effectiveItem.comments || [];
+  const commentTree = buildCommentTree(requestComments);
+  const totalCommentCount = countCommentTree(commentTree);
 
   // Financial calculations based on selected version
   const expectedAmount = Number(effectiveItem.amount) || 0;
@@ -1662,8 +1841,6 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER;
   const isCcUserRole =
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER;
-  const isApprovalDetailsRoute =
-    mode === "approvals" || location.pathname.startsWith("/approvals");
 
   const ccEmailSet = new Set(
     (effectiveItem.ccEmail || req.ccEmail || "")
@@ -1695,20 +1872,19 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     assignedToId: effectiveItem.AssignedToID ?? req.AssignedToID,
   };
 
-  const renderApprovalCommentBubble = (
+  const renderCommentNode = (
     comment: RequestComment,
-    isReply = false
-  ) => {
+    depth = 0
+  ): React.ReactNode => {
+    const isReply = depth > 0;
+    const nestedReplies = comment.replies || [];
     const currentUserIdNum = Number(storeUserId);
     const isOwnComment = isCurrentUserComment(
       comment,
       currentUserEmail,
-      currentUserIdNum
+      currentUserIdNum,
+      currentUserName
     );
-    const canManage =
-      isOwnComment ||
-      comment.commentedBy === currentUserIdNum ||
-      currentUserRole === "admin";
     const isEditing = editingCommentId === comment.id;
     const roleMeta = getApprovalCommentRoleMeta(comment, {
       ...approvalCommentRoleContextBase,
@@ -1723,139 +1899,167 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           ? "bg-gradient-to-tr from-slate-600 to-slate-800 text-white"
           : "bg-gradient-to-tr from-blue-600 to-indigo-600 text-white";
 
+    // Own comments align left (tl tail); other users align right (tr tail)
     const bubbleToneClass = isOwnComment
-      ? "rounded-2xl rounded-tr-sm bg-emerald-50/90 border border-emerald-200/90 text-slate-800"
+      ? "rounded-2xl rounded-tl-sm bg-emerald-50/90 border border-emerald-200/90 text-slate-800"
       : roleMeta.isCcComment
-        ? "rounded-2xl rounded-tl-sm bg-purple-50/45 border border-purple-200/90 text-slate-800"
-        : "rounded-2xl rounded-tl-sm bg-white border border-slate-200/80 text-slate-800";
+        ? "rounded-2xl rounded-tr-sm bg-purple-50/45 border border-purple-200/90 text-slate-800"
+        : "rounded-2xl rounded-tr-sm bg-white border border-slate-200/80 text-slate-800";
 
     const replySideClass = isReply
       ? isOwnComment
-        ? "pr-3 sm:pr-5 border-r-2 border-emerald-300/80 mr-1.5 sm:mr-2.5"
-        : "pl-3 sm:pl-5 border-l-2 border-sky-200/80 ml-1.5 sm:ml-2.5"
+        ? depth === 1
+          ? "ml-4 sm:ml-6 pl-3 border-l-2 border-emerald-300/80"
+          : "ml-7 sm:ml-10 pl-3 border-l-2 border-emerald-200/80"
+        : depth === 1
+          ? "mr-4 sm:mr-6 pr-3 border-r-2 border-sky-300/80"
+          : "mr-7 sm:mr-10 pr-3 border-r-2 border-sky-200/80"
       : "";
 
     return (
-      <div key={comment.id} className={replySideClass}>
-        <div
-          className={`flex items-start gap-2.5 ${isOwnComment ? "flex-row-reverse justify-start" : "justify-start"
+      <div key={comment.id} className="space-y-2">
+        <div className={replySideClass}>
+          <div
+            className={`flex items-start gap-2.5 ${
+              isOwnComment ? "justify-start" : "flex-row-reverse justify-start"
             }`}
-        >
-          <div
-            className={`${isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"
-              } rounded-full font-bold flex items-center justify-center shrink-0 shadow-xs ${avatarToneClass}`}
-          >
-            {getInitials(comment.authorName)}
-          </div>
-
-          <div
-            className={`flex flex-col min-w-0 max-w-[85%] sm:max-w-[78%] ${isOwnComment ? "items-end" : "items-start"
-              }`}
           >
             <div
-              className={`max-w-full shadow-2xs transition ${isReply ? "px-3 py-2 text-xs" : "px-3.5 py-2.5 text-xs"
-                } ${bubbleToneClass} ${isEditing ? "w-full min-w-[220px] sm:min-w-[260px]" : ""
-                }`}
+              className={`${
+                isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"
+              } rounded-full font-bold flex items-center justify-center shrink-0 shadow-xs ${avatarToneClass}`}
+            >
+              {getInitials(comment.authorName)}
+            </div>
+
+            <div
+              className={`flex flex-col min-w-0 max-w-[85%] sm:max-w-[78%] ${
+                isOwnComment ? "items-start" : "items-end"
+              }`}
             >
               <div
-                className={`flex items-center gap-1.5 sm:gap-2 flex-wrap ${isReply ? "mb-0.5" : "mb-1"
-                  }`}
+                className={`max-w-full shadow-2xs transition ${
+                  isReply ? "px-3 py-2 text-xs" : "px-3.5 py-2.5 text-xs"
+                } ${bubbleToneClass} ${
+                  isEditing ? "w-full min-w-[220px] sm:min-w-[260px]" : ""
+                }`}
               >
-                <span className="font-bold text-slate-900 text-xs">
-                  {comment.authorName}
-                </span>
-                {roleMeta.badgeLabel && (
-                  <span
-                    className={`text-[10px] font-semibold px-2 py-0.5 shrink-0 ${roleMeta.isCcComment
-                      ? "rounded-full tracking-wide"
-                      : "rounded"
-                      } ${roleMeta.badgeClassName}`}
-                  >
-                    {roleMeta.badgeLabel}
-                  </span>
-                )}
-                <span
-                  className={`${isReply ? "text-[9px]" : "text-[10px]"
-                    } text-slate-400 font-mono`}
+                <div
+                  className={`flex items-center gap-1.5 sm:gap-2 flex-wrap ${
+                    isReply ? "mb-0.5" : "mb-1"
+                  }`}
                 >
-                  {fmtDateTime(comment.createdAt)}
-                </span>
-                {comment.updatedAt && (
-                  <span className="text-[10px] text-slate-400 italic">
-                    (edited)
+                  <span className="font-bold text-slate-900 text-xs">
+                    {comment.authorName}
                   </span>
+                  {roleMeta.badgeLabel && (
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 shrink-0 ${
+                        roleMeta.isCcComment
+                          ? "rounded-full tracking-wide"
+                          : "rounded"
+                      } ${roleMeta.badgeClassName}`}
+                    >
+                      {roleMeta.badgeLabel}
+                    </span>
+                  )}
+                  <span
+                    className={`${
+                      isReply ? "text-[9px]" : "text-[10px]"
+                    } text-slate-400 font-mono`}
+                  >
+                    {fmtDateTime(comment.createdAt)}
+                  </span>
+                  {comment.updatedAt && (
+                    <span className="text-[10px] text-slate-400 italic">
+                      (edited)
+                    </span>
+                  )}
+                </div>
+
+                {isEditing ? (
+                  <div className="mt-2 space-y-2">
+                    <textarea
+                      value={editCommentText}
+                      onChange={(e) => setEditCommentText(e.target.value)}
+                      rows={2}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      autoFocus
+                    />
+                    <div className="flex items-center gap-1.5 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCommentId(null)}
+                        className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveEditComment(comment)}
+                        disabled={isSubmittingComment}
+                        className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-emerald-700 cursor-pointer shadow-xs"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words [overflow-wrap:anywhere] text-left">
+                    {comment.text}
+                  </div>
                 )}
               </div>
 
-              {isEditing ? (
-                <div className="mt-2 space-y-2">
-                  <textarea
-                    value={editCommentText}
-                    onChange={(e) => setEditCommentText(e.target.value)}
-                    rows={2}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    autoFocus
-                  />
-                  <div className="flex items-center gap-1.5 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setEditingCommentId(null)}
-                      className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSaveEditComment(comment)}
-                      disabled={isSubmittingComment}
-                      className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-emerald-700 cursor-pointer shadow-xs"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words [overflow-wrap:anywhere] text-left">
-                  {comment.text}
-                </div>
-              )}
-            </div>
-
-            {!isEditing && isLatestVersion && (
-              <div
-                className={`flex items-center gap-3 ${isReply ? "text-[10px] mt-0.5" : "text-[11px] mt-1"
-                  } font-semibold text-slate-500 ${isOwnComment ? "justify-end mr-1.5" : "justify-start ml-1.5"
+              {!isEditing && isLatestVersion && (
+                <div
+                  className={`flex items-center gap-3 ${
+                    isReply ? "text-[10px] mt-0.5" : "text-[11px] mt-1"
+                  } font-semibold text-slate-500 ${
+                    isOwnComment ? "justify-start ml-1.5" : "justify-end mr-1.5"
                   }`}
-              >
-                {!isReply && commentPermission.allowed && (
+                >
                   <button
                     type="button"
                     onClick={() => {
+                      if (!commentPermission.allowed) {
+                        toast.info(
+                          commentPermission.reason ||
+                            "Commenting is currently locked."
+                        );
+                        return;
+                      }
                       setReplyingTo(comment);
                       setEditingCommentId(null);
+                      window.setTimeout(() => {
+                        document.getElementById("request-comment-input")?.focus();
+                      }, 0);
                     }}
                     className="hover:text-blue-600 cursor-pointer"
                   >
                     Reply
                   </button>
-                )}
-                {canManage && (
                   <button
                     type="button"
                     onClick={() => {
                       setEditingCommentId(comment.id);
                       setEditCommentText(comment.text);
-                      if (!isReply) setReplyingTo(null);
+                      setReplyingTo(null);
                     }}
                     className="hover:text-slate-800 cursor-pointer"
                   >
                     Edit
                   </button>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
+        {nestedReplies.length > 0 && (
+          <div className="space-y-2">
+            {nestedReplies.map((reply) => renderCommentNode(reply, depth + 1))}
+          </div>
+        )}
       </div>
     );
   };
@@ -2416,7 +2620,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           {isCcUserRole && (
             <span
               className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide bg-emerald-600 hover:bg-emerald-700 text-white border border-slate-200 shrink-0"
-              title={effectiveItem.RequestParticipantRole || req.RequestParticipantRole || "CC User"}
+              title={effectiveItem.RequestParticipantRole || req.RequestParticipantRole || "Info"}
             >
               CC
             </span>
@@ -3009,7 +3213,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <span>Comments</span>
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white text-sky-800 border border-sky-200">
-                        {requestComments.length}
+                        {totalCommentCount}
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-500">
@@ -3021,7 +3225,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
 
               {/* Comments List (Newest at bottom, Facebook social style with internal scrolling) */}
               <div className="flex-1 min-h-0 overflow-y-auto pr-1.5 space-y-3.5 pt-2.5 pb-2 scroll-smooth">
-                {requestComments.length === 0 ? (
+                {commentTree.length === 0 ? (
                   <div className="py-3 text-center bg-white/80 rounded-xl border border-dashed border-sky-200">
                     <i className="fa-regular fa-comment-dots text-slate-300 text-2xl mb-1.5 block"></i>
                     <p className="text-xs font-semibold text-slate-600">No comments posted for Version V{currentSelectedVersion}</p>
@@ -3030,214 +3234,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     </p>
                   </div>
                 ) : (
-                  // Filter top-level comments and render replies underneath
-                  requestComments
-                    .filter((c) => !c.parentId)
-                    .map((comment) => {
-                      const allThread = requestComments;
-                      const replies = allThread.filter((r) => r.parentId === comment.id);
-
-                      if (isApprovalDetailsRoute) {
-                        return (
-                          <div key={comment.id} className="space-y-2">
-                            {renderApprovalCommentBubble(comment, false)}
-                            {replies.length > 0 && (
-                              <div className="space-y-2 pt-0.5">
-                                {replies.map((reply) =>
-                                  renderApprovalCommentBubble(reply, true)
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      const isAuthor = comment.authorEmail.toLowerCase() === currentUserEmail;
-                      const canManage = isAuthor || comment.commentedBy === Number(storeUserId) || currentUserRole === "admin";
-                      const isEditing = editingCommentId === comment.id;
-
-                      return (
-                        <div key={comment.id} className="space-y-2">
-                          {/* Top-level comment bubble */}
-                          <div className="flex items-start gap-2.5">
-                            {/* Avatar */}
-                            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
-                              {getInitials(comment.authorName)}
-                            </div>
-
-                            {/* Bubble and actions */}
-                            <div className="flex-1 min-w-0">
-                              <div className="inline-block max-w-full rounded-2xl bg-white border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-800 shadow-2xs transition">
-                                <div className="flex items-center gap-2 flex-wrap mb-1">
-                                  <span className="font-bold text-slate-900 text-xs hover:underline cursor-pointer">
-                                    {comment.authorName}
-                                  </span>
-                                  {comment.authorRole && (
-                                    <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded uppercase tracking-wider ${comment.authorRole === "admin"
-                                      ? "bg-blue-100 text-blue-800 border border-blue-200"
-                                      : comment.authorRole === "approver"
-                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                                        : "bg-slate-200 text-slate-700"
-                                      }`}>
-                                      {comment.authorRole}
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] text-slate-400 font-mono">
-                                    {fmtDateTime(comment.createdAt)}
-                                  </span>
-                                  {comment.updatedAt && (
-                                    <span className="text-[10px] text-slate-400 italic">(edited)</span>
-                                  )}
-                                </div>
-
-                                {isEditing ? (
-                                  <div className="mt-2 space-y-2">
-                                    <textarea
-                                      value={editCommentText}
-                                      onChange={(e) => setEditCommentText(e.target.value)}
-                                      rows={2}
-                                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                                      autoFocus
-                                    />
-                                    <div className="flex items-center gap-1.5 justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingCommentId(null)}
-                                        className="px-2.5 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-200 cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSaveEditComment(comment)}
-                                        disabled={isSubmittingComment}
-                                        className="px-3 py-1 rounded bg-emerald-600 text-white font-semibold text-[11px] hover:bg-blue-700 cursor-pointer shadow-xs"
-                                      >
-                                        Save
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words">
-                                    {comment.text}
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Action links under bubble - Only permitted on active latest version */}
-                              {!isEditing && isLatestVersion && (
-                                <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-500 mt-1 ml-2">
-                                  {commentPermission.allowed && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReplyingTo(comment);
-                                        setEditingCommentId(null);
-                                      }}
-                                      className="hover:text-blue-600 cursor-pointer"
-                                    >
-                                      Reply
-                                    </button>
-                                  )}
-                                  {canManage && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingCommentId(comment.id);
-                                        setEditCommentText(comment.text);
-                                        setReplyingTo(null);
-                                      }}
-                                      className="hover:text-slate-800 cursor-pointer"
-                                    >
-                                      Edit
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* Nested Replies */}
-                              {replies.length > 0 && (
-                                <div className="mt-2.5 ml-4 sm:ml-6 pl-3 border-l-2 border-sky-200 space-y-2">
-                                  {replies.map((reply) => {
-                                    const isReplyAuthor = reply.authorEmail.toLowerCase() === currentUserEmail;
-                                    const canManageReply = isReplyAuthor || reply.commentedBy === Number(storeUserId) || currentUserRole === "admin";
-                                    const isEditingReply = editingCommentId === reply.id;
-
-                                    return (
-                                      <div key={reply.id} className="flex items-start gap-2">
-                                        <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-slate-600 to-slate-800 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-                                          {getInitials(reply.authorName)}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                          <div className="inline-block max-w-full rounded-2xl bg-white border border-slate-200/80 px-3 py-2 text-xs text-slate-800 shadow-2xs transition">
-                                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                                              <span className="font-bold text-slate-900 text-xs">
-                                                {reply.authorName}
-                                              </span>
-                                              <span className="text-[9px] text-slate-400 font-mono">
-                                                {fmtDateTime(reply.createdAt)}
-                                              </span>
-                                            </div>
-                                            {isEditingReply ? (
-                                              <div className="mt-1.5 space-y-1.5">
-                                                <textarea
-                                                  value={editCommentText}
-                                                  onChange={(e) => setEditCommentText(e.target.value)}
-                                                  rows={2}
-                                                  className="w-full text-xs p-1.5 rounded border border-slate-300 bg-white"
-                                                  autoFocus
-                                                />
-                                                <div className="flex items-center gap-1 justify-end">
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => setEditingCommentId(null)}
-                                                    className="px-2 py-0.5 text-[10px] text-slate-500"
-                                                  >
-                                                    Cancel
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSaveEditComment(reply)}
-                                                    disabled={isSubmittingComment}
-                                                    className="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-semibold text-[10px]"
-                                                  >
-                                                    Save
-                                                  </button>
-                                                </div>
-                                              </div>
-                                            ) : (
-                                              <div className="whitespace-pre-wrap leading-relaxed text-slate-800 break-words">
-                                                {reply.text}
-                                              </div>
-                                            )}
-                                          </div>
-
-                                          {/* Reply action links - Only permitted on active latest version */}
-                                          {!isEditingReply && canManageReply && isLatestVersion && (
-                                            <div className="flex items-center gap-2.5 text-[10px] font-semibold text-slate-500 mt-0.5 ml-2">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setEditingCommentId(reply.id);
-                                                  setEditCommentText(reply.text);
-                                                }}
-                                                className="hover:text-slate-800 cursor-pointer"
-                                              >
-                                                Edit
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
+                  commentTree.map((comment) => renderCommentNode(comment, 0))
                 )}
               </div>
 
@@ -3476,10 +3473,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                         setReassignFiles([]);
                         setModalType("reassign");
                       }}
-                      disabled={(req.reassignCount || 0) >= 3}
+                      disabled={(req.NoofPrimaryReassigned ?? req.reassignCount ?? 0) >= 3}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <i className="fa-solid fa-user-gear"></i> Re-assign ({req.reassignCount || 0}/3)
+                      <i className="fa-solid fa-user-gear"></i> Re-assign ({req.NoofPrimaryReassigned ?? req.reassignCount ?? 0}/3)
                     </button>
                     <button
                       type="button"

@@ -1,17 +1,29 @@
 import * as Label from "@radix-ui/react-label";
 import * as Select from "@radix-ui/react-select";
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
-import { ArrowLeft, Download, Eye } from "lucide-react";
+import { ArrowLeft, Download, Eye, UploadCloud } from "lucide-react";
 import type { SupportingDocument } from "@/dataTypes/nomination";
 import { uploadFiles } from "@/services/servicesApi";
 import { toast } from "@/components/ui/sonner";
 import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
-import { canPreviewAttachment, downloadAttachmentDocument } from "@/lib/attachmentUtils";
+import {
+  MAX_SUPPORTING_FILE_SIZE_BYTES,
+  MAX_SUPPORTING_FILE_SIZE_ERROR,
+  MAX_SUPPORTING_FILE_SIZE_HELPER,
+} from "@/constants/requestActionConstants";
+import {
+  canPreviewAttachment,
+  downloadAttachmentDocument,
+  partitionFilesBySize,
+} from "@/lib/attachmentUtils";
 
 export default function AddNomination() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadedFiles, setUploadedFiles] = useState<SupportingDocument[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [fileSizeError, setFileSizeError] = useState("");
   const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
   const [referrals, setReferrals] = useState([
     "sathishkumar312@srm.com",
@@ -32,27 +44,39 @@ export default function AddNomination() {
   const handleBackward = () => {
     window.history.back();
   }
-  const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.target.files?.[0];
-    event.target.value = "";
-    if (!selectedFile) return;
+  const processSelectedFiles = async (fileList: FileList | File[]) => {
+    if (isUploadingFile) return;
+
+    const { validFiles, hasOversizedFile } = partitionFilesBySize(
+      fileList,
+      MAX_SUPPORTING_FILE_SIZE_BYTES
+    );
+
+    if (hasOversizedFile) {
+      setFileSizeError(MAX_SUPPORTING_FILE_SIZE_ERROR);
+      toast.error(MAX_SUPPORTING_FILE_SIZE_ERROR);
+    } else {
+      setFileSizeError("");
+    }
+
+    if (validFiles.length === 0) return;
 
     setIsUploadingFile(true);
     try {
-      const [uploadedFile] = await uploadFiles([selectedFile]);
-      setUploadedFiles((previous) => [
-        ...previous,
-        {
-          id: uploadedFile.fileNameGUID,
-          fileNameGUID: uploadedFile.fileNameGUID,
-          name: uploadedFile.originalFileName || selectedFile.name,
-          size: uploadedFile.fileSize || selectedFile.size,
-          type: uploadedFile.fileType || selectedFile.type || "application/octet-stream",
-          url: uploadedFile.fileUrl,
-          rawFile: selectedFile,
-        },
-      ]);
-      toast.success(`${selectedFile.name} uploaded successfully.`);
+      const uploadedResults = await uploadFiles(validFiles);
+      const newDocs: SupportingDocument[] = uploadedResults.map((uploadedFile, index) => ({
+        id: uploadedFile.fileNameGUID,
+        fileNameGUID: uploadedFile.fileNameGUID,
+        name: uploadedFile.originalFileName || validFiles[index].name,
+        size: uploadedFile.fileSize || validFiles[index].size,
+        type: uploadedFile.fileType || validFiles[index].type || "application/octet-stream",
+        url: uploadedFile.fileUrl,
+        rawFile: validFiles[index],
+      }));
+      setUploadedFiles((previous) => [...previous, ...newDocs]);
+      toast.success(
+        `Uploaded ${newDocs.length} file${newDocs.length === 1 ? "" : "s"} successfully.`
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to upload file.");
     } finally {
@@ -182,17 +206,59 @@ export default function AddNomination() {
 
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
-         {/* File Upload */}
+      {/* File Upload */}
       <div className="mb-4">
-        <Label.Root className="block text-sm font-medium">
+        <Label.Root className="block text-sm font-medium mb-1">
           Supporting documents
         </Label.Root>
-        <input
-          type="file"
-          disabled={isUploadingFile}
-          onChange={handleFileUpload}
-          className="mt-1 border-1 p-3 rounded-sm"
-        />
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (e.dataTransfer.files) {
+              void processSelectedFiles(e.dataTransfer.files);
+            }
+          }}
+          onClick={() => !isUploadingFile && fileInputRef.current?.click()}
+          className={`p-4 border-2 border-dashed rounded-lg flex flex-col items-center justify-center text-center cursor-pointer transition select-none ${
+            isDragging
+              ? "border-emerald-500 bg-emerald-50/40"
+              : "border-gray-300 hover:border-gray-400 bg-gray-50/60"
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+            <UploadCloud className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              {isUploadingFile
+                ? "Uploading..."
+                : "Click to browse or drag & drop supporting documents"}
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-500 mt-1">
+            {MAX_SUPPORTING_FILE_SIZE_HELPER}
+          </p>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            disabled={isUploadingFile}
+            onChange={(e) => {
+              if (e.target.files) {
+                void processSelectedFiles(e.target.files);
+              }
+              e.target.value = "";
+            }}
+            className="hidden"
+          />
+        </div>
+        {fileSizeError && (
+          <p className="text-xs text-rose-600 mt-1.5">{fileSizeError}</p>
+        )}
         {uploadedFiles.map((file, idx) => (
           <div key={file.fileNameGUID || `${file.name}-${idx}`} className="mt-2 flex items-center justify-between gap-2 text-sm">
             <span className="truncate">{file.name}</span>

@@ -1,4 +1,9 @@
 import type { SupportingDocument } from '@/dataTypes/nomination';
+import {
+  MAX_SUPPORTING_FILE_SIZE_BYTES,
+  MAX_SUPPORTING_FILE_SIZE_ERROR,
+  MAX_SUPPORTING_FILE_SIZE_MB,
+} from '@/constants/requestActionConstants';
 import { downloadUploadedFile } from '@/services/servicesApi';
 
 export type AttachmentFileCategory =
@@ -352,4 +357,45 @@ export const parseCsvContent = (rawText: string): ParsedCsvResult => {
 
   const maxCols = rows.reduce((max, row) => Math.max(max, row.length), 0);
   return { rows, maxCols };
+};
+
+export interface FileSizePartitionResult {
+  validFiles: File[];
+  oversizedFiles: File[];
+  hasOversizedFile: boolean;
+}
+
+/**
+ * Validates each file individually against the maximum allowed size per file.
+ * Oversized files are rejected while valid files in the same selection remain intact.
+ */
+export const partitionFilesBySize = (
+  fileList: FileList | File[],
+  maxBytes: number = MAX_SUPPORTING_FILE_SIZE_BYTES
+): FileSizePartitionResult => {
+  const files = Array.from(fileList);
+  const validFiles: File[] = [];
+  const oversizedFiles: File[] = [];
+
+  for (const file of files) {
+    if (file.size > maxBytes) {
+      oversizedFiles.push(file);
+    } else {
+      validFiles.push(file);
+    }
+  }
+
+  return {
+    validFiles,
+    oversizedFiles,
+    hasOversizedFile: oversizedFiles.length > 0,
+  };
+};
+
+export const formatMaxFileSizeError = (
+  maxSizeMB: number = MAX_SUPPORTING_FILE_SIZE_MB
+): string => {
+  return maxSizeMB === MAX_SUPPORTING_FILE_SIZE_MB
+    ? MAX_SUPPORTING_FILE_SIZE_ERROR
+    : `Each file must not exceed ${maxSizeMB} MB.`;
 };

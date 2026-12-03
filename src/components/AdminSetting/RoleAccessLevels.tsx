@@ -1,12 +1,24 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Users, Pencil, UserX, UserCheck } from "lucide-react";
+import { Users, Pencil, UserX, UserCheck, User, Mail, Briefcase } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
 import { TableSearch } from "@/common/TableSearch";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { ActionMenu } from "@/common/ActionMenu";
-import { exportToCsv } from "@/lib/utils";
+import { FieldLabel } from "@/components/FormPrimitives";
+import {
+  AuthInputField,
+  AuthPhoneField,
+  AuthPasswordField,
+  PasswordStrengthChecklist,
+} from "@/pages/auth/Login/AuthComponents";
+import {
+  isValidEmailFormat,
+  isValidPhoneNumber,
+  validatePasswordStrength,
+} from "@/pages/auth/Login/authHelpers";
+import { cn, exportToCsv } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import {
   extractApiTotalCount,
@@ -55,7 +67,17 @@ export interface EnterpriseUser {
   active: boolean;
   altEmail?: string;
   phoneNo?: string;
+  altPhoneNo?: string;
 }
+
+const normalizeStoredPhone = (value?: string | null): string => {
+  if (!value) return "";
+  const digits = value.replace(/\D/g, "");
+  if (digits.length > 10 && digits.startsWith("91")) {
+    return digits.slice(-10);
+  }
+  return digits.slice(0, 10);
+};
 
 export interface TenantOption {
   TenantID: number;
@@ -105,11 +127,17 @@ export const RoleAccessLevels: React.FC = () => {
   const [formFirstName, setFormFirstName] = useState("");
   const [formLastName, setFormLastName] = useState("");
   const [formEmail, setFormEmail] = useState("");
+  const [formAltEmail, setFormAltEmail] = useState("");
+  const [formPhoneNo, setFormPhoneNo] = useState("");
+  const [formAltPhoneNo, setFormAltPhoneNo] = useState("");
   const [formDesignation, setFormDesignation] = useState("");
   const [formVertical, setFormVertical] = useState("");
   const [formRole, setFormRole] = useState<"admin" | "user" | "">("");
   const [formActive, setFormActive] = useState<"Active" | "Inactive" | "">("");
   const [formPassword, setFormPassword] = useState("");
+  const [formConfirmPassword, setFormConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const sessionEmail = useAuthStore((state) => state.userEmail) || "admin@srmtech.com";
@@ -241,10 +269,18 @@ export const RoleAccessLevels: React.FC = () => {
             (u.RoleName && u.RoleName.toLowerCase() === "admin") ||
             Number(u.RoleID) === 1;
 
+          const rawRecord = u as Record<string, unknown>;
           const rawTenantId =
-            (u as Record<string, unknown>).TenantID ??
-            (u as Record<string, unknown>).tenantID;
+            rawRecord.TenantID ??
+            rawRecord.tenantID;
           const tenantId = Number(rawTenantId);
+          const rawAltEmail = String(
+            rawRecord.AlternativeEmail ?? rawRecord.alternativeEmail ?? ""
+          ).trim();
+          const rawPhoneNo = String(u.PhoneNo ?? rawRecord.phoneNo ?? "").trim();
+          const rawAltPhoneNo = String(
+            rawRecord.AlternativePhoneNo ?? rawRecord.alternativePhoneNo ?? ""
+          ).trim();
 
           return {
             id: String(u.UserID),
@@ -254,13 +290,15 @@ export const RoleAccessLevels: React.FC = () => {
             firstName,
             lastName,
             email: u.Email,
+            altEmail: rawAltEmail || undefined,
             designation: u.Designation || "—",
             vertical: u.TenantName || "—",
             role: isAdm ? "admin" : "user",
             roleId: u.RoleID,
             roleName: u.RoleName,
             active: isActive,
-            phoneNo: u.PhoneNo || undefined,
+            phoneNo: rawPhoneNo || undefined,
+            altPhoneNo: rawAltPhoneNo || undefined,
           };
         });
         setUsers(normalizeServerPageRows(mapped, currentPage, pageSize));
@@ -415,17 +453,32 @@ export const RoleAccessLevels: React.FC = () => {
     toast.success(`User ${user.name} ${newActive ? "activated" : "deactivated"}.`);
   };
 
+  const clearFieldError = (field: string) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   // Open modal for Create (Add Enterprise User)
   const handleAddUser = () => {
     setEditingUser(null);
     setFormFirstName("");
     setFormLastName("");
     setFormEmail("");
+    setFormAltEmail("");
+    setFormPhoneNo("");
+    setFormAltPhoneNo("");
     setFormDesignation("");
     setFormVertical("");
     setFormRole("");
     setFormActive("");
     setFormPassword("");
+    setFormConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setErrors({});
     setIsModalOpen(true);
   };
@@ -437,6 +490,9 @@ export const RoleAccessLevels: React.FC = () => {
     setFormFirstName(user.firstName ?? nameParts[0] ?? "");
     setFormLastName(user.lastName ?? nameParts.slice(1).join(" "));
     setFormEmail(user.email);
+    setFormAltEmail(user.altEmail ?? "");
+    setFormPhoneNo(normalizeStoredPhone(user.phoneNo));
+    setFormAltPhoneNo(normalizeStoredPhone(user.altPhoneNo));
     setFormDesignation(user.designation);
 
     // Match Group (Tenant)
@@ -465,6 +521,9 @@ export const RoleAccessLevels: React.FC = () => {
 
     setFormActive(user.active ? "Active" : "Inactive");
     setFormPassword("");
+    setFormConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setErrors({});
     setIsModalOpen(true);
   };
@@ -478,15 +537,16 @@ export const RoleAccessLevels: React.FC = () => {
     const lastName = formLastName.trim();
     const name = [firstName, lastName].filter(Boolean).join(" ");
     const email = formEmail.trim().toLowerCase();
+    const alternativeEmail = formAltEmail.trim().toLowerCase();
+    const phoneNo = formPhoneNo.trim();
+    const alternativePhoneNo = formAltPhoneNo.trim();
     const designation = formDesignation.trim();
 
-    if (!firstName) newErrors.firstName = "Enter the first name.";
-    if (!lastName) newErrors.lastName = "Enter the last name.";
+    if (!firstName) newErrors.firstName = "First name is required.";
+    if (!lastName) newErrors.lastName = "Last name is required.";
 
     if (!editingUser) {
-      if (!email) {
-        newErrors.email = "Enter a valid email address.";
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (!email || !isValidEmailFormat(email)) {
         newErrors.email = "Enter a valid email address.";
       } else if (
         !email.endsWith("@srmtech.com") &&
@@ -497,12 +557,58 @@ export const RoleAccessLevels: React.FC = () => {
       } else if (users.some((u) => u.email.toLowerCase() === email)) {
         newErrors.email = "A user with this email already exists.";
       }
-      if (!formPassword) {
-        newErrors.password = "Enter a password.";
+    }
+
+    if (alternativeEmail) {
+      if (!isValidEmailFormat(alternativeEmail)) {
+        newErrors.alternativeEmail = "Enter a valid alternative email address.";
+      } else if (email && alternativeEmail === email) {
+        newErrors.alternativeEmail =
+          "Alternative email must differ from primary email address.";
       }
     }
 
-    if (!designation) newErrors.designation = "Enter the employee designation.";
+    if (!phoneNo) {
+      if (!editingUser || Boolean(editingUser.phoneNo)) {
+        newErrors.phoneNo = "Phone number is required.";
+      }
+    } else if (!isValidPhoneNumber(phoneNo)) {
+      newErrors.phoneNo = "Enter a valid 10-digit phone number.";
+    }
+
+    if (alternativePhoneNo) {
+      if (!isValidPhoneNumber(alternativePhoneNo)) {
+        newErrors.alternativePhoneNo =
+          "Enter a valid 10-digit alternative phone number.";
+      } else if (phoneNo && alternativePhoneNo === phoneNo) {
+        newErrors.alternativePhoneNo =
+          "Alternative phone number must differ from primary phone number.";
+      }
+    }
+
+    if (!editingUser) {
+      const strengthError = validatePasswordStrength(formPassword);
+      if (strengthError) {
+        newErrors.password = strengthError;
+      }
+      if (!formConfirmPassword) {
+        newErrors.confirmPassword = "Confirm your password.";
+      } else if (formPassword !== formConfirmPassword) {
+        newErrors.confirmPassword = "Password and confirmation do not match.";
+      }
+    } else if (formPassword || formConfirmPassword) {
+      const strengthError = validatePasswordStrength(formPassword);
+      if (strengthError) {
+        newErrors.password = strengthError;
+      }
+      if (!formConfirmPassword) {
+        newErrors.confirmPassword = "Confirm your password.";
+      } else if (formPassword !== formConfirmPassword) {
+        newErrors.confirmPassword = "Password and confirmation do not match.";
+      }
+    }
+
+    if (!designation) newErrors.designation = "Designation is required.";
     if (!formVertical) newErrors.vertical = "Select a group.";
     if (!formRole) newErrors.role = "Select a security role.";
     if (!formActive) newErrors.active = "Select an account status.";
@@ -555,9 +661,11 @@ export const RoleAccessLevels: React.FC = () => {
       tenantID,
       firstName,
       lastName,
-      phoneNo: editingUser?.phoneNo || "",
+      phoneNo: phoneNo || editingUser?.phoneNo || "",
+      alternativePhoneNo,
       email,
-      pwdHash: formPassword.trim() || editingUser?.password || "",
+      alternativeEmail,
+      pwdHash: formPassword || editingUser?.password || "",
       designation,
       isUserActive: active,
       roleID,
@@ -813,7 +921,7 @@ export const RoleAccessLevels: React.FC = () => {
       {/* Add / Edit Enterprise User Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-100 overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="bg-white rounded-2xl max-w-[560px] w-full shadow-2xl border border-slate-100 overflow-hidden max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between p-5 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
                 <i className={`fa-solid ${editingUser ? "fa-user-pen text-blue-600" : "fa-user-plus text-[#08805e]"}`}></i>
@@ -829,107 +937,136 @@ export const RoleAccessLevels: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSubmitModal} className="p-5 overflow-y-auto space-y-4 text-xs">
+            <form onSubmit={handleSubmitModal} className="p-5 sm:p-6 overflow-y-auto space-y-3.5" noValidate>
               {/* First and Last Name */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="user-first-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                    First Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    id="user-first-name"
-                    type="text"
-                    value={formFirstName}
-                    onChange={(e) => {
-                      setFormFirstName(e.target.value);
-                      if (errors.firstName) setErrors((prev) => ({ ...prev, firstName: "" }));
-                    }}
-                    placeholder="Enter first name"
-                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.firstName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                      }`}
-                    required
-                  />
-                  {errors.firstName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.firstName}</p>}
-                </div>
-                <div>
-                  <label htmlFor="user-last-name" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Last Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    id="user-last-name"
-                    type="text"
-                    value={formLastName}
-                    onChange={(e) => {
-                      setFormLastName(e.target.value);
-                      if (errors.lastName) setErrors((prev) => ({ ...prev, lastName: "" }));
-                    }}
-                    placeholder="Enter last name"
-                    className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.lastName ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                      }`}
-                    required
-                  />
-                  {errors.lastName && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.lastName}</p>}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <AuthInputField
+                  id="user-first-name"
+                  label="First Name"
+                  required
+                  value={formFirstName}
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormFirstName(val);
+                    clearFieldError("firstName");
+                  }}
+                  placeholder="Enter first name"
+                  autoComplete="given-name"
+                  icon={<User className="w-4 h-4" />}
+                  error={errors.firstName}
+                />
+
+                <AuthInputField
+                  id="user-last-name"
+                  label="Last Name"
+                  required
+                  value={formLastName}
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormLastName(val);
+                    clearFieldError("lastName");
+                  }}
+                  placeholder="Enter last name"
+                  autoComplete="family-name"
+                  icon={<User className="w-4 h-4" />}
+                  error={errors.lastName}
+                />
               </div>
 
-              {/* Official SRM Email */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Official SRM Email <span className="text-rose-500">*</span>
-                </label>
-                <input
+              {/* 1. Email Address* & 2. Alternative Email */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <AuthInputField
+                  id="user-email"
+                  label="Email Address"
+                  required
                   type="email"
                   value={formEmail}
                   readOnly={!!editingUser}
-                  onChange={(e) => {
-                    setFormEmail(e.target.value);
-                    if (errors.email) setErrors((prev) => ({ ...prev, email: "" }));
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormEmail(val);
+                    clearFieldError("email");
                   }}
                   placeholder="name@srmtech.com"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${editingUser
-                    ? "bg-slate-50 border-slate-200 text-slate-500 cursor-not-allowed"
-                    : errors.email
-                      ? "border-rose-400 focus:ring-rose-200"
-                      : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                    }`}
-                  required
+                  autoComplete="email"
+                  icon={<Mail className="w-4 h-4" />}
+                  hint={editingUser ? "Official email cannot be modified." : undefined}
+                  error={errors.email}
                 />
-                <p className="text-[11px] text-slate-400 mt-1">
-                  {editingUser
-                    ? "Official email cannot be modified."
-                    : "Authorized domains: @srmtech.com, @srmuniv.ac.in, @srmist.edu.in"}
-                </p>
-                {errors.email && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.email}</p>}
+
+                <AuthInputField
+                  id="user-alt-email"
+                  label="Alternative Email"
+                  type="email"
+                  value={formAltEmail}
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormAltEmail(val);
+                    clearFieldError("alternativeEmail");
+                  }}
+                  placeholder="Optional backup email"
+                  autoComplete="email"
+                  icon={<Mail className="w-4 h-4" />}
+                  error={errors.alternativeEmail}
+                />
               </div>
 
-              {/* Designation / Title */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Designation / Title <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formDesignation}
-                  onChange={(e) => {
-                    setFormDesignation(e.target.value);
-                    if (errors.designation) setErrors((prev) => ({ ...prev, designation: "" }));
-                  }}
-                  placeholder="e.g. Senior Project Manager"
-                  className={`w-full text-xs p-2.5 rounded-lg border bg-white focus:outline-none focus:ring-2 transition ${errors.designation ? "border-rose-400 focus:ring-rose-200" : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                    }`}
+              {/* 3. Phone Number* & 4. Alternative Phone Number */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <AuthPhoneField
+                  id="user-phone"
+                  label="Phone Number"
                   required
+                  value={formPhoneNo}
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormPhoneNo(val);
+                    clearFieldError("phoneNo");
+                  }}
+                  error={errors.phoneNo}
                 />
-                {errors.designation && (
-                  <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.designation}</p>
-                )}
+
+                <AuthPhoneField
+                  id="user-alt-phone"
+                  label="Alternative Phone Number"
+                  value={formAltPhoneNo}
+                  disabled={isSaving}
+                  onChange={(val) => {
+                    setFormAltPhoneNo(val);
+                    clearFieldError("alternativePhoneNo");
+                  }}
+                  placeholder="Optional 10-digit number"
+                  error={errors.alternativePhoneNo}
+                />
               </div>
+
+              {/* Designation */}
+              <AuthInputField
+                id="user-designation"
+                label="Designation"
+                required
+                value={formDesignation}
+                disabled={isSaving}
+                onChange={(val) => {
+                  setFormDesignation(val);
+                  clearFieldError("designation");
+                }}
+                placeholder="e.g. Senior Project Engineer"
+                autoComplete="organization-title"
+                icon={<Briefcase className="w-4 h-4" />}
+                error={errors.designation}
+              />
 
               {/* Group (Dynamic Tenant API) */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="user-group-select" className="block text-xs font-semibold text-slate-700">
-                    Group <span className="text-rose-500">*</span>
-                  </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <FieldLabel
+                    htmlFor="user-group-select"
+                    required
+                    className="text-xs font-semibold text-slate-700 mb-0"
+                  >
+                    Group
+                  </FieldLabel>
                   {isTenantsLoading && (
                     <span className="text-[10px] text-blue-600 flex items-center gap-1 font-normal">
                       <i className="fa-solid fa-circle-notch fa-spin"></i> Loading groups...
@@ -940,13 +1077,19 @@ export const RoleAccessLevels: React.FC = () => {
                   )}
                 </div>
                 <select
+                  id="user-group-select"
                   value={formVertical}
+                  disabled={isSaving}
                   onChange={(e) => {
                     setFormVertical(e.target.value);
-                    if (errors.vertical) setErrors((prev) => ({ ...prev, vertical: "" }));
+                    clearFieldError("vertical");
                   }}
-                  className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
-                  required
+                  className={cn(
+                    "w-full py-2.5 px-3 text-sm rounded-xl border bg-slate-50/60 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed",
+                    errors.vertical
+                      ? "border-rose-300 focus:ring-rose-200 focus:border-rose-500"
+                      : "border-slate-200 focus:ring-[#008744]/15 focus:border-[#008744]"
+                  )}
                 >
                   <option value="">Select</option>
                   {tenantsList.length > 0
@@ -971,13 +1114,17 @@ export const RoleAccessLevels: React.FC = () => {
               </div>
 
               {/* Security Role & Account Status */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* Security Role (Dynamic Roles API) */}
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="user-role-select" className="block text-xs font-semibold text-slate-700">
-                      Security Role <span className="text-rose-500">*</span>
-                    </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <FieldLabel
+                      htmlFor="user-role-select"
+                      required
+                      className="text-xs font-semibold text-slate-700 mb-0"
+                    >
+                      Security Role
+                    </FieldLabel>
                     {isRolesLoading && (
                       <span className="text-[10px] text-blue-600 flex items-center gap-1 font-normal">
                         <i className="fa-solid fa-circle-notch fa-spin"></i> Loading roles...
@@ -988,29 +1135,35 @@ export const RoleAccessLevels: React.FC = () => {
                     )}
                   </div>
                   <select
+                    id="user-role-select"
                     value={formRole}
+                    disabled={isSaving}
                     onChange={(e) => {
                       setFormRole(e.target.value as "admin" | "user" | "");
-                      if (errors.role) setErrors((prev) => ({ ...prev, role: "" }));
+                      clearFieldError("role");
                     }}
-                    className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
-                    required
+                    className={cn(
+                      "w-full py-2.5 px-3 text-sm rounded-xl border bg-slate-50/60 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed",
+                      errors.role
+                        ? "border-rose-300 focus:ring-rose-200 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#008744]/15 focus:border-[#008744]"
+                    )}
                   >
                     <option value="">Select</option>
                     {rolesList.length > 0
                       ? rolesList.map((r) => {
-                          const val = r.RoleName.toLowerCase() === "admin" ? "admin" : "user";
-                          return (
-                            <option key={r.RoleID} value={val}>
-                              {r.RoleName}
-                            </option>
-                          );
-                        })
-                      : ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {r === "admin" ? "Admin" : "User"}
+                        const val = r.RoleName.toLowerCase() === "admin" ? "admin" : "user";
+                        return (
+                          <option key={r.RoleID} value={val}>
+                            {r.RoleName}
                           </option>
-                        ))}
+                        );
+                      })
+                      : ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r === "admin" ? "Admin" : "User"}
+                        </option>
+                      ))}
                   </select>
                   {errors.role && (
                     <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.role}</p>
@@ -1019,18 +1172,27 @@ export const RoleAccessLevels: React.FC = () => {
 
                 {/* Account Status */}
                 <div>
-                  <label htmlFor="user-status-select" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Account Status <span className="text-rose-500">*</span>
-                  </label>
+                  <FieldLabel
+                    htmlFor="user-status-select"
+                    required
+                    className="text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Account Status
+                  </FieldLabel>
                   <select
                     id="user-status-select"
                     value={formActive}
+                    disabled={isSaving}
                     onChange={(e) => {
                       setFormActive(e.target.value as "Active" | "Inactive" | "");
-                      if (errors.active) setErrors((prev) => ({ ...prev, active: "" }));
+                      clearFieldError("active");
                     }}
-                    className="w-full text-xs py-2.5 px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition"
-                    required
+                    className={cn(
+                      "w-full py-2.5 px-3 text-sm rounded-xl border bg-slate-50/60 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed",
+                      errors.active
+                        ? "border-rose-300 focus:ring-rose-200 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#008744]/15 focus:border-[#008744]"
+                    )}
                   >
                     <option value="">Select</option>
                     <option value="Active">Active</option>
@@ -1040,21 +1202,50 @@ export const RoleAccessLevels: React.FC = () => {
                 </div>
               </div>
 
-              {/* Password */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {editingUser ? "Reset Password" : "Password"} {!editingUser && <span className="text-rose-500">*</span>}
-                </label>
-                <input
-                  type="text"
-                  value={formPassword}
-                  onChange={(e) => setFormPassword(e.target.value)}
-                  placeholder={editingUser ? "Leave blank to preserve current password" : "Enter a password"}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition font-mono"
-                  required={!editingUser}
-                />
-                <p className="text-[11px] text-slate-400 mt-1">Demo sandbox simulation only.</p>
-                {errors.password && <p className="text-[11px] text-rose-600 mt-1 font-medium">{errors.password}</p>}
+              {/* 5. Password* & 6. Confirm Password* */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <AuthPasswordField
+                    id="user-password"
+                    label={editingUser ? "Reset Password" : "Password"}
+                    required={!editingUser}
+                    value={formPassword}
+                    disabled={isSaving}
+                    onChange={(val) => {
+                      setFormPassword(val);
+                      clearFieldError("password");
+                    }}
+                    showPassword={showPassword}
+                    onToggleShow={() => setShowPassword((prev) => !prev)}
+                    placeholder={
+                      editingUser
+                        ? "Leave blank to preserve current password"
+                        : "Create a password"
+                    }
+                    autoComplete="new-password"
+                    error={errors.password}
+                  />
+
+                  <AuthPasswordField
+                    id="user-confirm-password"
+                    label="Confirm Password"
+                    required={!editingUser || Boolean(formPassword)}
+                    value={formConfirmPassword}
+                    disabled={isSaving}
+                    onChange={(val) => {
+                      setFormConfirmPassword(val);
+                      clearFieldError("confirmPassword");
+                    }}
+                    showPassword={showConfirmPassword}
+                    onToggleShow={() => setShowConfirmPassword((prev) => !prev)}
+                    placeholder="Re-enter password"
+                    autoComplete="new-password"
+                    error={errors.confirmPassword}
+                  />
+                </div>
+                {(!editingUser || formPassword.length > 0) && (
+                  <PasswordStrengthChecklist password={formPassword} />
+                )}
               </div>
 
               {/* Actions Footer */}

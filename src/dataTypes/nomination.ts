@@ -126,6 +126,7 @@ export interface RequestComment {
   createdAt: string | number;
   updatedAt?: string | number;
   parentId?: string | null;
+  replies?: RequestComment[];
   version?: number;
   versionNo?: string;
 }
@@ -275,6 +276,7 @@ export interface Nomination {
   AssignedTo?: string;
   AssignedToID?: number;
   AssignedToEmail?: string;
+  NoofPrimaryReassigned?: number;
   NoofReassigned?: number;
   NoofModified?: number;
   BudgetValue?: string;

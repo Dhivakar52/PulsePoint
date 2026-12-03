@@ -129,5 +129,12 @@ export const isAllowedEmailDomain = (
   allowedDomains: readonly string[] = ALLOWED_EMAIL_DOMAINS
 ): boolean => validateAllowedEmail(email, allowedDomains).isValid;
 
+export const MAX_SUPPORTING_FILE_SIZE_MB = 5 as const;
+export const MAX_SUPPORTING_FILE_SIZE_BYTES =
+  MAX_SUPPORTING_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_SUPPORTING_FILE_SIZE_ERROR = "Each file must not exceed 5 MB.";
+export const MAX_SUPPORTING_FILE_SIZE_HELPER =
+  "Maximum file size: 5 MB per file";
+
 export { REQUEST_FIELD_IDS, type RequestFieldId } from './requestFieldConstants';
 
