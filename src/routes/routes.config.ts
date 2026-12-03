@@ -28,6 +28,11 @@ export const getRoutes = (): AppRouteConfig[] => {
       protected: false,
     },
     {
+      path: "/login",
+      name: "Login",
+      protected: false,
+    },
+    {
       path: "/create-account",
       name: "Create Account",
       protected: false,
@@ -35,6 +40,11 @@ export const getRoutes = (): AppRouteConfig[] => {
     {
       path: "/verify-account",
       name: "Verify Account",
+      protected: false,
+    },
+    {
+      path: "/login-otp",
+      name: "OTP Verification",
       protected: false,
     },
     {

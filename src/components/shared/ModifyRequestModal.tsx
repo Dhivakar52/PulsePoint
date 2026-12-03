@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { X, UploadCloud, Paperclip, ArrowLeft } from 'lucide-react';
+import { X, UploadCloud, Paperclip, ArrowLeft, Eye, Download } from 'lucide-react';
 import type Nomination from '@/dataTypes/nomination';
 import type { SupportingDocument } from '@/dataTypes/nomination';
 import { nominationService } from '@/services/nominationService';
 import { DatePicker } from '@/components/ui/date-picker';
 import { toast } from '@/components/ui/sonner';
 import { uploadFiles } from '@/services/servicesApi';
+import AttachmentPreviewModal from '@/components/shared/AttachmentPreviewModal';
+import {
+  canDownloadAttachment,
+  canPreviewAttachment,
+  downloadAttachmentDocument,
+} from '@/lib/attachmentUtils';
 
 interface ModifyRequestModalProps {
   isOpen: boolean;
@@ -47,6 +53,7 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
   const [files, setFiles] = useState<SupportingDocument[]>(nomination?.supportingDocuments || []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const uploadedFiles = e.target.files;
@@ -64,6 +71,7 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
         type: file.fileType || filesToUpload[index].type || 'application/octet-stream',
         uploadedAt: new Date().toLocaleDateString('en-IN'),
         url: file.fileUrl,
+        rawFile: filesToUpload[index],
       }));
       setFiles((prev) => [...prev, ...newDocs]);
       toast.success(`Uploaded ${newDocs.length} file${newDocs.length === 1 ? '' : 's'}.`);
@@ -75,6 +83,9 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
   };
 
   const handleRemoveFile = (docId?: string) => {
+    if (previewDoc && (previewDoc.id === docId || previewDoc.name === docId)) {
+      setPreviewDoc(null);
+    }
     setFiles((prev) => prev.filter((d) => d.id !== docId && d.name !== docId));
   };
 
@@ -252,22 +263,56 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
               Supporting Files & Quotations
             </label>
             <div className="space-y-2 mb-3">
-              {files.map((f) => (
+              {files.map((f, idx) => (
                 <div
-                  key={f.id}
-                  className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+                  key={f.id || `${f.name}-${idx}`}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs gap-2"
                 >
-                  <div className="flex items-center gap-2 truncate">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <Paperclip size={14} className="text-blue-600 shrink-0" />
-                    <span className="font-medium text-slate-800 truncate">{f.name}</span>
+                    <span className="font-medium text-slate-800 truncate" title={f.name}>
+                      {f.name}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveFile(f.id)}
-                    className="text-slate-400 hover:text-rose-600 p-1"
-                  >
-                    <X size={14} />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {canPreviewAttachment(f) && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(f)}
+                        className="px-2 py-1 rounded-md text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 flex items-center gap-1 font-medium transition cursor-pointer"
+                        title={`Preview ${f.name}`}
+                      >
+                        <Eye size={13} />
+                        <span>Preview</span>
+                      </button>
+                    )}
+                    {canDownloadAttachment(f) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await downloadAttachmentDocument(f);
+                          } catch (error) {
+                            toast.error(
+                              error instanceof Error ? error.message : `Unable to download ${f.name}.`
+                            );
+                          }
+                        }}
+                        className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                        title={`Download ${f.name}`}
+                      >
+                        <Download size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFile(f.id)}
+                      className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                      title="Remove document"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -299,6 +344,10 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
           </div>
         </form>
       </div>
+      <AttachmentPreviewModal
+        file={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 };

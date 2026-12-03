@@ -16,14 +16,20 @@ import {
   XCircle,
   ArrowRight,
   Download,
+  Eye,
 } from "lucide-react";
 import type Nomination from "@/dataTypes/nomination";
-import type { NominationStatus } from "@/dataTypes/nomination";
+import type { NominationStatus, SupportingDocument } from "@/dataTypes/nomination";
 import { nominationService } from "@/services/nominationService";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useAuthStore } from "@/store/useAuthStore";
-import { downloadUploadedFile } from "@/services/servicesApi";
 import { toast } from "@/components/ui/sonner";
+import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
+import {
+  canDownloadAttachment,
+  canPreviewAttachment,
+  downloadAttachmentDocument,
+} from "@/lib/attachmentUtils";
 
 interface NominationDetailsProps {
   isOpen: boolean;
@@ -47,6 +53,7 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
   );
   const [reviewNote, setReviewNote] = useState("");
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
   const currentRole = useAuthStore((state) => state.userRole) || "user";
 
   if (!nomination) return null;
@@ -76,7 +83,15 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
         <Dialog.Overlay className="fixed inset-0 bg-black/30 backdrop-blur-xs z-50 transition-opacity" />
 
         {/* Slide-over panel */}
-        <Dialog.Content className="fixed top-0 right-0 h-full w-full max-w-2xl bg-white border-l border-gray-200 shadow-2xl z-50 flex flex-col">
+        <Dialog.Content
+          onEscapeKeyDown={(e) => {
+            if (previewDoc) {
+              e.preventDefault();
+              setPreviewDoc(null);
+            }
+          }}
+          className="fixed top-0 right-0 h-full w-full max-w-2xl bg-white border-l border-gray-200 shadow-2xl z-50 flex flex-col"
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50/70">
             <div className="flex items-center gap-3">
@@ -295,43 +310,49 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
                           key={doc.id}
                           className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs"
                         >
-                          <div className="flex items-center gap-2 truncate">
-                            <FileText size={16} className="text-emerald-600 shrink-0" />
-                            <span className="font-medium text-gray-900 truncate">
-                              {doc.name}
-                            </span>
-                            <span className="text-[10px] text-gray-400">
-                              ({(doc.size / 1024).toFixed(0)} KB)
-                            </span>
-                          </div>
-                          {doc.fileNameGUID ? (
+                        <div className="flex items-center gap-2 truncate">
+                          <FileText size={16} className="text-emerald-600 shrink-0" />
+                          <span className="font-medium text-gray-900 truncate">
+                            {doc.name}
+                          </span>
+                          <span className="text-[10px] text-gray-400">
+                            ({(doc.size / 1024).toFixed(0)} KB)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 ml-2">
+                          {canPreviewAttachment(doc) && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
+                              title={`Preview ${doc.name}`}
+                            >
+                              <Eye size={13} /> Preview
+                            </button>
+                          )}
+                          {canDownloadAttachment(doc) ? (
                             <button
                               type="button"
                               onClick={async () => {
-                                const fileNameGUID = doc.fileNameGUID;
-                                if (!fileNameGUID) return;
                                 try {
-                                  await downloadUploadedFile(fileNameGUID, doc.name);
+                                  await downloadAttachmentDocument(doc);
                                 } catch (error) {
-                                  toast.error(error instanceof Error ? error.message : `Unable to download ${doc.name}.`);
+                                  toast.error(
+                                    error instanceof Error
+                                      ? error.message
+                                      : `Unable to download ${doc.name}.`
+                                  );
                                 }
                               }}
-                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
                             >
                               <Download size={13} /> Download
                             </button>
-                          ) : doc.dataUrl ? (
-                            <a
-                              href={doc.dataUrl}
-                              download={doc.name}
-                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold"
-                            >
-                              <Download size={13} /> Download
-                            </a>
                           ) : (
                             <span className="text-[10px] text-gray-400">Secure Storage</span>
                           )}
                         </div>
+                      </div>
                       ))}
                     </div>
                   ) : (
@@ -605,6 +626,12 @@ const NominationDetailsModal: React.FC<NominationDetailsProps> = ({
               </Dialog.Close>
             </div>
           </div>
+
+          <AttachmentPreviewModal
+            file={previewDoc}
+            onClose={() => setPreviewDoc(null)}
+            usePortal={false}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

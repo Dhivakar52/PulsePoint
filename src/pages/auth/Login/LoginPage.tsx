@@ -13,7 +13,6 @@ import {
 import { useAuthStore } from "@/store/useAuthStore";
 import { CheckboxField } from "@/components/FormPrimitives";
 import {
-  AuthAlert,
   AuthInputField,
   AuthLayout,
   AuthOtpInput,
@@ -23,7 +22,8 @@ import {
   PasswordStrengthChecklist,
 } from "./AuthComponents";
 import {
-  PENDING_VERIFY_STORAGE_KEY,
+  LOGIN_OTP_STORAGE_KEY,
+  RESEND_OTP_COOLDOWN_SECONDS,
   establishAuthSession,
   evaluateGenerateOtpResponse,
   evaluateUpdatePasswordResponse,
@@ -40,7 +40,7 @@ interface LoginProps {
   setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
 }
 
-type AuthMode = "password" | "otp-login" | "forgot-password";
+type AuthMode = "password" | "forgot-password";
 type ForgotStep = "email" | "otp" | "reset";
 
 interface LoginLocationState {
@@ -62,10 +62,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
 
-  // OTP Login state
-  const [otpLoginSent, setOtpLoginSent] = useState(false);
-  const [otpLoginCode, setOtpLoginCode] = useState("");
-
   // Forgot Password state
   const [forgotStep, setForgotStep] = useState<ForgotStep>("email");
   const [forgotOtpCode, setForgotOtpCode] = useState("");
@@ -77,31 +73,21 @@ export default function LoginPage({ setUserRole }: LoginProps) {
 
   // Feedback & loading state
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(
-    () => locationState?.registrationSuccess ?? null
-  );
   const [isLoading, setIsLoading] = useState(false);
   const requestLockRef = useRef(false);
 
-  const otpLoginCooldown = useResendCooldown();
   const forgotCooldown = useResendCooldown();
 
   // Clear one-time route state after displaying registration success notice
   useEffect(() => {
     if (locationState?.registrationSuccess) {
+      toast.success(locationState.registrationSuccess);
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.pathname, locationState?.registrationSuccess, navigate]);
 
   const clearFeedback = () => {
     setError(null);
-    setSuccessMessage(null);
-  };
-
-  const resetOtpLoginState = () => {
-    setOtpLoginSent(false);
-    setOtpLoginCode("");
-    otpLoginCooldown.resetCooldown();
   };
 
   const resetForgotPasswordState = () => {
@@ -119,7 +105,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     clearFeedback();
     setPassword("");
     setShowPassword(false);
-    resetOtpLoginState();
     resetForgotPasswordState();
     setMode(nextMode);
   };
@@ -176,23 +161,29 @@ export default function LoginPage({ setUserRole }: LoginProps) {
 
         if (response.otpRequired) {
           const verifiedEmail = (response.email || normalizedEmail).trim();
-          setEmail(verifiedEmail);
+          const cooldownUntil =
+            Date.now() + RESEND_OTP_COOLDOWN_SECONDS * 1000;
           setPassword("");
-          setOtpLoginCode("");
-          setOtpLoginSent(true);
-          otpLoginCooldown.startCooldown();
-          setMode("otp-login");
           try {
             sessionStorage.setItem(
-              PENDING_VERIFY_STORAGE_KEY,
-              JSON.stringify({ email: verifiedEmail, source: "login" })
+              LOGIN_OTP_STORAGE_KEY,
+              JSON.stringify({
+                email: verifiedEmail,
+                otpSent: true,
+                cooldownUntil,
+              })
             );
           } catch {
             // Ignore storage failures
           }
-          const msg = "OTP sent successfully. Enter the code to login.";
-          setSuccessMessage(msg);
-          toast.success(msg);
+          toast.success("OTP sent successfully. Enter the code to login.");
+          navigate("/login-otp", {
+            state: {
+              email: verifiedEmail,
+              otpSent: true,
+              cooldownUntil,
+            },
+          });
           return;
         }
 
@@ -201,101 +192,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         toast.error(msg);
       } catch (err: unknown) {
         const msg = extractApiErrorMessage(err, "Invalid email or password.");
-        setError(msg);
-        toast.error(msg);
-      }
-    });
-  };
-
-  // Option 2, Step 1 / Resend: Generate OTP for Login
-  const sendLoginOtp = async (isResend = false) => {
-    clearFeedback();
-
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail || !isValidEmailFormat(normalizedEmail)) {
-      const msg = "Enter a valid email address.";
-      setError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    await runLockedRequest(async () => {
-      try {
-        const response = await generateOtp(normalizedEmail);
-        const evaluation = evaluateGenerateOtpResponse(response);
-        if (!evaluation.ok) {
-          setError(evaluation.message);
-          toast.error(evaluation.message);
-          return;
-        }
-
-        setEmail(normalizedEmail);
-        setOtpLoginSent(true);
-        setOtpLoginCode("");
-        otpLoginCooldown.startCooldown();
-        const msg = isResend
-          ? "OTP resent successfully."
-          : evaluation.message || "OTP sent successfully.";
-        setSuccessMessage(msg);
-        toast.success(msg);
-      } catch (err: unknown) {
-        const msg = extractApiErrorMessage(
-          err,
-          isResend ? "Unable to resend OTP." : "Unable to send OTP."
-        );
-        setError(msg);
-        toast.error(msg);
-      }
-    });
-  };
-
-  const handleOtpLoginSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpLoginSent) {
-      await sendLoginOtp(false);
-      return;
-    }
-
-    clearFeedback();
-
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail || !isValidEmailFormat(normalizedEmail)) {
-      const msg = "Enter a valid email address.";
-      setError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    const otpError = validateOtpCode(otpLoginCode);
-    if (otpError) {
-      setError(otpError);
-      toast.error(otpError);
-      return;
-    }
-
-    await runLockedRequest(async () => {
-      try {
-        const response = await validateOtp(
-          REQUEST_ACTION.LOGIN_OTP,
-          normalizedEmail,
-          otpLoginCode.trim()
-        );
-
-        if (establishAuthSession(response, setAuth, setUserRole)) {
-          setOtpLoginCode("");
-          toast.success(
-            extractApiMessage(response) || "Login successful"
-          );
-          navigate("/dashboard", { replace: true });
-          return;
-        }
-
-        const msg =
-          extractApiMessage(response) || "OTP validation failed. Please try again.";
-        setError(msg);
-        toast.error(msg);
-      } catch (err: unknown) {
-        const msg = extractApiErrorMessage(err, "Invalid or expired OTP.");
         setError(msg);
         toast.error(msg);
       }
@@ -332,7 +228,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         const msg = isResend
           ? "OTP resent successfully."
           : evaluation.message || "OTP sent to your email address.";
-        setSuccessMessage(msg);
         toast.success(msg);
       } catch (err: unknown) {
         const msg = extractApiErrorMessage(
@@ -391,7 +286,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         setConfirmPassword("");
         setForgotStep("reset");
         const msg = "OTP verified. Please set your new password.";
-        setSuccessMessage(msg);
         toast.success(msg);
       } catch (err: unknown) {
         const msg = extractApiErrorMessage(err, "Invalid or expired OTP.");
@@ -457,7 +351,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
         resetForgotPasswordState();
         setMode("password");
         setError(null);
-        setSuccessMessage("Password Updated Successfully. Please sign in.");
         toast.success("Password Updated Successfully");
       } catch (err: unknown) {
         const rawMsg = extractApiErrorMessage(
@@ -567,7 +460,13 @@ export default function LoginPage({ setUserRole }: LoginProps) {
 
           <AuthSecondaryButton
             disabled={isLoading}
-            onClick={() => switchMode("otp-login")}
+            onClick={() => {
+              clearFeedback();
+              setPassword("");
+              navigate("/login-otp", {
+                state: email.trim() ? { email: email.trim() } : undefined,
+              });
+            }}
           >
             <KeyRound className="w-4 h-4 text-[#008744]" />
             <span>Login with OTP</span>
@@ -588,125 +487,6 @@ export default function LoginPage({ setUserRole }: LoginProps) {
               Sign up
             </button>
           </p>
-        </div>
-      )}
-
-      {/* ---------- OPTION 2: EMAIL + OTP LOGIN ---------- */}
-      {mode === "otp-login" && (
-        <div className="animate-[fadeIn_0.3s_ease-out]">
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => switchMode("password")}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#008744] transition mb-5 px-2 py-1 -ml-2 rounded-lg hover:bg-emerald-50 cursor-pointer disabled:opacity-50"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Password Login
-          </button>
-
-          <div className="mb-6">
-            <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-100 mb-4">
-              <KeyRound className="w-5 h-5 text-[#008744]" />
-            </div>
-            <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 mb-1.5">
-              Login with OTP
-            </h2>
-            <p className="text-sm text-slate-500">
-              {otpLoginSent ? (
-                <>
-                  Enter the verification code sent to{" "}
-                  <span className="font-semibold text-slate-800 break-all">
-                    {email.trim()}
-                  </span>
-                </>
-              ) : (
-                "Enter your registered email address to receive a one-time login code."
-              )}
-            </p>
-          </div>
-
-          {/* <AuthAlert variant="success" message={successMessage} />
-          <AuthAlert variant="error" message={error} /> */}
-
-          <form
-            onSubmit={handleOtpLoginSubmit}
-            className="space-y-4"
-            noValidate
-          >
-            {!otpLoginSent ? (
-              <>
-                <AuthInputField
-                  id="otp-login-email"
-                  label="Email Address"
-                  required
-                  type="email"
-                  value={email}
-                  disabled={isLoading}
-                  onChange={(val) => {
-                    setEmail(val);
-                    if (error) setError(null);
-                  }}
-                  placeholder="you@company.com"
-                  autoComplete="email"
-                  icon={<Mail className="w-4 h-4" />}
-                />
-
-                <AuthPrimaryButton
-                  isLoading={isLoading}
-                  loadingLabel="Sending OTP..."
-                >
-                  <span>Send OTP</span>
-                </AuthPrimaryButton>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <span className="text-slate-600 truncate pr-2">
-                    {email.trim()}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => {
-                      clearFeedback();
-                      resetOtpLoginState();
-                    }}
-                    className="text-[#008744] font-semibold hover:underline cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    Change
-                  </button>
-                </div>
-
-                <AuthOtpInput
-                  id="otp-login-code"
-                  value={otpLoginCode}
-                  disabled={isLoading}
-                  onChange={(val) => {
-                    setOtpLoginCode(val);
-                    if (error) setError(null);
-                  }}
-                  cooldown={otpLoginCooldown.cooldown}
-                  onResend={() => void sendLoginOtp(true)}
-                  isResending={isLoading}
-                />
-
-                <AuthPrimaryButton
-                  isLoading={isLoading}
-                  loadingLabel="Verifying..."
-                >
-                  <span>Verify &amp; Login</span>
-                </AuthPrimaryButton>
-              </>
-            )}
-
-            <AuthSecondaryButton
-              disabled={isLoading}
-              onClick={() => switchMode("password")}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Password Login</span>
-            </AuthSecondaryButton>
-          </form>
         </div>
       )}
 

@@ -1081,6 +1081,7 @@ export interface RequestModel {
     ExpectedAmount?: number;
     BudgetedID?: number;
     AllocatedAmount?: number;
+    budgetSegment?: string;
     ExtraExpenseReason?: string;
     DeadlineDate?: string;
     CreatedBy?: number;

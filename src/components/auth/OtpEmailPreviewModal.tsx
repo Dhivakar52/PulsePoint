@@ -1,5 +1,5 @@
 // src/components/auth/OtpEmailPreviewModal.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Mail, Monitor, Smartphone, ShieldCheck } from 'lucide-react';
 import { renderOtpEmail, OTP_EMAIL_CONFIG } from '@/templates/email/otpEmailTemplate';
 
@@ -7,14 +7,31 @@ interface OtpEmailPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   recipientEmail?: string;
+  previewOtp?: string;
+  title?: string;
+  showOtpBanner?: boolean;
 }
 
 export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
   isOpen,
   onClose,
   recipientEmail = 'user@srmtech.com',
+  previewOtp = '111111',
+  title = 'OTP Email Template Preview',
+  showOtpBanner = false,
 }) => {
   const [deviceView, setDeviceView] = useState<'desktop' | 'mobile'>('desktop');
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -26,9 +43,9 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-  // Render HTML template using clearly labelled sample OTP (never exposes real user OTP)
+  // Render HTML template using clearly labelled preview OTP (never exposes real user OTP)
   const emailHtml = renderOtpEmail({
-    otp: '1111',
+    otp: previewOtp,
     expiryMinutes: OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES,
     email: safeTargetEmail,
     recipientEmail: safeTargetEmail,
@@ -42,6 +59,11 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="otp-preview-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl h-[650px] max-h-[92vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
@@ -53,10 +75,10 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 id="otp-preview-title" className="font-bold text-slate-900 text-sm sm:text-base leading-tight">
-                  OTP Email Template Preview
+                  {title}
                 </h3>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  <ShieldCheck size={11} /> Sample OTP: 123456 (Read-Only)
+                  <ShieldCheck size={11} /> Sample OTP: {previewOtp} (Read-Only)
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
@@ -112,6 +134,24 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
           </div>
         </div>
 
+        {showOtpBanner && (
+          <div className="px-5 py-3 bg-emerald-50/80 border-b border-emerald-200/80 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                Preview One-Time Password
+              </p>
+              <p className="text-xs text-slate-600">
+                Use this preview code for UI inspection only.
+              </p>
+            </div>
+            <div className="px-4 py-1.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
+              <span className="font-mono text-xl sm:text-2xl font-extrabold tracking-[0.35em] text-[#008744] pl-[0.35em]">
+                {previewOtp}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Email Body Iframe Preview */}
         <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-auto flex items-center justify-center">
           <div
@@ -130,7 +170,7 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
         {/* Modal Footer */}
         <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-slate-500">
-            Sample OTP (<span className="font-mono font-semibold text-slate-700">123456</span>) &bull; Valid for {OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES} minutes &bull; Do not share your OTP with anyone. Read-only preview (no email sent).
+            Sample OTP (<span className="font-mono font-semibold text-slate-700">{previewOtp}</span>) &bull; Valid for {OTP_EMAIL_CONFIG.DEFAULT_EXPIRY_MINUTES} minutes &bull; Do not share your OTP with anyone. Read-only preview (no email sent).
           </p>
           <button
             type="button"

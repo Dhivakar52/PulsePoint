@@ -12,7 +12,7 @@ import {
 import {
   ALLOWED_EMAIL_DOMAINS,
   DEFAULT_SIGNUP_ROLE_ID,
-  DEFAULT_TENANT_ID,
+  // DEFAULT_TENANT_ID,
   REQUEST_ACTION,
   validateAllowedEmail,
 } from "@/constants/requestActionConstants";
@@ -114,7 +114,7 @@ export default function CreateAccount() {
     } catch {
       // Ignore storage failures
     }
-    navigate("/", {
+    navigate("/login", {
       replace: Boolean(successBanner),
       state: successBanner
         ? {
@@ -311,7 +311,7 @@ export default function CreateAccount() {
 
         const payload: SaveUserModel = {
           userID: 0,
-          tenantID: DEFAULT_TENANT_ID,
+          tenantID: null,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           phoneNo: phoneNo.trim(),

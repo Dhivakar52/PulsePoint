@@ -12,13 +12,18 @@ import {
   History,
   Paperclip,
   Share2,
+  Eye,
+  Download,
 } from 'lucide-react';
 import type Nomination from '@/dataTypes/nomination';
+import type { SupportingDocument } from '@/dataTypes/nomination';
 import { nominationService } from '@/services/nominationService';
 import type { UserRole } from '@/dataTypes/roles';
 import { toast } from '@/components/ui/sonner';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ModifyRequestModal } from './ModifyRequestModal';
+import AttachmentPreviewModal from './AttachmentPreviewModal';
+import { canPreviewAttachment, downloadAttachmentDocument } from '@/lib/attachmentUtils';
 import { useAuthStore } from '@/store/useAuthStore';
 
 interface RequestDrawerProps {
@@ -47,6 +52,7 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
   const [clarifyText, setClarifyText] = useState('');
   const [modifyModalOpen, setModifyModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
 
   if (!isOpen || !nomination) return null;
 
@@ -299,13 +305,38 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toast.info(`Viewing ${doc.name}`)}
-                      className="px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
-                    >
-                      Download
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                      {canPreviewAttachment(doc) && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(doc)}
+                          className="px-2.5 py-1 rounded bg-white border border-emerald-200 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 inline-flex items-center gap-1 transition cursor-pointer"
+                          title={`Preview ${doc.name}`}
+                        >
+                          <Eye size={12} />
+                          <span>Preview</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await downloadAttachmentDocument(doc);
+                          } catch (error) {
+                            toast.error(
+                              error instanceof Error
+                                ? error.message
+                                : `Unable to download ${doc.name}.`
+                            );
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 inline-flex items-center gap-1 transition cursor-pointer"
+                        title={`Download ${doc.name}`}
+                      >
+                        <Download size={12} />
+                        <span>Download</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -599,6 +630,11 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
           onStatusUpdated?.();
           onClose();
         }}
+      />
+
+      <AttachmentPreviewModal
+        file={previewDoc}
+        onClose={() => setPreviewDoc(null)}
       />
     </div>
   );

@@ -13,6 +13,7 @@ import type { AuthPayload } from "@/store/useAuthStore";
 export const RESEND_OTP_COOLDOWN_SECONDS = 60;
 export const PENDING_VERIFY_STORAGE_KEY = "easyapprove_pending_verify";
 export const SIGNUP_DRAFT_STORAGE_KEY = "easyapprove_signup_draft";
+export const LOGIN_OTP_STORAGE_KEY = "easyapprove_login_otp_state";
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_10_DIGIT_REGEX = /^\d{10}$/;
@@ -411,6 +412,7 @@ export const establishAuthSession = (
   try {
     sessionStorage.removeItem(PENDING_VERIFY_STORAGE_KEY);
     sessionStorage.removeItem(SIGNUP_DRAFT_STORAGE_KEY);
+    sessionStorage.removeItem(LOGIN_OTP_STORAGE_KEY);
   } catch {
     // Ignore storage failures
   }

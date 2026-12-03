@@ -7,10 +7,17 @@ import {
   Image as ImageIcon,
   File as FileIcon,
   Download,
+  Eye,
 } from "lucide-react";
 import type { SupportingDocument } from "@/dataTypes/nomination";
 import { toast } from "@/components/ui/sonner";
-import { downloadUploadedFile, uploadFiles } from "@/services/servicesApi";
+import { uploadFiles } from "@/services/servicesApi";
+import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
+import {
+  canDownloadAttachment,
+  canPreviewAttachment,
+  downloadAttachmentDocument,
+} from "@/lib/attachmentUtils";
 
 export interface ActionAttachmentSectionProps {
   files: SupportingDocument[];
@@ -74,6 +81,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [sizeError, setSizeError] = useState("");
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
 
   const validateAndAddFiles = async (selectedFiles: FileList | File[]) => {
     if (disabled || isUploading) return;
@@ -154,6 +162,7 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
           year: "numeric",
         }),
         url: uploadedFile.fileUrl,
+        rawFile: validFilesToUpload[index],
       }));
       onChange([...files, ...newDocs]);
       toast.success(
@@ -169,6 +178,12 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
 
   const handleRemove = (fileId?: string, fileName?: string) => {
     if (disabled) return;
+    if (
+      previewDoc &&
+      ((fileId && previewDoc.id === fileId) || (fileName && previewDoc.name === fileName))
+    ) {
+      setPreviewDoc(null);
+    }
     const filtered = files.filter(
       (f) => (fileId ? f.id !== fileId : f.name !== fileName)
     );
@@ -263,20 +278,33 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
                   ({formatFileSize(file.size)})
                 </span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
+                {canPreviewAttachment(file) && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(file)}
+                    className="px-2 py-0.5 rounded-md text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 border border-emerald-200 flex items-center gap-1 text-[11px] font-medium transition cursor-pointer shrink-0"
+                    title={`Preview ${file.name}`}
+                    aria-label={`Preview ${file.name}`}
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>Preview</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={!file.fileNameGUID}
+                  disabled={!canDownloadAttachment(file)}
                   onClick={async () => {
-                    if (!file.fileNameGUID) return;
+                    if (!canDownloadAttachment(file)) return;
                     try {
-                      await downloadUploadedFile(file.fileNameGUID, file.name);
+                      await downloadAttachmentDocument(file);
                     } catch (error) {
                       toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
                     }
                   }}
                   className="w-6 h-6 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 flex items-center justify-center transition cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
                   title="Download document"
+                  aria-label={`Download ${file.name}`}
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
@@ -295,6 +323,11 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
           ))}
         </div>
       )}
+
+      <AttachmentPreviewModal
+        file={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 };

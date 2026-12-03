@@ -7,8 +7,10 @@ import {
   ArrowLeft,
   Eye,
   Check,
+  Download,
 } from 'lucide-react';
-import FilePreviewModal from './FilePreviewModal';
+import AttachmentPreviewModal from '@/components/shared/AttachmentPreviewModal';
+import { canDownloadAttachment, downloadAttachmentDocument } from '@/lib/attachmentUtils';
 import {
   type BudgetOption,
   formatINR,
@@ -589,6 +591,7 @@ export default function SelfNominationComponent() {
         const reason = String(getValue('RequestReason', 'Reason') ?? '');
         const amount = getValue('ExpectedAmount', 'Amount');
         const allocated = getValue('AllocatedAmount', 'AmountBudgeted', 'BudgetAllocated');
+        const loadedBudgetSegment = String(getValue('budgetSegment', 'BudgetSegment') ?? '');
         const extraReason = String(getValue('ExtraExpenseReason', 'ReasonForExtraExpense') ?? '');
         const deadline = String(getValue('DeadlineDate', 'Deadline') ?? '');
         const categoryName = String(getValue('RequestCategory', 'Category', 'RequestCategoryName') ?? '');
@@ -614,6 +617,7 @@ export default function SelfNominationComponent() {
           budgetAllocated: Number(allocated ?? 0),
           budgeted: budgetName,
           isBudgeted: budgetName,
+          budgetSegment: loadedBudgetSegment,
           details,
           promisedDeliverable: promised,
           reason,
@@ -746,6 +750,7 @@ export default function SelfNominationComponent() {
         setReason(reason);
         setAmount(amount === undefined || amount === null ? '' : String(amount));
         setAmountBudgeted(allocated === undefined || allocated === null ? '' : String(allocated));
+        setBudgetSegment(loadedBudgetSegment);
         setExtraReason(extraReason);
         setCategoryID(requestCategoryId);
         if (categoryName) setApprovalType(categoryName);
@@ -1001,6 +1006,7 @@ export default function SelfNominationComponent() {
             year: 'numeric',
           }),
           url: uploadedFile.fileUrl,
+          rawFile: validFiles[index],
         })
       );
 
@@ -1194,6 +1200,7 @@ export default function SelfNominationComponent() {
 
     const effectiveDeadline = deadline || (isEditMode && editReq?.deadline) || getMinDeadlineDate(2);
     const parsedAllocatedBudget = budgeted === 'No' ? 0 : (Number(amountBudgeted) || 0);
+    const finalBudgetSegment = isYesBudgeted ? budgetSegment.trim() : '';
     const finalExtraReason =
       isBudgetedOption && parsedAllocatedBudget < (Number(amount) || 0)
         ? extraReason.trim()
@@ -1258,6 +1265,7 @@ export default function SelfNominationComponent() {
           ExpectedAmount: Number(amount),
           BudgetedID: budgetedID,
           AllocatedAmount: parsedAllocatedBudget,
+          budgetSegment: finalBudgetSegment,
           ExtraExpenseReason: finalExtraReason,
           DeadlineDate: effectiveDeadline,
           CreatedBy: storedUserID,
@@ -2027,6 +2035,27 @@ export default function SelfNominationComponent() {
                           <Eye size={13} />
                           <span>Preview</span>
                         </button>
+                        {canDownloadAttachment(file) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await downloadAttachmentDocument(file);
+                              } catch (error) {
+                                toast.error(
+                                  error instanceof Error
+                                    ? error.message
+                                    : `Unable to download ${file.name}.`
+                                );
+                              }
+                            }}
+                            className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                            title={`Download ${file.name}`}
+                            aria-label={`Download ${file.name}`}
+                          >
+                            <Download size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => removeFile(file.id)}
@@ -2099,7 +2128,7 @@ export default function SelfNominationComponent() {
         </section>
 
         {/* Supporting Document Preview Modal */}
-        <FilePreviewModal
+        <AttachmentPreviewModal
           file={previewDoc}
           onClose={() => setPreviewDoc(null)}
         />

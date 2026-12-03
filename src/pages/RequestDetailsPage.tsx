@@ -16,7 +16,6 @@ import {
   parseApiResponse,
   parseParticipantRoleId,
   saveRequestActions,
-  downloadUploadedFile,
   type SaveRequestActionsPayload,
   type RequestActionAttachmentPayload,
   type SaveRequestCommentsPayload,
@@ -27,14 +26,16 @@ import {
 } from "@/constants/requestActionConstants";
 import type { Nomination, RequestComment, SupportingDocument, TimelineEvent, ReassignmentItem, DecisionRecord } from "../dataTypes/nomination";
 import { ActionAttachmentSection } from "@/components/shared/ActionAttachmentSection";
+import { AttachmentItemList } from "@/components/shared/AttachmentItemList";
+import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
+import { canPreviewAttachment, downloadAttachmentDocument } from "@/lib/attachmentUtils";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "sonner";
 import { formatDateDDMMYYYY, formatToISO, parseDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getStatusConfig } from "@/config/status.config";
 import { useAuthStore } from "@/store/useAuthStore";
-import { Eye, ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
-import FilePreviewModal from "@/components/SelfNomination/FilePreviewModal";
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
 
 // Format currency in INR
 function fmtINR(val: unknown): string {
@@ -430,11 +431,15 @@ const mapActionAttachments = (records: unknown): SupportingDocument[] => {
     const rawSizeStr = String(sizeVal ?? "0");
     const numericSize = Number(rawSizeStr.replace(/[^0-9.]/g, "")) || 0;
     const bytes = rawSizeStr.toLowerCase().includes("mb") ? numericSize * 1024 * 1024 : numericSize * 1024;
-    const rawPath = String(getApiValue(rec, "AttachmentPath", "attachmentPath", "Path", "path") ?? "");
+    const rawPath = String(
+      getApiValue(rec, "AttachmentPath", "attachmentPath", "Path", "path", "Url", "url", "fileUrl") ?? ""
+    );
     const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || "" : "";
-    const rawGuid = String(getApiValue(rec, "AttachmentNameGUID", "attachmentNameGUID", "fileNameGUID", "FileNameGUID") ?? "");
+    const rawGuid = String(
+      getApiValue(rec, "AttachmentNameGUID", "attachmentNameGUID", "fileNameGUID", "FileNameGUID", "FileGUID", "fileGUID", "GUID", "guid") ?? ""
+    );
     const fileNameGUID = rawGuid || pathFileName;
-    const type = String(getApiValue(rec, "AttachmentFileType", "attachmentFileType", "FileType", "type") ?? "");
+    const type = String(getApiValue(rec, "AttachmentFileType", "attachmentFileType", "FileType", "fileType", "Type", "type") ?? "");
     const attachmentId = Number(getApiValue(rec, "AttachmentID", "attachmentID", "ID", "id") ?? index + 1);
     const reqId = Number(getApiValue(rec, "RequestID", "requestID") ?? 0);
     list.push({
@@ -755,6 +760,7 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     budgeted: String(getValue("BudgetValue", "BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
     isBudgeted: String(getValue("BudgetValue", "BudgetedStatus", "BudgetedName", "BudgetStatus") ?? ""),
     budgetedID: Number(getValue("BudgetedID")) || undefined,
+    budgetSegment: String(getValue("budgetSegment", "BudgetSegment") ?? "").trim(),
     details: String(getValue("RequestDetails", "Details") ?? ""),
     description: String(getValue("Description") ?? ""),
     promisedDeliverable: String(getValue("Description", "PromisedDeliverable", "ExpectedDeliverable") ?? ""),
@@ -898,15 +904,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [isActivityExpanded, setIsActivityExpanded] = useState<boolean>(true);
 
   const handlePreviewAttachment = (file: SupportingDocument) => {
-    const hasIdentifier = Boolean(
-      file.fileNameGUID?.trim() ||
-      file.url?.trim() ||
-      file.path?.trim() ||
-      file.dataUrl?.trim() ||
-      file.rawFile ||
-      file.name?.trim()
-    );
-    if (!hasIdentifier) {
+    if (!canPreviewAttachment(file)) {
       toast.error(`No file identifier is available to preview ${file.name || "this attachment"}.`);
       return;
     }
@@ -919,33 +917,11 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       return; // Prevent duplicate requests while download is in progress
     }
 
-    const guid = file.fileNameGUID?.trim() || "";
-    const path = (file.url || file.path || "").trim();
-    const pathFileName = path ? path.split(/[/\\]/).pop() || "" : "";
     const originalName = file.name?.trim() || "";
-
-    const primaryIdentifier = guid || pathFileName || path || originalName;
-    if (!primaryIdentifier) {
-      toast.error(`No file identifier is available to download ${originalName || "this attachment"}.`);
-      return;
-    }
-
-    const fallbacks: string[] = [];
-    if (guid && guid !== primaryIdentifier) fallbacks.push(guid);
-    if (pathFileName && pathFileName !== primaryIdentifier) fallbacks.push(pathFileName);
-    if (path && path !== primaryIdentifier) fallbacks.push(path);
-    if (originalName && originalName !== primaryIdentifier) fallbacks.push(originalName);
-
-    // If primary has no extension, but originalName does, add candidate with extension
-    if (!primaryIdentifier.includes(".") && originalName.includes(".")) {
-      const ext = originalName.split(".").pop();
-      if (ext) fallbacks.push(`${primaryIdentifier}.${ext}`);
-    }
-
     setDownloadingFileKeys((prev) => ({ ...prev, [fileKey]: true }));
     try {
-      await downloadUploadedFile(primaryIdentifier, originalName || primaryIdentifier, fallbacks);
-      toast.success(`Downloaded ${originalName || primaryIdentifier}.`);
+      await downloadAttachmentDocument(file);
+      toast.success(`Downloaded ${originalName || file.fileNameGUID || "attachment"}.`);
     } catch (error) {
       console.error("Failed to download attachment:", error);
       toast.error(error instanceof Error ? error.message : `Unable to download ${originalName || "attachment"}.`);
@@ -1109,32 +1085,39 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         .filter((id) => Number.isInteger(id) && id > 0)
       : req.ccUserIds;
 
-    // Map AttachmentDetails
+    // Map AttachmentDetails / SupportingDocuments
     const rawAtts = Array.isArray(jsonRecord.AttachmentDetails)
       ? jsonRecord.AttachmentDetails
       : Array.isArray(jsonRecord.Attachments)
         ? jsonRecord.Attachments
-        : null;
+        : Array.isArray(jsonRecord.SupportingDocuments)
+          ? jsonRecord.SupportingDocuments
+          : Array.isArray(jsonRecord.supportingDocuments)
+            ? jsonRecord.supportingDocuments
+            : Array.isArray(jsonRecord.attachments)
+              ? jsonRecord.attachments
+              : null;
 
     let mappedAttachments = req.attachments;
     if (rawAtts) {
       mappedAttachments = rawAtts.map((att: Record<string, unknown>, idx: number) => {
-        const rawPath = String(att.AttachmentPath ?? att.Path ?? att.Url ?? "");
+        const rawPath = String(att.AttachmentPath ?? att.attachmentPath ?? att.Path ?? att.path ?? att.Url ?? att.url ?? att.fileUrl ?? "");
         const pathFileName = rawPath ? rawPath.split(/[/\\]/).pop() || "" : "";
-        const rawGuid = String(att.AttachmentNameGUID ?? att.fileNameGUID ?? att.FileNameGUID ?? "");
+        const rawGuid = String(att.AttachmentNameGUID ?? att.attachmentNameGUID ?? att.fileNameGUID ?? att.FileNameGUID ?? att.FileGUID ?? att.fileGUID ?? att.GUID ?? att.guid ?? "");
         const fileNameGUID = rawGuid || pathFileName;
-        const name = String(att.OriginalAttachmentName ?? att.AttachmentName ?? att.Name ?? pathFileName ?? fileNameGUID ?? `Attachment-${idx + 1}`);
-        const size = att.AttachmentSize ?? att.Size ?? "0";
-        const type = String(att.AttachmentFileType ?? att.FileType ?? "");
+        const name = String(att.OriginalAttachmentName ?? att.originalAttachmentName ?? att.AttachmentName ?? att.attachmentName ?? att.Name ?? att.name ?? (pathFileName || fileNameGUID || `Attachment-${idx + 1}`));
+        const size = att.AttachmentSize ?? att.attachmentSize ?? att.Size ?? att.size ?? "0";
+        const type = String(att.AttachmentFileType ?? att.attachmentFileType ?? att.FileType ?? att.fileType ?? att.Type ?? att.type ?? "");
 
         return {
-          id: String(att.AttachmentID ?? `att-${idx}`),
+          id: String(att.AttachmentID ?? att.attachmentID ?? att.ID ?? `att-${idx}`),
           fileNameGUID,
           name,
           size: Number(String(size).replace(/[^0-9.]/g, "")) * 1024 || 0,
           type,
           url: rawPath,
           path: rawPath,
+          downloadUrl: rawPath,
         };
       });
     }
@@ -1144,14 +1127,17 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     const rawAllocated = jsonRecord.AllocatedAmount !== undefined ? jsonRecord.AllocatedAmount : req.allocatedAmount;
     const rawDesc = String(jsonRecord.Description ?? req.description ?? "");
 
-    const statusAttachments = jsonRecord.StatusAttachments !== undefined
-      ? mapActionAttachments(jsonRecord.StatusAttachments)
+    const rawStatusAtts = jsonRecord.StatusAttachments ?? jsonRecord.statusAttachments;
+    const rawClarifAtts = jsonRecord.ClarificationAttachments ?? jsonRecord.clarificationAttachments;
+    const rawReassignAtts = jsonRecord.ReassignmentAttachments ?? jsonRecord.reassignmentAttachments;
+    const statusAttachments = rawStatusAtts !== undefined
+      ? mapActionAttachments(rawStatusAtts)
       : req.statusAttachments;
-    const clarificationAttachments = jsonRecord.ClarificationAttachments !== undefined
-      ? mapActionAttachments(jsonRecord.ClarificationAttachments)
+    const clarificationAttachments = rawClarifAtts !== undefined
+      ? mapActionAttachments(rawClarifAtts)
       : req.clarificationAttachments;
-    const reassignmentAttachments = jsonRecord.ReassignmentAttachments !== undefined
-      ? mapActionAttachments(jsonRecord.ReassignmentAttachments)
+    const reassignmentAttachments = rawReassignAtts !== undefined
+      ? mapActionAttachments(rawReassignAtts)
       : req.reassignmentAttachments;
 
     const activeDecision = req.decision
@@ -1181,6 +1167,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       budgeted: String(jsonRecord.BudgetValue ?? req.budgeted ?? ""),
       isBudgeted: String(jsonRecord.BudgetValue ?? req.isBudgeted ?? ""),
       budgetedID: Number(jsonRecord.BudgetedID) || req.budgetedID,
+      budgetSegment: String(
+        (jsonRecord.budgetSegment !== undefined
+          ? jsonRecord.budgetSegment
+          : jsonRecord.BudgetSegment) ??
+        req.budgetSegment ??
+        ""
+      ).trim(),
       category: String(jsonRecord.RequestCategory ?? req.category ?? ""),
       type: String(jsonRecord.RequestCategory ?? req.type ?? ""),
       deadline: String(jsonRecord.DeadlineDate ?? req.deadline ?? ""),
@@ -1232,6 +1225,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       type: String(jsonRecord.RequestCategory ?? ""),
       amount: jsonRecord.ExpectedAmount,
       budgeted: String(jsonRecord.BudgetValue ?? ""),
+      budgetSegment: String(jsonRecord.budgetSegment ?? jsonRecord.BudgetSegment ?? "").trim(),
       budgetAllocated: jsonRecord.AllocatedAmount,
       amountBudgeted: jsonRecord.AllocatedAmount,
       version: parseVersionNumber(prevItem.VersionNo),
@@ -2528,55 +2522,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 <span className="font-bold block mb-1">
                   {effectiveItem.decision.type === "Approved" ? "Supporting Approval Documents:" : "Supporting Rejection Documents:"}
                 </span>
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {effectiveItem.decision.files.map((file: SupportingDocument, idx: number) => {
-                    const fileKey = file.id || file.fileNameGUID || `decision-file-${idx}`;
-                    const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                    return (
-                      <div
-                        key={fileKey}
-                        className={`flex items-center justify-between p-1.5 rounded bg-white border text-xs shadow-2xs ${effectiveItem.decision?.type === "Approved" ? "border-emerald-200" : "border-rose-200"
-                          }`}
-                      >
-                        <div
-                          className="flex items-center gap-2 min-w-0 cursor-pointer group flex-1"
-                          onClick={() => !isDownloading && handleDownloadAttachment(file, idx)}
-                          title={`Click to download ${file.name}`}
-                        >
-                          <i className={`fa-regular fa-file-lines shrink-0 ${effectiveItem.decision?.type === "Approved" ? "text-emerald-600" : "text-rose-600"
-                            }`}></i>
-                          <div className="min-w-0 flex-1">
-                            <span className="truncate font-medium text-slate-800 block group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                              {file.name}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              {((file.size || 0) / 1024).toFixed(1)} KB
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isDownloading}
-                          onClick={() => handleDownloadAttachment(file, idx)}
-                          className="px-2 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                          title={`Download ${file.name}`}
-                        >
-                          {isDownloading ? (
-                            <>
-                              <i className="fa-solid fa-circle-notch fa-spin text-[10px]"></i>
-                              <span className="text-[10px]">Downloading...</span>
-                            </>
-                          ) : (
-                            <>
-                              <i className="fa-solid fa-download text-[10px]"></i>
-                              <span className="text-[10px]">Download</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                <AttachmentItemList
+                  files={effectiveItem.decision.files}
+                  keyPrefix="decision-file"
+                  downloadingFileKeys={downloadingFileKeys}
+                  onPreview={handlePreviewAttachment}
+                  onDownload={handleDownloadAttachment}
+                  variant={effectiveItem.decision.type === "Approved" ? "decision-approved" : "decision-rejected"}
+                />
               </div>
             )}
           </div>
@@ -2593,7 +2546,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
             </div>
             <div className="mt-1 text-slate-200 bg-slate-800/80 p-2 rounded border border-slate-600/60 leading-relaxed">
               <span className="font-bold text-white">Mandatory Withdrawal Reason:</span> "
-              {effectiveItem.withdrawReason || req.withdrawReason || "—"}"
+              {effectiveItem.withdrawReason || req.withdrawReason || req.StatusReason || "—"}"
             </div>
           </div>
         )}
@@ -2769,6 +2722,15 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                 </div>
               </div>
 
+              {Boolean(effectiveItem.budgetSegment?.trim()) && (
+                <div className="pt-2 border-t border-slate-200/70 text-xs">
+                  <span className="font-bold text-slate-600 block mb-0.5">Budget Segment:</span>
+                  <div className="p-2 rounded bg-white border border-slate-200/80 text-slate-700 leading-relaxed">
+                    {effectiveItem.budgetSegment}
+                  </div>
+                </div>
+              )}
+
               {isOverBudget && (
                 <div className="pt-2 border-t border-slate-200/70 text-xs">
                   <span className="font-bold text-slate-600 block mb-0.5">Extra Expense Justification:</span>
@@ -2793,66 +2755,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
               </div>
 
               {effectiveItem.attachments && effectiveItem.attachments.length > 0 ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {effectiveItem.attachments.map((file: SupportingDocument, idx: number) => {
-                    const fileKey = file.id || file.fileNameGUID || `file-${idx}`;
-                    const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                    return (
-                      <div
-                        key={fileKey}
-                        className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 transition text-xs"
-                      >
-                        <div
-                          className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer group"
-                          onClick={() => !isDownloading && handleDownloadAttachment(file, idx)}
-                          title={`Click to download ${file.name}`}
-                        >
-                          <div className="w-7 h-7 rounded bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs flex-shrink-0 group-hover:bg-blue-100 transition">
-                            <i className="fa-regular fa-file-lines"></i>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-800 truncate text-xs group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                              {file.name}
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {((file.size || 0) / 1024).toFixed(1)} KB
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                          <button
-                            type="button"
-                            onClick={() => handlePreviewAttachment(file)}
-                            className="px-2 py-1 text-[11px] font-medium text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 rounded border border-emerald-200 flex items-center gap-1 transition cursor-pointer"
-                            title={`Preview ${file.name}`}
-                          >
-                            <Eye size={13} />
-                            <span>Preview</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isDownloading}
-                            onClick={() => handleDownloadAttachment(file, idx)}
-                            className="px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                            title={`Download ${file.name}`}
-                          >
-                            {isDownloading ? (
-                              <>
-                                <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                <span>Downloading...</span>
-                              </>
-                            ) : (
-                              <>
-                                <i className="fa-solid fa-download"></i>
-                                <span>Download</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <AttachmentItemList
+                  files={effectiveItem.attachments}
+                  keyPrefix="supporting-file"
+                  downloadingFileKeys={downloadingFileKeys}
+                  onPreview={handlePreviewAttachment}
+                  onDownload={handleDownloadAttachment}
+                  variant="supporting"
+                />
               ) : (
                 <div className="p-3 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
                   No supporting attachments uploaded for this request.
@@ -2886,47 +2796,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
                               Attachments:
                             </span>
-                            <div className="grid gap-1 sm:grid-cols-2">
-                              {eventAtts.map((file: SupportingDocument, aIdx: number) => {
-                                const fileKey = file.id || file.fileNameGUID || `clarif-att-${idx}-${aIdx}`;
-                                const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                                return (
-                                  <div
-                                    key={fileKey}
-                                    className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
-                                  >
-                                    <div
-                                      className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                      onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                      title={`Click to download ${file.name}`}
-                                    >
-                                      <i className="fa-regular fa-file text-amber-600 shrink-0"></i>
-                                      <div className="min-w-0 flex-1">
-                                        <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                          {file.name}
-                                        </span>
-                                        <span className="text-[9px] text-slate-400 font-mono">
-                                          {((file.size || 0) / 1024).toFixed(1)} KB
-                                        </span>
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      disabled={isDownloading}
-                                      onClick={() => handleDownloadAttachment(file, aIdx)}
-                                      className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                      title={`Download ${file.name}`}
-                                    >
-                                      {isDownloading ? (
-                                        <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                      ) : (
-                                        <i className="fa-solid fa-download"></i>
-                                      )}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                            <AttachmentItemList
+                              files={eventAtts}
+                              keyPrefix={`clarif-att-${idx}`}
+                              downloadingFileKeys={downloadingFileKeys}
+                              onPreview={handlePreviewAttachment}
+                              onDownload={handleDownloadAttachment}
+                              variant="clarification"
+                            />
                           </div>
                         )}
                       </div>
@@ -2937,47 +2814,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
                         Clarification Attachments:
                       </span>
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {effectiveItem.clarificationAttachments.map((file: SupportingDocument, aIdx: number) => {
-                          const fileKey = file.id || file.fileNameGUID || `clarif-top-att-${aIdx}`;
-                          const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                          return (
-                            <div
-                              key={fileKey}
-                              className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
-                            >
-                              <div
-                                className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                title={`Click to download ${file.name}`}
-                              >
-                                <i className="fa-regular fa-file text-amber-600 shrink-0"></i>
-                                <div className="min-w-0 flex-1">
-                                  <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                    {file.name}
-                                  </span>
-                                  <span className="text-[9px] text-slate-400 font-mono">
-                                    {((file.size || 0) / 1024).toFixed(1)} KB
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isDownloading}
-                                onClick={() => handleDownloadAttachment(file, aIdx)}
-                                className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                title={`Download ${file.name}`}
-                              >
-                                {isDownloading ? (
-                                  <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                ) : (
-                                  <i className="fa-solid fa-download"></i>
-                                )}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <AttachmentItemList
+                        files={effectiveItem.clarificationAttachments}
+                        keyPrefix="clarif-top-att"
+                        downloadingFileKeys={downloadingFileKeys}
+                        onPreview={handlePreviewAttachment}
+                        onDownload={handleDownloadAttachment}
+                        variant="clarification"
+                      />
                     </div>
                   )}
                 </div>
@@ -3019,47 +2863,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
                               Attachments:
                             </span>
-                            <div className="grid gap-1 sm:grid-cols-2">
-                              {rAtts.map((file: SupportingDocument, aIdx: number) => {
-                                const fileKey = file.id || file.fileNameGUID || `reassign-att-${idx}-${aIdx}`;
-                                const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                                return (
-                                  <div
-                                    key={fileKey}
-                                    className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
-                                  >
-                                    <div
-                                      className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                      onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                      title={`Click to download ${file.name}`}
-                                    >
-                                      <i className="fa-regular fa-file text-indigo-600 shrink-0"></i>
-                                      <div className="min-w-0 flex-1">
-                                        <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                          {file.name}
-                                        </span>
-                                        <span className="text-[9px] text-slate-400 font-mono">
-                                          {((file.size || 0) / 1024).toFixed(1)} KB
-                                        </span>
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      disabled={isDownloading}
-                                      onClick={() => handleDownloadAttachment(file, aIdx)}
-                                      className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                      title={`Download ${file.name}`}
-                                    >
-                                      {isDownloading ? (
-                                        <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                      ) : (
-                                        <i className="fa-solid fa-download"></i>
-                                      )}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                            <AttachmentItemList
+                              files={rAtts}
+                              keyPrefix={`reassign-att-${idx}`}
+                              downloadingFileKeys={downloadingFileKeys}
+                              onPreview={handlePreviewAttachment}
+                              onDownload={handleDownloadAttachment}
+                              variant="reassignment"
+                            />
                           </div>
                         )}
                       </div>
@@ -3070,47 +2881,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                       <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block mb-1">
                         Reassignment Attachments:
                       </span>
-                      <div className="grid gap-1 sm:grid-cols-2">
-                        {effectiveItem.reassignmentAttachments.map((file: SupportingDocument, aIdx: number) => {
-                          const fileKey = file.id || file.fileNameGUID || `reassign-top-att-${aIdx}`;
-                          const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                          return (
-                            <div
-                              key={fileKey}
-                              className="flex items-center justify-between p-1.5 rounded bg-slate-50 border border-slate-200 text-xs"
-                            >
-                              <div
-                                className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                title={`Click to download ${file.name}`}
-                              >
-                                <i className="fa-regular fa-file text-indigo-600 shrink-0"></i>
-                                <div className="min-w-0 flex-1">
-                                  <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                    {file.name}
-                                  </span>
-                                  <span className="text-[9px] text-slate-400 font-mono">
-                                    {((file.size || 0) / 1024).toFixed(1)} KB
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={isDownloading}
-                                onClick={() => handleDownloadAttachment(file, aIdx)}
-                                className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                title={`Download ${file.name}`}
-                              >
-                                {isDownloading ? (
-                                  <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                ) : (
-                                  <i className="fa-solid fa-download"></i>
-                                )}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <AttachmentItemList
+                        files={effectiveItem.reassignmentAttachments}
+                        keyPrefix="reassign-top-att"
+                        downloadingFileKeys={downloadingFileKeys}
+                        onPreview={handlePreviewAttachment}
+                        onDownload={handleDownloadAttachment}
+                        variant="reassignment"
+                      />
                     </div>
                   )}
                 </div>
@@ -3611,47 +3389,14 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide block">
                                     Action Attachments:
                                   </span>
-                                  <div className="grid gap-1 sm:grid-cols-2">
-                                    {event.attachments.map((file: SupportingDocument, aIdx: number) => {
-                                      const fileKey = file.id || file.fileNameGUID || `timeline-file-${idx}-${aIdx}`;
-                                      const isDownloading = Boolean(downloadingFileKeys[fileKey]);
-                                      return (
-                                        <div
-                                          key={fileKey}
-                                          className="flex items-center justify-between p-1.5 rounded bg-white border border-slate-200 text-xs shadow-2xs"
-                                        >
-                                          <div
-                                            className="flex items-center gap-1.5 min-w-0 cursor-pointer group flex-1"
-                                            onClick={() => !isDownloading && handleDownloadAttachment(file, aIdx)}
-                                            title={`Click to download ${file.name}`}
-                                          >
-                                            <i className="fa-regular fa-file text-slate-500 shrink-0"></i>
-                                            <div className="min-w-0 flex-1">
-                                              <span className="truncate font-medium text-slate-800 block text-[11px] group-hover:text-blue-600 transition underline-offset-2 group-hover:underline">
-                                                {file.name}
-                                              </span>
-                                              <span className="text-[9px] text-slate-400 font-mono">
-                                                {((file.size || 0) / 1024).toFixed(1)} KB
-                                              </span>
-                                            </div>
-                                          </div>
-                                          <button
-                                            type="button"
-                                            disabled={isDownloading}
-                                            onClick={() => handleDownloadAttachment(file, aIdx)}
-                                            className="px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 rounded border border-blue-200 cursor-pointer flex-shrink-0 ml-1.5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 transition"
-                                            title={`Download ${file.name}`}
-                                          >
-                                            {isDownloading ? (
-                                              <i className="fa-solid fa-circle-notch fa-spin"></i>
-                                            ) : (
-                                              <i className="fa-solid fa-download"></i>
-                                            )}
-                                          </button>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
+                                  <AttachmentItemList
+                                    files={event.attachments}
+                                    keyPrefix={`timeline-file-${idx}`}
+                                    downloadingFileKeys={downloadingFileKeys}
+                                    onPreview={handlePreviewAttachment}
+                                    onDownload={handleDownloadAttachment}
+                                    variant="timeline"
+                                  />
                                 </div>
                               )}
                             </li>
@@ -4064,7 +3809,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-slate-100 shrink-0">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <i className="fa-solid fa-user-gear text-indigo-600"></i> Re-assign to Other Approver (Max 2 Allowed)
+                <i className="fa-solid fa-user-gear text-indigo-600"></i> Re-assign to Other Approver (Max 3 Allowed)
               </h3>
               <button
                 onClick={() => setModalType(null)}
@@ -4340,7 +4085,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
         </div>
       )}
       {/* Supporting Document Preview Modal */}
-      <FilePreviewModal
+      <AttachmentPreviewModal
         file={previewDoc}
         onClose={() => setPreviewDoc(null)}
       />

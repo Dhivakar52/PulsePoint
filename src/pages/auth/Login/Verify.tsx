@@ -190,7 +190,7 @@ export default function Verify({ setUserRole }: VerifyProps) {
     } catch {
       // Ignore storage failures
     }
-    navigate("/");
+    navigate("/login");
   };
 
   return (

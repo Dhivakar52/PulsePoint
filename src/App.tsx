@@ -4,6 +4,7 @@ import Layout from './layout/Layout';
 import Login from './pages/auth/Login/LoginPage';
 import CreateAccount from './pages/auth/Login/CreateAccount';
 import Verify from './pages/auth/Login/Verify';
+import LoginOtpPage from './pages/auth/Login/LoginOtpPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import PageLoader from './components/PageLoader';
@@ -88,10 +89,15 @@ const App: React.FC = () => {
         <Routes>
           {/* Public auth routes */}
           <Route path="/" element={<Login setUserRole={setUserRole} />} />
+          <Route path="/login" element={<Login setUserRole={setUserRole} />} />
           <Route path="/create-account" element={<CreateAccount />} />
           <Route
             path="/verify-account"
             element={<Verify setUserRole={setUserRole} />}
+          />
+          <Route
+            path="/login-otp"
+            element={<LoginOtpPage setUserRole={setUserRole} />}
           />
 
           {/* Protected routes wrapped in Layout with Suspense */}

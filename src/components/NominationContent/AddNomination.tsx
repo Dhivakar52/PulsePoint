@@ -2,14 +2,17 @@ import * as Label from "@radix-ui/react-label";
 import * as Select from "@radix-ui/react-select";
 import { useState, type ChangeEvent } from "react";
 import { Outlet } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download, Eye } from "lucide-react";
 import type { SupportingDocument } from "@/dataTypes/nomination";
-import { downloadUploadedFile, uploadFiles } from "@/services/servicesApi";
+import { uploadFiles } from "@/services/servicesApi";
 import { toast } from "@/components/ui/sonner";
+import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
+import { canPreviewAttachment, downloadAttachmentDocument } from "@/lib/attachmentUtils";
 
 export default function AddNomination() {
   const [uploadedFiles, setUploadedFiles] = useState<SupportingDocument[]>([]);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<SupportingDocument | null>(null);
   const [referrals, setReferrals] = useState([
     "sathishkumar312@srm.com",
     "kumaran@srm.com",
@@ -46,6 +49,7 @@ export default function AddNomination() {
           size: uploadedFile.fileSize || selectedFile.size,
           type: uploadedFile.fileType || selectedFile.type || "application/octet-stream",
           url: uploadedFile.fileUrl,
+          rawFile: selectedFile,
         },
       ]);
       toast.success(`${selectedFile.name} uploaded successfully.`);
@@ -189,23 +193,37 @@ export default function AddNomination() {
           onChange={handleFileUpload}
           className="mt-1 border-1 p-3 rounded-sm"
         />
-        {uploadedFiles.map((file) => (
-          <div key={file.fileNameGUID} className="mt-2 flex items-center justify-between gap-2 text-sm">
+        {uploadedFiles.map((file, idx) => (
+          <div key={file.fileNameGUID || `${file.name}-${idx}`} className="mt-2 flex items-center justify-between gap-2 text-sm">
             <span className="truncate">{file.name}</span>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!file.fileNameGUID) return;
-                try {
-                  await downloadUploadedFile(file.fileNameGUID, file.name);
-                } catch (error) {
-                  toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
-                }
-              }}
-              className="shrink-0 text-blue-600 hover:text-blue-800"
-            >
-              Download
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {canPreviewAttachment(file) && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(file)}
+                  className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                  title={`Preview ${file.name}`}
+                >
+                  <Eye size={14} />
+                  <span>Preview</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await downloadAttachmentDocument(file);
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : `Unable to download ${file.name}.`);
+                  }
+                }}
+                className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 cursor-pointer"
+                title={`Download ${file.name}`}
+              >
+                <Download size={14} />
+                <span>Download</span>
+              </button>
+            </div>
           </div>
         ))}
       </div>
@@ -277,6 +295,11 @@ export default function AddNomination() {
     </form>
 
     <Outlet />
+
+    <AttachmentPreviewModal
+      file={previewDoc}
+      onClose={() => setPreviewDoc(null)}
+    />
 
        </div>
     </>

@@ -149,6 +149,7 @@ export interface NominationVersion {
   budgetAllocated?: number | string;
   budgeted?: string;
   isBudgeted?: string;
+  budgetSegment?: string;
   extraReason?: string;
   reasonForExtraExpense?: string;
   attachments?: SupportingDocument[];
@@ -206,6 +207,7 @@ export interface Nomination {
   isBudgeted?: string;
   budgeted?: string;
   budgetedID?: number;
+  budgetSegment?: string;
   extraReason?: string;
   reasonForExtraExpense?: string;
   approverName?: string;
