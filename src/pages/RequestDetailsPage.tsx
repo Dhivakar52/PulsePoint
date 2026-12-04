@@ -1589,6 +1589,17 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Back navigation target derived directly from route mode/path
   const navSource = useMemo<{ page: string; label: string; url: string }>(() => {
     if (
+      mode === "approvals" ||
+      location.pathname.startsWith("/approvals") ||
+      location.pathname.startsWith("/approval")
+    ) {
+      return {
+        page: "approvals",
+        label: "Approvals",
+        url: "/approvals",
+      };
+    }
+    if (
       mode === "my-requests" ||
       location.pathname.startsWith("/my-request") ||
       location.pathname.startsWith("/my-nominations")

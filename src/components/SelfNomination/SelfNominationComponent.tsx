@@ -1023,9 +1023,9 @@ export default function SelfNominationComponent() {
         const isDuplicateUser =
           resolvedUserId > 0
             ? activeCcUsers.some((user) => Number(user.UserID) === resolvedUserId) ||
-              newEntries.some((entry) => Number(entry.UserID) === resolvedUserId)
+            newEntries.some((entry) => Number(entry.UserID) === resolvedUserId)
             : activeCcUsers.some((user) => user.Email.toLowerCase() === email) ||
-              newEntries.some((entry) => entry.Email.toLowerCase() === email);
+            newEntries.some((entry) => entry.Email.toLowerCase() === email);
 
         if (isDuplicateUser) {
           const duplicateMsg = 'This user has already been added to Info.';
@@ -1055,8 +1055,8 @@ export default function SelfNominationComponent() {
         return entry.UserID > 0
           ? !latestCcUsersRef.current.some((u) => Number(u.UserID) === entry.UserID)
           : !latestCcUsersRef.current.some(
-              (u) => u.Email.toLowerCase() === entry.Email.toLowerCase()
-            );
+            (u) => u.Email.toLowerCase() === entry.Email.toLowerCase()
+          );
       });
 
       if (acceptedEntries.length > 0) {
@@ -1605,9 +1605,9 @@ export default function SelfNominationComponent() {
           const seenEmails = new Set<string>();
           const candidateEmails = isModifyRequest
             ? [
-                ...ccUsers.filter((user) => user.isExisting).map((user) => user.Email),
-                ...ccEmails,
-              ]
+              ...ccUsers.filter((user) => user.isExisting).map((user) => user.Email),
+              ...ccEmails,
+            ]
             : ccEmails;
 
           return candidateEmails.reduce<SaveRequestModel['RequestCC']>((acc, email) => {
@@ -1977,11 +1977,10 @@ export default function SelfNominationComponent() {
                 return (
                   <span
                     key={eml}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border ${
-                      isLockedExistingCc
-                        ? 'bg-slate-100 text-slate-700 border-slate-300'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    }`}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border ${isLockedExistingCc
+                      ? 'bg-slate-100 text-slate-700 border-slate-300'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
                     title={isLockedExistingCc ? 'Existing Info (CC) user cannot be removed' : undefined}
                   >
                     <span>{eml}</span>
