@@ -37,6 +37,10 @@ import { getStatusConfig } from "@/config/status.config";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "lucide-react";
 
+const MAX_REQUEST_MODIFICATIONS = 3;
+const FINAL_MODIFICATION_WARNING_MESSAGE =
+  "You have only 1 time left to modify this request. After this modification, the Modify Request option will be disabled.";
+
 // Format currency in INR
 function fmtINR(val: unknown): string {
   const num = Number(val) || 0;
@@ -558,6 +562,20 @@ const getApiArray = (record: RequestApiRecord, ...keys: string[]): unknown[] => 
   return Array.isArray(value) ? value : [];
 };
 
+const getPrioritizedApiString = (
+  record: RequestApiRecord,
+  ...keys: string[]
+): string => {
+  for (const key of keys) {
+    const value = getApiValue(record, key);
+    if (value !== undefined && value !== null) {
+      const trimmed = String(value).trim();
+      if (trimmed !== "") return trimmed;
+    }
+  }
+  return "";
+};
+
 const getRequestLogRecords = (data: unknown): RequestApiRecord[] => {
   let value = data;
   for (let depth = 0; depth < 6; depth += 1) {
@@ -753,23 +771,52 @@ function mapRequestDetails(response: unknown, requestId: number): Nomination | n
     })
     .filter((item) => item.text.trim() !== "");
 
-  const reassignmentRecords = getApiArray(root, "RessignmentDetails", "ReassignmentDetails")
+  const rawReassignmentItems = (() => {
+    const candidates = requestRecord !== root ? [root, requestRecord] : [root];
+    for (const source of candidates) {
+      const primary = getApiArray(source, "RessignmentDetails");
+      if (primary.length > 0) return primary;
+      const fallback = getApiArray(source, "ReassignmentDetails");
+      if (fallback.length > 0) return fallback;
+    }
+    return [];
+  })();
+
+  const reassignmentRecords: ReassignmentItem[] = rawReassignmentItems
     .filter((item): item is RequestApiRecord => typeof item === "object" && item !== null && !Array.isArray(item))
     .map((item) => {
       const itemAtts = mapActionAttachments(getApiValue(item, "ReassignmentAttachments", "reassignmentAttachments"));
+      const assignedById = Number(getApiValue(item, "AssignedByID")) || undefined;
+      const assignedToId = Number(getApiValue(item, "AssignedToID")) || undefined;
+      const fromName = getPrioritizedApiString(item, "AssignedByName", "AssignedBy") || "—";
+      const toName = getPrioritizedApiString(item, "AssignedToName", "AssignedTo") || "—";
+      const assignedAt = getPrioritizedApiString(item, "AssignedAt");
+      const oldNumber = getPrioritizedApiString(item, "OldRequestNo");
+      const newNumber = getPrioritizedApiString(item, "NewRequestNo");
+      const reason = getPrioritizedApiString(item, "ReassignedReason", "StatusReason");
       return {
-        at: String(getApiValue(item, "AssignedAt") ?? ""),
-        fromName: String(getApiValue(item, "AssignedBy") ?? "—"),
-        fromEmail: String(getApiValue(item, "AssignedByEmail") ?? ""),
-        toName: String(getApiValue(item, "AssignedTo") ?? "—"),
-        toEmail: String(getApiValue(item, "AssignedToEmail") ?? ""),
-        oldNumber: String(getApiValue(item, "OldRequestNo") ?? ""),
-        newNumber: String(getApiValue(item, "NewRequestNo") ?? ""),
-        reason: String(getApiValue(item, "ReassignedReason", "StatusReason") ?? ""),
+        at: assignedAt,
+        assignedById,
+        fromName,
+        fromEmail: getPrioritizedApiString(item, "AssignedByEmail"),
+        assignedToId,
+        toName,
+        toEmail: getPrioritizedApiString(item, "AssignedToEmail"),
+        oldNumber,
+        newNumber,
+        reason,
         files: itemAtts.length > 0 ? itemAtts : reassignmentAttachments,
         attachments: itemAtts.length > 0 ? itemAtts : reassignmentAttachments,
       };
-    });
+    })
+    .filter((item) => Boolean(
+      item.fromName !== "—" ||
+      item.toName !== "—" ||
+      item.at !== "" ||
+      item.reason !== "" ||
+      item.oldNumber !== "" ||
+      item.newNumber !== ""
+    ));
 
   // Base request supporting documents only - NOT substituted for action-specific attachments
   const rawAttachmentRecords = [
@@ -1012,6 +1059,7 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   const [req, setReq] = useState<Nomination | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isRequestLogLoading, setIsRequestLogLoading] = useState(false);
+  const [acknowledgedFinalModifyKey, setAcknowledgedFinalModifyKey] = useState<string | null>(null);
   const isMountedRef = useRef(false);
   const refreshRequestComments = useCallback(async (requestId: number) => {
     const response = await fetchRequestComments({ requestID: requestId });
@@ -1786,7 +1834,13 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
   // Active record for the selected version
   const effectiveItem = activeData || req;
   const modificationCount = req.modificationCount;
-  const canModifyRequest = modificationCount !== undefined && modificationCount < 3;
+  const canModifyRequest =
+    modificationCount !== undefined && modificationCount < MAX_REQUEST_MODIFICATIONS;
+  const modifyActionButtonClass = `inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold transition shadow-2xs ${
+    canModifyRequest
+      ? "hover:bg-blue-700 cursor-pointer"
+      : "opacity-50 cursor-not-allowed"
+  }`;
   const requestComments = req.comments || effectiveItem.comments || [];
   const commentTree = buildCommentTree(requestComments);
   const totalCommentCount = countCommentTree(commentTree);
@@ -1841,6 +1895,8 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.APPROVER;
   const isCcUserRole =
     participantRoleId === REQUEST_PARTICIPANT_ROLE_IDS.CC_USER;
+  const isMyRequestRoute =
+    mode === "my-requests" || location.pathname.startsWith("/my-request");
 
   const ccEmailSet = new Set(
     (effectiveItem.ccEmail || req.ccEmail || "")
@@ -2475,8 +2531,27 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
       toast.error("Unable to verify the modification limit. Please refresh and try again.");
       return;
     }
-    if (modificationCount >= 3) {
-      toast.error("This request has reached the maximum of 3 modification attempts.");
+    const remainingModifications = MAX_REQUEST_MODIFICATIONS - modificationCount;
+    if (remainingModifications <= 0) {
+      if (isMyRequestRoute) {
+        toast.warning(
+          `This request has reached the maximum of ${MAX_REQUEST_MODIFICATIONS} modification attempts.`
+        );
+      } else {
+        toast.error(
+          `This request has reached the maximum of ${MAX_REQUEST_MODIFICATIONS} modification attempts.`
+        );
+      }
+      return;
+    }
+    const finalModifyKey = `${req.RequestID || req.id}-${modificationCount}`;
+    if (
+      isMyRequestRoute &&
+      remainingModifications === 1 &&
+      acknowledgedFinalModifyKey !== finalModifyKey
+    ) {
+      setAcknowledgedFinalModifyKey(finalModifyKey);
+      toast.warning(FINAL_MODIFICATION_WARNING_MESSAGE);
       return;
     }
 
@@ -3048,19 +3123,41 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                     const rAtts = r.attachments || r.files || [];
                     return (
                       <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
-                        <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
-                          <span>{fmtDateTime(r.at)}</span>
-                          {(r.oldNumber || r.newNumber) && (
-                            <span className="font-bold text-slate-700">
-                              {r.oldNumber} → {r.newNumber}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-slate-800 font-medium">
-                          <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
-                          <i className="fa-solid fa-arrow-right text-[10px] text-slate-400 mx-1.5"></i>
-                          <span className="text-slate-500">To:</span> <b>{r.toName}</b>
-                        </div>
+                        {isMyRequestRoute ? (
+                          <div className="space-y-1">
+                            {(r.oldNumber || r.newNumber) && (
+                              <div className="flex items-center justify-end text-slate-700 font-mono text-[10px] font-bold">
+                                {r.oldNumber} → {r.newNumber}
+                              </div>
+                            )}
+                            <div className="text-slate-800 font-medium">
+                              <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
+                            </div>
+                            <div className="text-slate-800 font-medium">
+                              <span className="text-slate-500">To:</span> <b>{r.toName}</b>
+                            </div>
+                            <div className="text-slate-600 text-[11px]">
+                              <span className="text-slate-500 font-medium">Assigned At:</span>{" "}
+                              <span className="font-mono text-slate-700">{fmtDateTime(r.at)}</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between text-slate-500 font-mono text-[10px] mb-1">
+                              <span>{fmtDateTime(r.at)}</span>
+                              {(r.oldNumber || r.newNumber) && (
+                                <span className="font-bold text-slate-700">
+                                  {r.oldNumber} → {r.newNumber}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-slate-800 font-medium">
+                              <span className="text-slate-500">From:</span> <b>{r.fromName}</b>
+                              <i className="fa-solid fa-arrow-right text-[10px] text-slate-400 mx-1.5"></i>
+                              <span className="text-slate-500">To:</span> <b>{r.toName}</b>
+                            </div>
+                          </>
+                        )}
                         {r.reason && <div className="text-slate-600 mt-1 italic">"{r.reason}"</div>}
                         {rAtts.length > 0 && (
                           <div className="mt-2 pt-1.5 border-t border-slate-100">
@@ -3505,9 +3602,10 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                         <button
                           type="button"
                           onClick={handleStartModify}
-                          disabled={!canModifyRequest}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                          <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/3)
+                          disabled={isMyRequestRoute ? false : !canModifyRequest}
+                          aria-disabled={!canModifyRequest}
+                          className={modifyActionButtonClass}>
+                          <i className="fa-solid fa-pen-to-square"></i> Modify Request ({modificationCount ?? "—"}/{MAX_REQUEST_MODIFICATIONS})
                         </button>
                         <button
                           type="button"
@@ -3528,11 +3626,12 @@ const RequestDetailsPage: React.FC<RequestDetailsPageProps> = ({ mode }) => {
                         <button
                           type="button"
                           onClick={handleStartModify}
-                          disabled={!canModifyRequest}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          disabled={isMyRequestRoute ? false : !canModifyRequest}
+                          aria-disabled={!canModifyRequest}
+                          className={modifyActionButtonClass}
                         >
                           <i className="fa-solid fa-arrow-up-from-bracket"></i> Edit &amp; Resubmit (v
-                          {(latestVersion || 1) + 1}) ({modificationCount ?? "—"}/3)
+                          {(latestVersion || 1) + 1}) ({modificationCount ?? "—"}/{MAX_REQUEST_MODIFICATIONS})
                         </button>
                         <button
                           type="button"

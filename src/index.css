@@ -40,7 +40,8 @@ td,
 }
 
 table td {
-  font-size: 13px;
+  font-size: 12px;
+  padding: 5px 10px !important;
 }
 
 table th {

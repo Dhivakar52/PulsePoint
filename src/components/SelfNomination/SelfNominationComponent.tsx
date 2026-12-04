@@ -100,8 +100,14 @@ export default function SelfNominationComponent() {
   void isSearchingSecondary;
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
-  const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number;RequestCCID?: number | null; }>>([]);
+  const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number; RequestCCID?: number | null; isExisting?: boolean }>>([]);
+  const [existingCcUserIds, setExistingCcUserIds] = useState<number[]>([]);
   const [customCcInput, setCustomCcInput] = useState('');
+  const latestToUserIdRef = useRef<number>(toUserID);
+  latestToUserIdRef.current = toUserID;
+  const latestCcUsersRef = useRef(ccUsers);
+  latestCcUsersRef.current = ccUsers;
+  const inFlightCcEmailsRef = useRef<Set<string>>(new Set());
   // 4. Request Title
   const [title, setTitle] = useState('');
   // 5. Request Details
@@ -322,9 +328,29 @@ export default function SelfNominationComponent() {
     const selectedUser = toSearchResults.find(
       (user) => user.Email.toLowerCase() === val.trim().toLowerCase()
     );
+    if (
+      selectedUser &&
+      selectedUser.UserID > 0 &&
+      ccUsers.some(
+        (cc) => Number(cc.UserID) > 0 && Number(cc.UserID) === Number(selectedUser.UserID)
+      )
+    ) {
+      const conflictMsg = 'User already added to Info cannot be selected as Primary Approver.';
+      setToUserID(0);
+      setIsToValid(false);
+      setErrors((prev) => ({ ...prev, to: conflictMsg }));
+      toast.error(conflictMsg);
+      return;
+    }
     setToUserID(selectedUser?.UserID || 0);
     setIsToValid(Boolean(selectedUser));
-    if (errors.to) setErrors((prev) => ({ ...prev, to: '' }));
+    if (errors.to || (errors.cc && errors.cc.toLowerCase().includes('primary approver'))) {
+      setErrors((prev) => ({
+        ...prev,
+        ...(prev.to ? { to: '' } : {}),
+        ...(prev.cc && prev.cc.toLowerCase().includes('primary approver') ? { cc: '' } : {}),
+      }));
+    }
   };
 
   // Debounced recipient search for To field
@@ -474,10 +500,20 @@ export default function SelfNominationComponent() {
     };
   }, [ccSearchText, group]);
 
-  // Filter approvers/users based on selected group (Dependent Dropdown logic)
+  // Filter CC suggestions by excluding Primary Approver and already-added CC users by UserID
+  const excludedCcUserIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (toUserID > 0) ids.add(Number(toUserID));
+    ccUsers.forEach((user) => {
+      const uid = Number(user.UserID);
+      if (Number.isInteger(uid) && uid > 0) ids.add(uid);
+    });
+    return ids;
+  }, [toUserID, ccUsers]);
+
   const filteredUsers = useMemo(() => {
-    return usersCCList;
-  }, [usersCCList]);
+    return usersCCList.filter((user) => !excludedCcUserIds.has(Number(user.UserID)));
+  }, [usersCCList, excludedCcUserIds]);
 
   // Load existing request data if in edit mode (via URL params :id)
   useEffect(() => {
@@ -498,6 +534,7 @@ export default function SelfNominationComponent() {
       setDeadline(getMinDeadlineDate(2));
       setCcEmails([]);
       setCcUsers([]);
+      setExistingCcUserIds([]);
       setCustomCcInput('');
       setTitle('');
       setDetails('');
@@ -769,19 +806,76 @@ export default function SelfNominationComponent() {
         const ccResponse =
           (root.CCDetails || root.ccDetails || root.RequestCC || root.requestCC || root.RequestCc || []) as unknown[];
         const ccItems = Array.isArray(ccResponse) ? ccResponse : [];
-        const ccEmailValues = ccItems
+        const rawCcValues = ccItems
           .map((item) => {
             if (!item || typeof item !== 'object') return null;
             const cc = item as Record<string, unknown>;
             const email = String(cc.Email ?? cc.email ?? cc.CCEmail ?? cc.ccEmail ?? '').trim();
             const userName = String(cc.UserName ?? cc.userName ?? cc.CCName ?? cc.ccName ?? '').trim();
             const emailMatch = userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ?? '';
-            return { email: email || emailMatch, userId: Number(cc.CCUserID ?? cc.UserID ?? cc.userID ?? 0) };
+            const resolvedEmail = email || emailMatch;
+            const resolvedUserId = Number(
+              cc.CCUserID ?? cc.ccUserID ?? cc.ccUserId ?? cc.UserID ?? cc.userID ?? cc.userId ?? 0
+            );
+            return resolvedEmail
+              ? {
+                email: resolvedEmail,
+                userId: Number.isInteger(resolvedUserId) && resolvedUserId > 0 ? resolvedUserId : 0,
+              }
+              : null;
           })
           .filter((item): item is { email: string; userId: number } => Boolean(item?.email));
 
-        setCcEmails(ccEmailValues.map((item) => item.email));
-        setCcUsers(ccEmailValues.map((item) => ({ Email: item.email, UserID: item.userId })));
+        const resolvedCcValues = await Promise.all(
+          rawCcValues.map(async (entry) => {
+            if (entry.userId > 0) return entry;
+            try {
+              const ccLookup = await fetchUsersCC({
+                searchText: entry.email,
+                pageNo: 1,
+                recordCount: 20,
+              });
+              const matched = parseApiResponse<Record<string, unknown>>(ccLookup).find((user) => {
+                const candidateEmail = String(user.Email ?? user.email ?? '').trim().toLowerCase();
+                return candidateEmail === entry.email.toLowerCase();
+              });
+              const matchedId = Number(matched?.UserID ?? matched?.userID ?? matched?.userId ?? 0);
+              return matchedId > 0 ? { ...entry, userId: matchedId } : entry;
+            } catch {
+              return entry;
+            }
+          })
+        );
+        if (!isMounted) return;
+
+        const dedupedCcValues: Array<{ email: string; userId: number }> = [];
+        const seenLoadedIds = new Set<number>();
+        const seenLoadedEmails = new Set<string>();
+        resolvedCcValues.forEach((entry) => {
+          const normalizedEmail = entry.email.toLowerCase();
+          if (entry.userId > 0) {
+            if (seenLoadedIds.has(entry.userId)) return;
+            seenLoadedIds.add(entry.userId);
+          } else {
+            if (seenLoadedEmails.has(normalizedEmail)) return;
+            seenLoadedEmails.add(normalizedEmail);
+          }
+          dedupedCcValues.push(entry);
+        });
+
+        setCcEmails(dedupedCcValues.map((item) => item.email));
+        setCcUsers(
+          dedupedCcValues.map((item) => ({
+            Email: item.email,
+            UserID: item.userId,
+            isExisting: true,
+          }))
+        );
+        setExistingCcUserIds(
+          dedupedCcValues
+            .map((item) => item.userId)
+            .filter((uid) => Number.isInteger(uid) && uid > 0)
+        );
 
         const attachmentResponse =
           (root.SupportingDocuments || root.supportingDocuments || root.Attachments || root.attachments || []) as unknown[];
@@ -822,117 +916,186 @@ export default function SelfNominationComponent() {
 
   // CC handlers
   const addCustomCc = async (valueToAdd?: string) => {
-  const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
-  if (!raw) return;
+    const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
+    if (!raw) return;
 
-  const parts = raw.split(/[,\s]+/).map(p => p.trim()).filter(Boolean);
+    const parts = raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
 
-  const newEntries: Array<{ Email: string; UserID: number }> = [];
-  const rejectedParts: string[] = [];
+    const newEntries: Array<{ Email: string; UserID: number; isExisting?: boolean }> = [];
+    const rejectedParts: string[] = [];
+    let ccValidationError = '';
 
-  for (const part of parts) {
-    const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
+    for (const part of parts) {
+      const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
 
-    if (!validation.isValid) {
-      rejectedParts.push(part);
-      toast.error(
-        validation.error || `"${part}" is not a valid email address.`
-      );
-      continue;
-    }
+      if (!validation.isValid) {
+        rejectedParts.push(part);
+        const errorMsg =
+          validation.error || `"${part}" is not a valid email address.`;
+        if (!ccValidationError) ccValidationError = errorMsg;
+        toast.error(errorMsg);
+        continue;
+      }
 
-    const email = validation.normalizedEmail;
+      const email = validation.normalizedEmail;
+      if (inFlightCcEmailsRef.current.has(email)) {
+        continue;
+      }
+      inFlightCcEmailsRef.current.add(email);
 
-    // Avoid duplicates
-    if (
-      ccEmails.some(e => e.toLowerCase() === email) ||
-      newEntries.some(e => e.Email.toLowerCase() === email)
-    ) {
-      continue;
-    }
-
-    // First check already fetched users
-    let matchedUser = usersCCList.find(
-      user => user.Email.toLowerCase() === email
-    );
-
-    // If not available, fetch by email
-    if (!matchedUser) {
       try {
-        const response = await fetchUsersCC({
-          searchText: email,
-          pageNo: 1,
-          recordCount: 100,
-        });
+        // Resolve UserID first from local lists or API so all checks compare by UserID
+        let matchedUser =
+          usersCCList.find((user) => user.Email.toLowerCase() === email) ??
+          toSearchResults.find((user) => user.Email.toLowerCase() === email);
 
-        const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
-          .map(user => {
-            const userName = String(
-              user.UserName ?? user.userName ?? user.Name ?? ''
-            ).trim();
+        if (!matchedUser) {
+          try {
+            const response = await fetchUsersCC({
+              searchText: email,
+              pageNo: 1,
+              recordCount: 100,
+            });
 
-            const emailFromName =
-              userName.match(/<([^>]+)>/)?.[1] ||
-              userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
-              '';
+            const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
+              .map((user) => {
+                const userName = String(
+                  user.UserName ?? user.userName ?? user.Name ?? ''
+                ).trim();
 
-            return {
-              UserID: Number(
-                user.UserID ?? user.userID ?? user.userId ?? 0
-              ),
-              UserName: userName,
-              Email: String(
-                user.Email ?? user.email ?? emailFromName
-              ).trim(),
-              TenantName: String(
-                user.TenantName ?? user.tenantName ?? ''
-              ),
-            };
-          })
-          .filter(user => user.UserID > 0 && user.Email);
+                const emailFromName =
+                  userName.match(/<([^>]+)>/)?.[1] ||
+                  userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
+                  '';
 
-        matchedUser = fetchedUsers.find(
-          user => user.Email.toLowerCase() === email
-        );
+                return {
+                  UserID: Number(
+                    user.UserID ?? user.userID ?? user.userId ?? 0
+                  ),
+                  UserName: userName,
+                  Email: String(
+                    user.Email ?? user.email ?? emailFromName
+                  ).trim(),
+                  TenantName: String(
+                    user.TenantName ?? user.tenantName ?? ''
+                  ),
+                };
+              })
+              .filter((user) => user.UserID > 0 && user.Email);
 
-        setUsersCCList(prev => {
-          const merged = [...prev];
+            matchedUser = fetchedUsers.find(
+              (user) => user.Email.toLowerCase() === email
+            );
 
-          fetchedUsers.forEach(user => {
-            if (!merged.some(x => x.UserID === user.UserID)) {
-              merged.push(user);
+            if (fetchedUsers.length > 0) {
+              setUsersCCList((prev) => {
+                const merged = [...prev];
+
+                fetchedUsers.forEach((user) => {
+                  if (!merged.some((x) => x.UserID === user.UserID)) {
+                    merged.push(user);
+                  }
+                });
+
+                return merged;
+              });
             }
-          });
+          } catch (error) {
+            console.error('Failed to fetch CC user:', error);
+          }
+        }
 
-          return merged;
+        const resolvedUserId = Number(matchedUser?.UserID || 0);
+        const activePrimaryApproverId = Number(latestToUserIdRef.current || 0);
+        const activeCcUsers = latestCcUsersRef.current;
+
+        if (
+          activePrimaryApproverId > 0 &&
+          resolvedUserId > 0 &&
+          resolvedUserId === activePrimaryApproverId
+        ) {
+          const conflictMsg = 'Primary Approver cannot be added to Info.';
+          if (!ccValidationError) ccValidationError = conflictMsg;
+          toast.error(conflictMsg);
+          continue;
+        }
+
+        const isDuplicateUser =
+          resolvedUserId > 0
+            ? activeCcUsers.some((user) => Number(user.UserID) === resolvedUserId) ||
+              newEntries.some((entry) => Number(entry.UserID) === resolvedUserId)
+            : activeCcUsers.some((user) => user.Email.toLowerCase() === email) ||
+              newEntries.some((entry) => entry.Email.toLowerCase() === email);
+
+        if (isDuplicateUser) {
+          const duplicateMsg = 'This user has already been added to Info.';
+          if (!ccValidationError) ccValidationError = duplicateMsg;
+          toast.error(duplicateMsg);
+          continue;
+        }
+
+        newEntries.push({
+          Email: email,
+          UserID: resolvedUserId,
+          isExisting: false,
         });
-      } catch (error) {
-        console.error('Failed to fetch CC user:', error);
+      } finally {
+        inFlightCcEmailsRef.current.delete(email);
       }
     }
 
-    // Both fetched user and manual email are accepted
-    newEntries.push({
-      Email: email,
-      UserID: matchedUser?.UserID || 0,
-    });
-  }
+    if (newEntries.length > 0) {
+      const acceptedEntries = newEntries.filter((entry) => {
+        if (
+          entry.UserID > 0 &&
+          Number(latestToUserIdRef.current || 0) === entry.UserID
+        ) {
+          return false;
+        }
+        return entry.UserID > 0
+          ? !latestCcUsersRef.current.some((u) => Number(u.UserID) === entry.UserID)
+          : !latestCcUsersRef.current.some(
+              (u) => u.Email.toLowerCase() === entry.Email.toLowerCase()
+            );
+      });
 
-  if (newEntries.length > 0) {
-    setCcEmails(prev => [
-      ...prev,
-      ...newEntries.map(item => item.Email),
-    ]);
+      if (acceptedEntries.length > 0) {
+        const nextCcUsers = [...latestCcUsersRef.current, ...acceptedEntries];
+        latestCcUsersRef.current = nextCcUsers;
+        setCcUsers((prev) => {
+          const merged = [...prev];
+          acceptedEntries.forEach((entry) => {
+            const exists =
+              entry.UserID > 0
+                ? merged.some((u) => Number(u.UserID) === entry.UserID)
+                : merged.some((u) => u.Email.toLowerCase() === entry.Email.toLowerCase());
+            if (!exists) merged.push(entry);
+          });
+          return merged;
+        });
+        setCcEmails((prev) => {
+          const merged = [...prev];
+          acceptedEntries.forEach((entry) => {
+            if (!merged.some((e) => e.toLowerCase() === entry.Email.toLowerCase())) {
+              merged.push(entry.Email);
+            }
+          });
+          return merged;
+        });
+      }
+    }
 
-    setCcUsers(prev => [...prev, ...newEntries]);
-  }
+    setCustomCcInput(rejectedParts.join(', '));
+    if (rejectedParts.length === 0) {
+      setCcSearchText('');
+    }
 
-  setCustomCcInput(rejectedParts.join(', '));
-
-  if (rejectedParts.length === 0) {
-    setErrors(prev => ({ ...prev, cc: '' }));
-  }
-};
+    if (ccValidationError) {
+      setErrors((prev) => ({ ...prev, cc: ccValidationError }));
+    } else if (rejectedParts.length === 0) {
+      setErrors((prev) => ({ ...prev, cc: '' }));
+    }
+  };
   // const addCustomCc = async (valueToAdd?: string) => {
   //   const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
   //   if (!raw) return;
@@ -1031,11 +1194,36 @@ export default function SelfNominationComponent() {
   //   }
   // };
 
-  const removeCcEmail = (emailToRemove: string) => {
-    setCcEmails(ccEmails.filter((e) => e !== emailToRemove));
-    setCcUsers((prev) =>
-      prev.filter((user) => user.Email.toLowerCase() !== emailToRemove.toLowerCase())
+  const existingCcUserIdSet = useMemo(() => {
+    return new Set<number>(existingCcUserIds);
+  }, [existingCcUserIds]);
+
+  const isExistingCcUser = (email: string): boolean => {
+    if (!isModifyMode) return false;
+    const normalized = email.trim().toLowerCase();
+    const matchedUser = ccUsers.find(
+      (user) => user.Email.trim().toLowerCase() === normalized
     );
+    if (!matchedUser) return false;
+    if (matchedUser.UserID > 0) {
+      return existingCcUserIdSet.has(matchedUser.UserID);
+    }
+    return Boolean(matchedUser.isExisting);
+  };
+
+  const removeCcEmail = (emailToRemove: string) => {
+    if (isExistingCcUser(emailToRemove)) {
+      toast.info('Existing Info (CC) users cannot be removed while editing a request.');
+      return;
+    }
+    setCcEmails((prev) => prev.filter((e) => e !== emailToRemove));
+    setCcUsers((prev) => {
+      const next = prev.filter(
+        (user) => user.Email.toLowerCase() !== emailToRemove.toLowerCase()
+      );
+      latestCcUsersRef.current = next;
+      return next;
+    });
     if (errors.cc) {
       setErrors((prev) => ({ ...prev, cc: '' }));
     }
@@ -1159,7 +1347,21 @@ export default function SelfNominationComponent() {
     if (!toInput.trim()) {
       newErrors.to = 'Enter recipient email or details.';
     } else if ((!toUserID || toUserID <= 0) && !isModifyRequest) {
-      newErrors.to = 'Select a valid recipient from the To search results.';
+      const conflictUser = toSearchResults.find(
+        (user) =>
+          user.Email.toLowerCase() === toInput.trim().toLowerCase() &&
+          user.UserID > 0 &&
+          ccUsers.some((cc) => Number(cc.UserID) === Number(user.UserID))
+      );
+      newErrors.to = conflictUser
+        ? 'User already added to Info cannot be selected as Primary Approver.'
+        : 'Select a valid recipient from the To search results.';
+    } else if (
+      !isModifyRequest &&
+      toUserID > 0 &&
+      ccUsers.some((cc) => Number(cc.UserID) > 0 && Number(cc.UserID) === Number(toUserID))
+    ) {
+      newErrors.to = 'Primary Approver cannot be the same user as an Info (CC) recipient.';
     }
     const pendingCcInput = customCcInput.trim();
     if (pendingCcInput) {
@@ -1168,6 +1370,22 @@ export default function SelfNominationComponent() {
         const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
         if (!validation.isValid) {
           newErrors.cc = validation.error || ALLOWED_EMAIL_DOMAIN_ERROR;
+          break;
+        }
+        const pendingUser =
+          usersCCList.find((user) => user.Email.toLowerCase() === validation.normalizedEmail) ??
+          toSearchResults.find((user) => user.Email.toLowerCase() === validation.normalizedEmail);
+        const pendingUserId = Number(pendingUser?.UserID || 0);
+        if (toUserID > 0 && pendingUserId > 0 && pendingUserId === Number(toUserID)) {
+          newErrors.cc = 'Primary Approver cannot be added to Info.';
+          break;
+        }
+        const isDuplicatePending =
+          pendingUserId > 0
+            ? ccUsers.some((user) => Number(user.UserID) === pendingUserId)
+            : ccEmails.some((e) => e.toLowerCase() === validation.normalizedEmail);
+        if (isDuplicatePending) {
+          newErrors.cc = 'This user has already been added to Info.';
           break;
         }
       }
@@ -1382,22 +1600,46 @@ export default function SelfNominationComponent() {
           CreatedBy: storedUserID,
           UpdatedBy: storedUserID,
         },
-       RequestCC: ccEmails.map(email => {
-          const ccUser = ccUsers.find(
-            user => user.Email.toLowerCase() === email.toLowerCase()
-          );
+        RequestCC: (() => {
+          const seenUserIds = new Set<number>();
+          const seenEmails = new Set<string>();
+          const candidateEmails = isModifyRequest
+            ? [
+                ...ccUsers.filter((user) => user.isExisting).map((user) => user.Email),
+                ...ccEmails,
+              ]
+            : ccEmails;
 
-          return {
-            ...(apiRequestID ? { RequestID: apiRequestID } : {}),
-            ...(ccUser?.RequestCCID
-              ? { RequestCCID: ccUser.RequestCCID }
-              : {}),
-            CCUserID: ccUser?.UserID ?? null,
-            Email: email,
-            CreatedBy: storedUserID,
-            UpdatedBy: storedUserID,
-          };
-        }),
+          return candidateEmails.reduce<SaveRequestModel['RequestCC']>((acc, email) => {
+            const normalizedEmail = email.trim().toLowerCase();
+            if (!normalizedEmail) return acc;
+
+            const ccUser = ccUsers.find(
+              (user) => user.Email.trim().toLowerCase() === normalizedEmail
+            );
+            const ccUserId = Number(ccUser?.UserID ?? 0);
+
+            if (ccUserId > 0) {
+              if (seenUserIds.has(ccUserId)) return acc;
+              seenUserIds.add(ccUserId);
+            } else {
+              if (seenEmails.has(normalizedEmail)) return acc;
+              seenEmails.add(normalizedEmail);
+            }
+
+            acc.push({
+              ...(apiRequestID ? { RequestID: apiRequestID } : {}),
+              ...(ccUser?.RequestCCID
+                ? { RequestCCID: ccUser.RequestCCID }
+                : {}),
+              CCUserID: ccUser?.UserID ?? null,
+              Email: email,
+              CreatedBy: storedUserID,
+              UpdatedBy: storedUserID,
+            });
+            return acc;
+          }, []);
+        })(),
         // RequestCC: ccEmails
         //   .map((email) => {
         //     const ccUser =
@@ -1730,22 +1972,32 @@ export default function SelfNominationComponent() {
                 : 'border-slate-300 focus-within:border-emerald-600 focus-within:ring-emerald-500/20'
                 }`}
             >
-              {ccEmails.map((eml) => (
-                <span
-                  key={eml}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
-                >
-                  <span>{eml}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeCcEmail(eml)}
-                    className="text-emerald-600 hover:text-emerald-900 cursor-pointer ml-0.5"
-                    title="Remove email"
+              {ccEmails.map((eml) => {
+                const isLockedExistingCc = isExistingCcUser(eml);
+                return (
+                  <span
+                    key={eml}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border ${
+                      isLockedExistingCc
+                        ? 'bg-slate-100 text-slate-700 border-slate-300'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    }`}
+                    title={isLockedExistingCc ? 'Existing Info (CC) user cannot be removed' : undefined}
                   >
-                    <X size={12} />
-                  </button>
-                </span>
-              ))}
+                    <span>{eml}</span>
+                    {!isLockedExistingCc && (
+                      <button
+                        type="button"
+                        onClick={() => removeCcEmail(eml)}
+                        className="text-emerald-600 hover:text-emerald-900 cursor-pointer ml-0.5"
+                        title="Remove email"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
               <input
                 id="f-cc-input"
                 type="email"
@@ -1780,7 +2032,7 @@ export default function SelfNominationComponent() {
                 className="flex-1 min-w-[200px] text-xs outline-none bg-transparent py-1 px-1 text-slate-800 placeholder:text-slate-400"
               />
               <datalist id="cc-suggestions">
-                {(filteredUsers.length > 0 ? filteredUsers : usersCCList).map((m) => (
+                {filteredUsers.map((m) => (
                   <option key={`cc-${m.UserID}-${m.Email}`} value={m.Email}>
                     {m.UserName} ({m.TenantName})
                   </option>

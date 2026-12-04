@@ -100,8 +100,10 @@ export interface ReassignmentItem {
   at: string | number;
   oldNumber?: string;
   newNumber?: string;
+  assignedById?: number;
   fromName: string;
   fromEmail?: string;
+  assignedToId?: number;
   toName: string;
   toEmail?: string;
   toGroup?: string;
