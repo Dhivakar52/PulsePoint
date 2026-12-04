@@ -100,7 +100,7 @@ export default function SelfNominationComponent() {
   void isSearchingSecondary;
   // 3. Cc
   const [ccEmails, setCcEmails] = useState<string[]>([]);
-  const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number }>>([]);
+  const [ccUsers, setCcUsers] = useState<Array<{ Email: string; UserID: number;RequestCCID?: number | null; }>>([]);
   const [customCcInput, setCustomCcInput] = useState('');
   // 4. Request Title
   const [title, setTitle] = useState('');
@@ -822,102 +822,214 @@ export default function SelfNominationComponent() {
 
   // CC handlers
   const addCustomCc = async (valueToAdd?: string) => {
-    const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
-    if (!raw) return;
+  const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
+  if (!raw) return;
 
-    const parts = raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
-    const newValidEmails: string[] = [];
-    const newValidUserIDs: number[] = [];
-    const rejectedParts: string[] = [];
-    let firstErrorMessage = '';
+  const parts = raw.split(/[,\s]+/).map(p => p.trim()).filter(Boolean);
 
-    for (const part of parts) {
-      const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
-      if (!validation.isValid) {
-        rejectedParts.push(part);
-        const errorMessage =
-          validation.error === ALLOWED_EMAIL_DOMAIN_ERROR
-            ? ALLOWED_EMAIL_DOMAIN_ERROR
-            : `"${part}" is not a valid email address.`;
-        if (!firstErrorMessage) {
-          firstErrorMessage = errorMessage;
-        }
-        toast.error(errorMessage);
-        continue;
-      }
+  const newEntries: Array<{ Email: string; UserID: number }> = [];
+  const rejectedParts: string[] = [];
 
-      const normalizedPart = validation.normalizedEmail;
-      let matchedUser = usersCCList.find(
-        (user) => user.Email.toLowerCase() === normalizedPart
+  for (const part of parts) {
+    const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
+
+    if (!validation.isValid) {
+      rejectedParts.push(part);
+      toast.error(
+        validation.error || `"${part}" is not a valid email address.`
       );
-      if (!matchedUser) {
-        try {
-          const response = await fetchUsersCC({
-            searchText: normalizedPart,
-            pageNo: 1,
-            recordCount: 100,
-            // tenantID: group ? Number(group) : undefined,
+      continue;
+    }
+
+    const email = validation.normalizedEmail;
+
+    // Avoid duplicates
+    if (
+      ccEmails.some(e => e.toLowerCase() === email) ||
+      newEntries.some(e => e.Email.toLowerCase() === email)
+    ) {
+      continue;
+    }
+
+    // First check already fetched users
+    let matchedUser = usersCCList.find(
+      user => user.Email.toLowerCase() === email
+    );
+
+    // If not available, fetch by email
+    if (!matchedUser) {
+      try {
+        const response = await fetchUsersCC({
+          searchText: email,
+          pageNo: 1,
+          recordCount: 100,
+        });
+
+        const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
+          .map(user => {
+            const userName = String(
+              user.UserName ?? user.userName ?? user.Name ?? ''
+            ).trim();
+
+            const emailFromName =
+              userName.match(/<([^>]+)>/)?.[1] ||
+              userName.match(/\(([^()]*@[^()]*)\)/)?.[1] ||
+              '';
+
+            return {
+              UserID: Number(
+                user.UserID ?? user.userID ?? user.userId ?? 0
+              ),
+              UserName: userName,
+              Email: String(
+                user.Email ?? user.email ?? emailFromName
+              ).trim(),
+              TenantName: String(
+                user.TenantName ?? user.tenantName ?? ''
+              ),
+            };
+          })
+          .filter(user => user.UserID > 0 && user.Email);
+
+        matchedUser = fetchedUsers.find(
+          user => user.Email.toLowerCase() === email
+        );
+
+        setUsersCCList(prev => {
+          const merged = [...prev];
+
+          fetchedUsers.forEach(user => {
+            if (!merged.some(x => x.UserID === user.UserID)) {
+              merged.push(user);
+            }
           });
-          const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
-            .map((user) => {
-              const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
-              const directEmail = String(user.Email ?? user.email ?? '').trim();
-              const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
-                || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
-                || '';
-              return {
-                UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
-                UserName: userName,
-                Email: directEmail || emailFromUserName,
-                TenantName: String(user.TenantName ?? user.tenantName ?? ''),
-              };
-            })
-            .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
-          matchedUser = fetchedUsers.find(
-            (user) => user.Email.toLowerCase() === normalizedPart
-          );
-          if (fetchedUsers.length > 0) {
-            setUsersCCList((prev) => {
-              const merged = [...prev];
-              fetchedUsers.forEach((user) => {
-                if (!merged.some((existing) => existing.UserID === user.UserID)) {
-                  merged.push(user);
-                }
-              });
-              return merged;
-            });
-          }
-        } catch (error) {
-          console.error("Failed to fetch exact CC email:", error);
-        }
-      }
-      if (!ccEmails.includes(normalizedPart) && !newValidEmails.includes(normalizedPart)) {
-        newValidEmails.push(normalizedPart);
-        newValidUserIDs.push(matchedUser?.UserID || 0);
+
+          return merged;
+        });
+      } catch (error) {
+        console.error('Failed to fetch CC user:', error);
       }
     }
 
-    if (newValidEmails.length > 0) {
-      setCcEmails((prev) => [...prev, ...newValidEmails]);
-      setCcUsers((prev) => [
-        ...prev,
-        ...newValidEmails.map((email, index) => ({
-          Email: email,
-          UserID: newValidUserIDs[index] || 0,
-        })),
-      ]);
-    }
+    // Both fetched user and manual email are accepted
+    newEntries.push({
+      Email: email,
+      UserID: matchedUser?.UserID || 0,
+    });
+  }
 
-    if (firstErrorMessage) {
-      setErrors((prev) => ({ ...prev, cc: firstErrorMessage }));
-      setCustomCcInput(rejectedParts.join(', '));
-    } else {
-      if (errors.cc) {
-        setErrors((prev) => ({ ...prev, cc: '' }));
-      }
-      setCustomCcInput('');
-    }
-  };
+  if (newEntries.length > 0) {
+    setCcEmails(prev => [
+      ...prev,
+      ...newEntries.map(item => item.Email),
+    ]);
+
+    setCcUsers(prev => [...prev, ...newEntries]);
+  }
+
+  setCustomCcInput(rejectedParts.join(', '));
+
+  if (rejectedParts.length === 0) {
+    setErrors(prev => ({ ...prev, cc: '' }));
+  }
+};
+  // const addCustomCc = async (valueToAdd?: string) => {
+  //   const raw = (valueToAdd !== undefined ? valueToAdd : customCcInput).trim();
+  //   if (!raw) return;
+
+  //   const parts = raw.split(/[,\s]+/).map((p) => p.trim()).filter(Boolean);
+  //   const newValidEmails: string[] = [];
+  //   const newValidUserIDs: number[] = [];
+  //   const rejectedParts: string[] = [];
+  //   let firstErrorMessage = '';
+
+  //   for (const part of parts) {
+  //     const validation = validateAllowedEmail(part, ALLOWED_EMAIL_DOMAINS);
+  //     if (!validation.isValid) {
+  //       rejectedParts.push(part);
+  //       const errorMessage =
+  //         validation.error === ALLOWED_EMAIL_DOMAIN_ERROR
+  //           ? ALLOWED_EMAIL_DOMAIN_ERROR
+  //           : `"${part}" is not a valid email address.`;
+  //       if (!firstErrorMessage) {
+  //         firstErrorMessage = errorMessage;
+  //       }
+  //       toast.error(errorMessage);
+  //       continue;
+  //     }
+
+  //     const normalizedPart = validation.normalizedEmail;
+  //     let matchedUser = usersCCList.find(
+  //       (user) => user.Email.toLowerCase() === normalizedPart
+  //     );
+  //     if (!matchedUser) {
+  //       try {
+  //         const response = await fetchUsersCC({
+  //           searchText: normalizedPart,
+  //           pageNo: 1,
+  //           recordCount: 100,
+  //           // tenantID: group ? Number(group) : undefined,
+  //         });
+  //         const fetchedUsers = parseApiResponse<Record<string, unknown>>(response)
+  //           .map((user) => {
+  //             const userName = String(user.UserName ?? user.userName ?? user.Name ?? '').trim();
+  //             const directEmail = String(user.Email ?? user.email ?? '').trim();
+  //             const emailFromUserName = userName.match(/<([^>]+)>/)?.[1]
+  //               || userName.match(/\(([^()]*@[^()]*)\)/)?.[1]
+  //               || '';
+  //             return {
+  //               UserID: Number(user.UserID ?? user.userID ?? user.userId ?? 0),
+  //               UserName: userName,
+  //               Email: directEmail || emailFromUserName,
+  //               TenantName: String(user.TenantName ?? user.tenantName ?? ''),
+  //             };
+  //           })
+  //           .filter((user) => user.UserID > 0 && user.Email.trim() !== '');
+  //         matchedUser = fetchedUsers.find(
+  //           (user) => user.Email.toLowerCase() === normalizedPart
+  //         );
+  //         if (fetchedUsers.length > 0) {
+  //           setUsersCCList((prev) => {
+  //             const merged = [...prev];
+  //             fetchedUsers.forEach((user) => {
+  //               if (!merged.some((existing) => existing.UserID === user.UserID)) {
+  //                 merged.push(user);
+  //               }
+  //             });
+  //             return merged;
+  //           });
+  //         }
+  //       } catch (error) {
+  //         console.error("Failed to fetch exact CC email:", error);
+  //       }
+  //     }
+  //     if (!ccEmails.includes(normalizedPart) && !newValidEmails.includes(normalizedPart)) {
+  //       newValidEmails.push(normalizedPart);
+  //       newValidUserIDs.push(matchedUser?.UserID || 0);
+  //     }
+  //   }
+
+  //   if (newValidEmails.length > 0) {
+  //     setCcEmails((prev) => [...prev, ...newValidEmails]);
+  //     setCcUsers((prev) => [
+  //       ...prev,
+  //       ...newValidEmails.map((email, index) => ({
+  //         Email: email,
+  //         UserID: newValidUserIDs[index] || 0,
+  //       })),
+  //     ]);
+  //   }
+
+  //   if (firstErrorMessage) {
+  //     setErrors((prev) => ({ ...prev, cc: firstErrorMessage }));
+  //     setCustomCcInput(rejectedParts.join(', '));
+  //   } else {
+  //     if (errors.cc) {
+  //       setErrors((prev) => ({ ...prev, cc: '' }));
+  //     }
+  //     setCustomCcInput('');
+  //   }
+  // };
 
   const removeCcEmail = (emailToRemove: string) => {
     setCcEmails(ccEmails.filter((e) => e !== emailToRemove));
@@ -1270,20 +1382,36 @@ export default function SelfNominationComponent() {
           CreatedBy: storedUserID,
           UpdatedBy: storedUserID,
         },
-        RequestCC: ccEmails
-          .map((email) => {
-            const ccUser =
-              ccUsers.find((user) => user.Email.toLowerCase() === email.toLowerCase()) ||
-              usersCCList.find((user) => user.Email.toLowerCase() === email.toLowerCase());
-            return ccUser ? ccUser.UserID : 0;
-          })
-          .filter((ccUserID) => ccUserID > 0)
-          .map((ccUserID) => ({
+       RequestCC: ccEmails.map(email => {
+          const ccUser = ccUsers.find(
+            user => user.Email.toLowerCase() === email.toLowerCase()
+          );
+
+          return {
             ...(apiRequestID ? { RequestID: apiRequestID } : {}),
-            CCUserID: ccUserID,
+            ...(ccUser?.RequestCCID
+              ? { RequestCCID: ccUser.RequestCCID }
+              : {}),
+            CCUserID: ccUser?.UserID ?? null,
+            Email: email,
             CreatedBy: storedUserID,
             UpdatedBy: storedUserID,
-          })),
+          };
+        }),
+        // RequestCC: ccEmails
+        //   .map((email) => {
+        //     const ccUser =
+        //       ccUsers.find((user) => user.Email.toLowerCase() === email.toLowerCase()) ||
+        //       usersCCList.find((user) => user.Email.toLowerCase() === email.toLowerCase());
+        //     return ccUser ? ccUser.UserID : 0;
+        //   })
+        //   .filter((ccUserID) => ccUserID > 0)
+        //   .map((ccUserID) => ({
+        //     ...(apiRequestID ? { RequestID: apiRequestID } : {}),
+        //     CCUserID: ccUserID,
+        //     CreatedBy: storedUserID,
+        //     UpdatedBy: storedUserID,
+        //   })),
         Attachments: apiAttachments,
       };
 

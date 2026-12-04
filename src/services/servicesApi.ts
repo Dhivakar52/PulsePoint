@@ -1092,7 +1092,8 @@ export interface RequestModel {
 export interface RequestCCModel {
     RequestCCID?: number;
     RequestID?: number;
-    CCUserID: number;
+    CCUserID?: number | null;
+    Email: string;
     CreatedBy?: number;
     UpdatedBy?: number;
     [key: string]: unknown;
