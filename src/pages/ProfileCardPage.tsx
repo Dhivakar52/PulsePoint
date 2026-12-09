@@ -13,7 +13,6 @@ import {
   XCircle,
   RefreshCw,
   AlertCircle,
-  ArrowRight,
   Plus,
   Users,
 } from 'lucide-react';

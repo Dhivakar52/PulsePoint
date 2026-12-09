@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import type Nomination from "@/dataTypes/nomination"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -107,5 +108,48 @@ export function formatToISO(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const year = date.getFullYear();
   return `${year}-${month}-${day}`;
+}
+
+const NOMINATIONS_STORAGE_KEY = "easyapprove_nominations_v2";
+
+export function readStoredNominations(): Nomination[] {
+  try {
+    const raw = localStorage.getItem(NOMINATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Nomination[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeStoredNominations(list: Nomination[]): void {
+  try {
+    localStorage.setItem(NOMINATIONS_STORAGE_KEY, JSON.stringify(list));
+    window.dispatchEvent(new CustomEvent("easyapprove_nominations_updated"));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function parseDayTimestamp(value: string): number | null {
+  const datePart = value.trim().split(/\s+/)[0] || "";
+  const parsed = parseDate(datePart);
+  if (!parsed) return null;
+  parsed.setHours(0, 0, 0, 0);
+  return parsed.getTime();
+}
+
+export function validateDateRangeOrder(
+  startVal: string,
+  endVal: string
+): string {
+  if (!startVal || !endVal) return "";
+  const startTime = parseDayTimestamp(startVal);
+  const endTime = parseDayTimestamp(endVal);
+  if (startTime !== null && endTime !== null && endTime < startTime) {
+    return "End Date cannot be earlier than Start Date.";
+  }
+  return "";
 }
 

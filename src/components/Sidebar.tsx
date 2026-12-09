@@ -4,7 +4,7 @@ import {
   ChevronDown,
   X,
 } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
 import {
   fetchUsers,
@@ -37,19 +37,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const userRole = useAuthStore((state) => state.userRole);
-  const roleId = useAuthStore((state) => state.roleId);
   const storeRoleName = useAuthStore((state) => state.roleName);
-  const userEmail = useAuthStore((state) => state.userEmail) || (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
+  const userEmail =
+    useAuthStore((state) => state.userEmail) ||
+    (userRole ? `${userRole}@srmtech.com` : 'user@srmtech.com');
   const userID = useAuthStore((state) => state.userId);
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
-  const baseMenu = getFilteredMenu(userRole, roleId);
+
+  const menuSections = useMemo(() => getFilteredMenu(userRole), [userRole]);
 
   const [fetchedRoleName, setFetchedRoleName] = useState('');
-  const [search] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(
-    location.pathname.startsWith('/admin-setting') || location.pathname.startsWith('/profile-card')
-  );
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    Survey: true,
+    Settings: true,
+  });
+
+  // Ensure the section containing the active route stays expanded on refresh & back/forward navigation
+  useEffect(() => {
+    setOpenSections((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const section of menuSections) {
+        const hasActiveChild = section.items.some((item) =>
+          isMenuItemActive(location.pathname, item.url)
+        );
+        if (hasActiveChild && !next[section.title]) {
+          next[section.title] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [location.pathname, menuSections]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,21 +107,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [userID, storeRoleName]);
 
-  const isSearching = search.trim().length > 0;
-
-  // Search filtering matching reference pattern
-  const filteredMenu = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return baseMenu;
-    return baseMenu.filter((item) => item.title.toLowerCase().includes(q));
-  }, [search, baseMenu]);
+  const toggleSection = (sectionTitle: string) => {
+    setOpenSections((prev) => ({
+      ...prev,
+      [sectionTitle]: !prev[sectionTitle],
+    }));
+  };
 
   const handleLogout = () => {
     logout();
     navigate('/');
   };
 
-  // Critical Requirement: Exactly preserve established active-menu gradient
+  // Preserve established active-menu theme gradient
   const activeStyle: React.CSSProperties = {
     background: 'linear-gradient(90deg, rgb(8, 128, 94) 16%, rgb(24, 97, 174) 100%)',
     color: '#ffffff',
@@ -140,15 +158,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* Main Sidebar - Preserving White Background & Clean Border */}
+      {/* Main Sidebar - White Background & Clean Border */}
       <aside
         className={`fixed lg:static inset-y-0 left-0 z-50 bg-white border-r border-slate-200 text-slate-800 transition-all duration-300 ease-in-out shadow-sm flex flex-col
-          ${isCollapsed ? 'lg:w-[68px]' : 'lg:w-64'} 
-          ${isMobileOpen ? 'w-64 translate-x-0' : '-translate-x-full lg:translate-x-0'} 
+          ${isCollapsed ? 'lg:w-[68px]' : 'lg:w-64'}
+          ${isMobileOpen ? 'w-64 translate-x-0' : '-translate-x-full lg:translate-x-0'}
           overflow-hidden`}
         aria-label="Primary Navigation"
       >
-        {/* Header with target logo and toggle button */}
+        {/* Header with logo and mobile close */}
         <div
           className={`h-16 border-b border-slate-200 flex items-center shrink-0 bg-white ${
             showExpandedContent ? 'px-4 justify-between' : 'px-2 justify-center'
@@ -174,7 +192,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </div>
 
-          {/* Mobile close button */}
           <button
             type="button"
             onClick={onMobileClose}
@@ -183,133 +200,122 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <X size={18} />
           </button>
-
-          {/* Desktop collapse toggle */}
-          {/* <button
-            type="button"
-            onClick={onToggle}
-            className="hidden lg:flex items-center justify-center h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-          </button> */}
         </div>
 
-        {/* Menu Search */}
-        {/* {showExpandedContent && (
-          <div className="px-3 pt-3 pb-1 shrink-0">
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search menu..."
-                className="h-8 w-full rounded-md border border-slate-200 bg-slate-50/70 pl-8 pr-7 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:bg-white focus:border-emerald-600 transition-all"
-              />
-              {isSearching && (
+        {/* Navigation Sections: Survey & Settings */}
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-3" aria-label="Sidebar Sections">
+          {menuSections.map((section, sectionIndex) => {
+            const SectionIcon = section.icon;
+            const isSectionOpen = openSections[section.title] ?? true;
+            const hasActiveChild = section.items.some((item) =>
+              isMenuItemActive(location.pathname, item.url)
+            );
+
+            if (!showExpandedContent) {
+              return (
+                <div
+                  key={section.title}
+                  className={sectionIndex > 0 ? 'border-t border-slate-100 pt-2 space-y-1' : 'space-y-1'}
+                >
+                  {section.items.map((item) => {
+                    const ItemIcon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.url}
+                        to={item.url}
+                        onClick={onMobileClose}
+                        title={item.title}
+                        aria-label={item.title}
+                        className={({ isActive }) =>
+                          `group flex items-center justify-center w-full h-9 rounded-md transition-colors ${
+                            isActive
+                              ? 'shadow-xs text-white'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                          }`
+                        }
+                        style={({ isActive }) => (isActive ? activeStyle : undefined)}
+                      >
+                        {({ isActive }) => (
+                          <ItemIcon
+                            className={`h-4 w-4 shrink-0 transition-colors ${
+                              isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
+                            }`}
+                          />
+                        )}
+                      </NavLink>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={section.title}
+                className={sectionIndex > 0 ? 'border-t border-slate-100 pt-3 space-y-1' : 'space-y-1'}
+              >
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Clear search"
+                  onClick={() => toggleSection(section.title)}
+                  aria-expanded={isSectionOpen}
+                  className={`flex items-center gap-2.5 w-full h-9 px-3 rounded-md text-xs transition-colors cursor-pointer ${
+                    hasActiveChild
+                      ? 'font-semibold text-slate-900 bg-slate-100'
+                      : 'font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100/70'
+                  }`}
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        )} */}
-
-        {/* Navigation Content */}
-        <div className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
-          {isSearching && filteredMenu.length === 0 ? (
-            <div className="px-3 py-4 text-xs text-slate-400 text-center">
-              No menu items match &quot;{search}&quot;
-            </div>
-          ) : (
-            filteredMenu.map((item) => {
-              const isActive = isMenuItemActive(location.pathname, item.url);
-              const Icon = item.icon;
-              const hasSubmenu = item.items && item.items.length > 0;
-
-              if (hasSubmenu) {
-                return (
-                  <div key={item.title} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(!settingsOpen)}
-                      title={isCollapsed && !isMobileOpen ? item.title : undefined}
-                      className={`flex items-center gap-2.5 w-full h-9 rounded-md text-xs font-medium transition-colors cursor-pointer ${isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-3'
-                        } ${isActive
-                          ? 'text-slate-900 font-semibold bg-slate-100'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
-                        }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-slate-500" />
-                      {showExpandedContent && (
-                        <>
-                          <span className="truncate flex-1 text-left">{item.title}</span>
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 text-slate-400 transition-transform ${settingsOpen ? 'rotate-180' : ''
-                              }`}
-                          />
-                        </>
-                      )}
-                    </button>
-
-                    {showExpandedContent && settingsOpen && (
-                      <div className="pl-6 space-y-1 py-1">
-                        {item.items?.map((sub) => {
-                          const isSubActive = location.pathname === sub.url;
-                          const SubIcon = sub.icon;
-                          return (
-                            <Link
-                              key={sub.title}
-                              to={sub.url}
-                              onClick={onMobileClose}
-                              className={`flex items-center gap-2 w-full h-8 px-2.5 rounded-md text-xs font-medium transition-colors ${isSubActive
-                                ? 'shadow-xs font-semibold'
-                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
-                                }`}
-                              style={isSubActive ? activeStyle : undefined}
-                            >
-                              <SubIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate">{sub.title}</span>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              // Normal Menu Item
-              return (
-                <Link
-                  key={item.title}
-                  to={item.url}
-                  onClick={onMobileClose}
-                  title={isCollapsed && !isMobileOpen ? item.title : undefined}
-                  className={`flex items-center gap-2.5 w-full h-9 rounded-md text-xs font-medium transition-colors ${isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-3'
-                    } ${isActive
-                      ? 'shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
+                  <SectionIcon
+                    className={`h-4 w-4 shrink-0 ${
+                      hasActiveChild ? 'text-[#08805e]' : 'text-slate-500'
                     }`}
-                  style={isActive ? activeStyle : undefined}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {showExpandedContent && (
-                    <span className="truncate flex-1">{item.title}</span>
-                  )}
-                </Link>
-              );
-            })
-          )}
-        </div>
+                  />
+                  <span className="truncate flex-1 text-left">{section.title}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${
+                      isSectionOpen ? 'rotate-0' : '-rotate-90'
+                    }`}
+                  />
+                </button>
 
-        {/* Prototype Aligned User Footer */}
+                {isSectionOpen && (
+                  <div className="space-y-0.5 py-0.5">
+                    {section.items.map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.url}
+                          to={item.url}
+                          onClick={onMobileClose}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-2.5 w-full h-9 pl-7 pr-3 rounded-md text-xs transition-colors ${
+                              isActive
+                                ? 'font-semibold text-white shadow-xs'
+                                : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                            }`
+                          }
+                          style={({ isActive }) => (isActive ? activeStyle : undefined)}
+                        >
+                          {({ isActive }) => (
+                            <>
+                              <ItemIcon
+                                className={`h-4 w-4 shrink-0 transition-colors ${
+                                  isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
+                                }`}
+                              />
+                              <span className="truncate">{item.title}</span>
+                            </>
+                          )}
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* User Footer */}
         <div className="border-t border-slate-200 p-3 shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-2.5 mb-2.5">
             <div className="w-8 h-8 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-xs">
@@ -334,8 +340,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={handleLogout}
             title={isCollapsed && !isMobileOpen ? 'Log out' : undefined}
-            className={`flex items-center gap-2 w-full h-8 rounded-md text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-slate-200/60 bg-white ${isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-2.5'
-              }`}
+            className={`flex items-center gap-2 w-full h-8 rounded-md text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-slate-200/60 bg-white ${
+              isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-2.5'
+            }`}
           >
             <LogOut className="h-3.5 w-3.5 shrink-0" />
             {showExpandedContent && <span>Log out</span>}

@@ -268,6 +268,7 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
           isOpen={isFilterOpen}
           title={filterPanelTitle}
           onClose={handleCloseFilter}
+          onCancel={onClearFilters ?? handleCloseFilter}
           onSave={onApplyFilters}
           saveLabel="Apply Filters"
           cancelLabel="Reset Filters"

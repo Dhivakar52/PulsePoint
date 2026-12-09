@@ -15,13 +15,24 @@ import {
   downloadAttachmentDocument,
   partitionFilesBySize,
 } from '@/lib/attachmentUtils';
-import {
-  type BudgetOption,
-  formatINR,
-  getMinDeadlineDate,
-} from '@/config/approval.config';
-import { nominationService } from '@/services/nominationService';
-import type { SupportingDocument, NominationType, Nomination } from '@/dataTypes/nomination';
+
+
+import type { SupportingDocument, Nomination } from '@/dataTypes/nomination';
+
+type BudgetOption = 'Yes' | 'Partially' | 'No';
+
+const formatINR = (val: number | string | undefined): string => {
+  if (val === undefined || val === null || val === '') return '';
+  const num = typeof val === 'string' ? parseFloat(val) : val;
+  if (isNaN(num)) return '';
+  return '₹ ' + num.toLocaleString('en-IN');
+};
+
+const getMinDeadlineDate = (daysAhead: number = 2): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  return d.toISOString().split('T')[0];
+};
 import { toast } from '@/components/ui/sonner';
 import { DatePicker } from '@/components/ui/date-picker';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -1485,48 +1496,6 @@ export default function SelfNominationComponent() {
 
     setIsSubmitting(true);
 
-    const storeEmail = useAuthStore.getState().userEmail;
-    const storeRole = useAuthStore.getState().userRole;
-    const storeName = useAuthStore.getState().userName;
-
-    const currentUserEmail = (
-      storeEmail || (editReq?.requesterEmail) || 'user@srmtech.com'
-    ).trim();
-    const storedRole = (storeRole || 'user').toLowerCase();
-    let currentUserName = storeName || '';
-    if (!currentUserName) {
-      if (currentUserEmail.toLowerCase().includes('admin') || storedRole === 'admin') {
-        currentUserName = 'Demo Admin';
-      } else if (currentUserEmail.toLowerCase().includes('user') || storedRole === 'user') {
-        currentUserName = 'Demo User';
-      } else {
-        currentUserName = currentUserEmail.split('@')[0].replace(/\./g, ' ');
-      }
-    }
-
-    const trimmedTo = toInput.trim();
-    let finalApproverEmail = trimmedTo;
-    let finalApproverName = trimmedTo;
-
-    // Check if input has an email format
-    const emailMatch = trimmedTo.match(/<([^>]+)>/) || trimmedTo.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
-    if (emailMatch) {
-      finalApproverEmail = emailMatch[1];
-      const namePart = trimmedTo.split('<')[0].trim();
-      if (namePart && namePart !== finalApproverEmail) {
-        finalApproverName = namePart;
-      } else {
-        const matched = usersCCList.find((m) => m.Email.toLowerCase() === finalApproverEmail.toLowerCase());
-        finalApproverName = matched ? matched.UserName : finalApproverEmail.split('@')[0].replace(/[._]/g, ' ');
-      }
-    } else {
-      const matched = usersCCList.find((m) => m.UserName.toLowerCase() === trimmedTo.toLowerCase());
-      if (matched) {
-        finalApproverEmail = matched.Email;
-        finalApproverName = matched.UserName;
-      }
-    }
-
     const effectiveDeadline = deadline || (isEditMode && editReq?.deadline) || getMinDeadlineDate(2);
     const parsedAllocatedBudget = budgeted === 'No' ? 0 : (Number(amountBudgeted) || 0);
     const finalBudgetSegment = isYesBudgeted ? budgetSegment.trim() : '';
@@ -1673,71 +1642,6 @@ export default function SelfNominationComponent() {
         toast.success(`Request ${editReq.number || editReq.id} updated successfully.`);
         navigate(`/my-request/${apiRequestID}`);
       } else {
-        // Create Mode: Connect to existing nominationService
-        nominationService.createNomination({
-          title: title.trim(),
-          nominee: currentUserName,
-          nomineeEmail: currentUserEmail,
-          department: effectiveGroupName,
-          entity: effectiveGroupName,
-          category: approvalType,
-          nominationType: (approvalType.includes('Travel') ? 'Travel Expenses' : 'Project') as NominationType,
-          type: approvalType,
-          amount: Number(amount) || 0,
-          deadline: effectiveDeadline,
-          budgetAllocated: parsedAllocatedBudget,
-          amountBudgeted: parsedAllocatedBudget,
-          budgeted: budgeted,
-          isBudgeted: budgeted,
-          extraReason: finalExtraReason,
-          reasonForExtraExpense: finalExtraReason,
-          approverName: finalApproverName,
-          approverEmail: finalApproverEmail,
-          requesterName: currentUserName,
-          requesterEmail: currentUserEmail,
-          createdAt: new Date().toISOString().split('T')[0],
-          assignedEmployee: finalApproverName,
-          managerEmail: finalApproverEmail,
-          referrals: ccEmails,
-          ccEmail: ccEmails.join(', '),
-          details: details.trim(),
-          promisedDeliverable: promisedDeliverable.trim(),
-          expectedDeliverable: promisedDeliverable.trim(),
-          reason: reason.trim(),
-          description: `${details.trim()}\n\nJustification: ${reason.trim()}`,
-          supportingDocuments: files,
-          attachments: files.map((f) => ({
-            id: f.id,
-            fileNameGUID: f.fileNameGUID,
-            name: f.name,
-            size: f.size,
-            type: f.type,
-            url: f.url,
-            uploadedAt: f.uploadedAt,
-          })),
-          travelDetails: approvalType.includes('Travel')
-            ? {
-              purpose: title,
-              destination: effectiveGroupName,
-              departureDate: effectiveDeadline,
-              returnDate: effectiveDeadline,
-              travelMode: 'Official Flight / Transport',
-              estimatedCost: amount,
-              justification: reason,
-            }
-            : undefined,
-          projectDetails: !approvalType.includes('Travel')
-            ? {
-              projectName: title,
-              domain: effectiveGroupName,
-              projectRole: 'Lead Proposer',
-              duration: 'Project Lifecycle',
-              impact: reason,
-              keyDeliverables: details,
-            }
-            : undefined,
-        });
-
         setIsSubmitting(false);
         toast.success('Approval request submitted successfully!');
         navigate('/my-request');

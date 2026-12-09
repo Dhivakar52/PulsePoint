@@ -1,12 +1,15 @@
 import {
-  LayoutDashboard,
-  Bell,
-  PlusCircle,
-  FileText,
-  CheckSquare,
+  Barcode,
+  Gauge,
+  List,
+  ListChecks,
+  Mail,
+  Search,
   Settings,
+  SquareChartGantt,
+  Ticket,
+  UserPlus,
   Users,
-  IdCard,
 } from 'lucide-react';
 import type { ElementType } from 'react';
 import { type UserRole, ROLE_PAGES } from '../dataTypes/roles';
@@ -15,36 +18,36 @@ export interface SubMenuItem {
   title: string;
   url: string;
   icon: ElementType;
-  badge?: string;
   roles?: UserRole[];
 }
 
-export interface MenuItem {
+export interface MenuSection {
   title: string;
-  url: string;
   icon: ElementType;
-  badge?: string;
   roles?: UserRole[];
-  roleIds?: number[];
-  items?: SubMenuItem[];
+  items: SubMenuItem[];
 }
 
-// Prototype aligned navigation structure
-export const menuConfig: MenuItem[] = [
-  { title: 'Dashboard', url: '/home', icon: LayoutDashboard },
-  { title: 'Notification', url: '/notifications', icon: Bell },
-  { title: 'Create Request', url: '/create-request', icon: PlusCircle },
-  { title: 'My Request', url: '/my-request', icon: FileText },
-  { title: 'Approval List', url: '/approvals', icon: CheckSquare },
+export const menuConfig: MenuSection[] = [
+  {
+    title: 'Survey',
+    icon: SquareChartGantt,
+    items: [
+      { title: 'Dashboard', url: '/dashboard', icon: Gauge },
+      { title: 'Inbox', url: '/inbox', icon: Mail },
+      { title: 'Invite', url: '/invite', icon: Users },
+      { title: 'Ticket', url: '/ticket', icon: Ticket },
+      { title: 'Redemption', url: '/redemption', icon: Barcode },
+      { title: 'Survey Response', url: '/survey-response', icon: List },
+      { title: 'SearchPatient', url: '/search-patient', icon: Search },
+    ],
+  },
   {
     title: 'Settings',
-    url: '/admin-setting',
     icon: Settings,
-    roles: ['admin'],
-    roleIds: [1],
     items: [
-      { title: 'Group & Users', url: '/admin-setting/role-list', icon: Users, roles: ['admin'] },
-      { title: 'Profile Card', url: '/profile-card', icon: IdCard },
+      { title: 'Users', url: '/users', icon: UserPlus },
+      { title: 'Survey Configuration', url: '/survey-configuration', icon: ListChecks },
     ],
   },
 ];
@@ -61,39 +64,37 @@ export const getAllowedRoles = (pageLabel: string): UserRole[] => {
   return matches;
 };
 
-// Role-filtered menu items for the current active role and roleId
-export const getFilteredMenu = (
-  userRole: UserRole | null,
-  roleId?: number | null
-): MenuItem[] => {
+// Role-filtered menu sections for the current active role
+export const getFilteredMenu = (userRole: UserRole | null): MenuSection[] => {
   if (!userRole) return [];
   const allowedPages = ROLE_PAGES[userRole] || [];
-  return menuConfig.filter((item) => {
-    // Specifically restrict Settings: only visible when roleId === 1 (Admin)
-    if (item.title === 'Settings' || item.url === '/admin-setting') {
-      if (roleId == null || Number(roleId) !== 1) {
+
+  return menuConfig
+    .filter((section) => {
+      if (section.roles && !section.roles.includes(userRole)) {
         return false;
       }
-    }
-
-    // RoleID restriction if item defines roleIds
-    if (item.roleIds && item.roleIds.length > 0) {
-      if (roleId == null || !item.roleIds.map(Number).includes(Number(roleId))) {
-        return false;
-      }
-    }
-
-    if (item.roles && !item.roles.includes(userRole)) {
-      return false;
-    }
-    return allowedPages.includes(item.title);
-  });
+      return allowedPages.includes(section.title);
+    })
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (item.roles && !item.roles.includes(userRole)) {
+          return false;
+        }
+        return allowedPages.includes(item.title);
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
 };
 
-// Checks if a menu item URL matches current route
+// Checks if a menu item URL matches the current route
 export const isMenuItemActive = (currentPath: string, itemUrl: string): boolean => {
-  if (itemUrl === '/home' || itemUrl === '/dashboard') {
-    return currentPath === '/home' || currentPath === '/dashboard';
-  }
-  return currentPath.startsWith(itemUrl);
+  const normalizedPath = currentPath.length > 1 ? currentPath.replace(/\/+$/, '') : currentPath;
+  const normalizedUrl = itemUrl.length > 1 ? itemUrl.replace(/\/+$/, '') : itemUrl;
+
+  return (
+    normalizedPath === normalizedUrl ||
+    normalizedPath.startsWith(`${normalizedUrl}/`)
+  );
 };

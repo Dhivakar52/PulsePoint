@@ -16,12 +16,78 @@ import {
   Download,
 } from 'lucide-react';
 import type Nomination from '@/dataTypes/nomination';
-import type { SupportingDocument } from '@/dataTypes/nomination';
-import { nominationService } from '@/services/nominationService';
+import type { NominationStatus, SupportingDocument } from '@/dataTypes/nomination';
+
+const updateStoredNominationStatus = (
+  nominationId: string,
+  newStatus: NominationStatus,
+  notes?: string,
+  reviewerName?: string
+): void => {
+  const list = readStoredNominations();
+  const updated = list.map((item) => {
+    if (item.id.toLowerCase() !== nominationId.toLowerCase()) return item;
+    return {
+      ...item,
+      status: newStatus,
+      ...(notes && reviewerName
+        ? {
+          decision:
+            newStatus === 'Approved' || newStatus === 'Rejected'
+              ? {
+                type: newStatus,
+                by: reviewerName,
+                at: Date.now(),
+                reason: notes,
+              }
+              : item.decision,
+        }
+        : {}),
+    };
+  });
+  writeStoredNominations(updated);
+};
+
+const reassignStoredNomination = (
+  nominationId: string,
+  newOwner: string,
+  reason: string,
+  reassignedBy: string
+): { success: boolean; error?: string } => {
+  const list = readStoredNominations();
+  const index = list.findIndex((item) => item.id.toLowerCase() === nominationId.toLowerCase());
+  if (index === -1) {
+    return { success: true };
+  }
+  const current = list[index];
+  if (current.nominationType && current.nominationType !== 'Project') {
+    return { success: false, error: 'Only project-related nominations can be reassigned.' };
+  }
+  const updatedList = [...list];
+  updatedList[index] = {
+    ...current,
+    assignedEmployee: newOwner,
+    approverName: newOwner,
+    reassignmentHistory: [
+      ...(current.reassignmentHistory || []),
+      {
+        previousOwner: current.assignedEmployee || current.approverName || '',
+        newOwner,
+        reassignmentReason: reason,
+        reassignedBy,
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+  writeStoredNominations(updatedList);
+  return { success: true };
+};
+
 import type { UserRole } from '@/dataTypes/roles';
 import { toast } from '@/components/ui/sonner';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ModifyRequestModal } from './ModifyRequestModal';
+import { readStoredNominations, writeStoredNominations } from '@/lib/utils';
 import AttachmentPreviewModal from './AttachmentPreviewModal';
 import { canPreviewAttachment, downloadAttachmentDocument } from '@/lib/attachmentUtils';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -64,7 +130,7 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
   const handleApprove = () => {
     setActionLoading(true);
     setTimeout(() => {
-      nominationService.updateNominationStatus(
+      updateStoredNominationStatus(
         nomination.id,
         'Approved',
         decisionNotes || 'Approved via Executive Review Suite',
@@ -84,7 +150,7 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
     }
     setActionLoading(true);
     setTimeout(() => {
-      nominationService.updateNominationStatus(
+      updateStoredNominationStatus(
         nomination.id,
         'Rejected',
         rejectReason,
@@ -103,7 +169,7 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
       toast.error('Please enter a reassignment reason.');
       return;
     }
-    const res = nominationService.reassignProjectNomination(
+    const res = reassignStoredNomination(
       nomination.id,
       reassignTo,
       reassignReason,
@@ -126,9 +192,9 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
     }
     setActionLoading(true);
     setTimeout(() => {
-      nominationService.updateNominationStatus(
+      updateStoredNominationStatus(
         nomination.id,
-        'Clarification Required' as any,
+        'Clarification Required',
         clarifyText,
         reviewerName
       );
@@ -141,9 +207,9 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
   };
 
   const handleWithdraw = () => {
-    nominationService.updateNominationStatus(
+    updateStoredNominationStatus(
       nomination.id,
-      'Rejected' as any,
+      'Rejected',
       'Request withdrawn by author.',
       'Requester (Self)'
     );

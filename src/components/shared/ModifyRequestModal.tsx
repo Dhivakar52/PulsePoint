@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { X, UploadCloud, Paperclip, ArrowLeft, Eye, Download } from 'lucide-react';
 import type Nomination from '@/dataTypes/nomination';
 import type { SupportingDocument } from '@/dataTypes/nomination';
-import { nominationService } from '@/services/nominationService';
+
 import { DatePicker } from '@/components/ui/date-picker';
 import { toast } from '@/components/ui/sonner';
 import { uploadFiles } from '@/services/servicesApi';
@@ -18,6 +18,7 @@ import {
   downloadAttachmentDocument,
   partitionFilesBySize,
 } from '@/lib/attachmentUtils';
+import { readStoredNominations, writeStoredNominations } from '@/lib/utils';
 
 interface ModifyRequestModalProps {
   isOpen: boolean;
@@ -119,7 +120,7 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
     setIsSubmitting(true);
 
     setTimeout(() => {
-      const allNominations = nominationService.getNominations();
+      const allNominations = readStoredNominations();
       const updatedList = allNominations.map((item) => {
         if (item.id === nomination.id) {
           return {
@@ -139,15 +140,7 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
         return item;
       });
 
-      localStorage.setItem('easyapprove_nominations_v2', JSON.stringify(updatedList));
-      window.dispatchEvent(new Event('easyapprove_nominations_updated'));
-
-      nominationService.addNotification({
-        title: 'Proposal Modified & Resubmitted',
-        message: `Request ${nomination.number || nomination.id} was modified and resubmitted by author for approval review.`,
-        time: 'Just now',
-        type: 'Request Update',
-      });
+      writeStoredNominations(updatedList);
 
       setIsSubmitting(false);
       toast.success(`Proposal ${nomination.number || nomination.id} successfully modified and resubmitted!`);
@@ -352,11 +345,10 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
                 }
               }}
               onClick={() => !isUploadingFiles && fileInputRef.current?.click()}
-              className={`flex flex-col items-center justify-center gap-1 p-3 border-2 border-dashed rounded-xl cursor-pointer transition text-center select-none ${
-                isDragging
-                  ? 'border-emerald-500 bg-emerald-50/40'
-                  : 'border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/20'
-              }`}
+              className={`flex flex-col items-center justify-center gap-1 p-3 border-2 border-dashed rounded-xl cursor-pointer transition text-center select-none ${isDragging
+                ? 'border-emerald-500 bg-emerald-50/40'
+                : 'border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/20'
+                }`}
             >
               <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
                 <UploadCloud size={16} className="text-emerald-700" />

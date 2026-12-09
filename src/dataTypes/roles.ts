@@ -6,32 +6,29 @@ export const USER_ROLES = {
 
 export type UserRole = typeof USER_ROLES[keyof typeof USER_ROLES];
 
+const COMMON_ALLOWED_PAGES: string[] = [
+  'Survey',
+  'Dashboard',
+  'Inbox',
+  'Invite',
+  'Ticket',
+  'Redemption',
+  'Survey Response',
+  'SearchPatient',
+  'Settings',
+  'Users',
+  'Survey Configuration',
+  'Home',
+  'Notifications',
+  'Create Request',
+  'My Request',
+  'Profile Card',
+];
+
 export const ROLE_PAGES: Record<UserRole, string[]> = {
-  user: [
-    'Dashboard', 'Home', 
-    'Notification', 'Notifications', 
-    'Create Request', 'Self Nominations', 'Add Nomination', 
-    'My Request', 'My Requests', 'My Nominations', 
-    'Approval List', 'Approvals',
-    'Profile Card'
-  ],
-  approver: [
-    'Dashboard', 'Home', 
-    'Notification', 'Notifications', 
-    'Create Request', 'Self Nominations', 'Add Nomination', 
-    'My Request', 'My Requests', 'My Nominations', 
-    'Approval List', 'Approvals', 
-    'Profile Card'
-  ],
-  admin: [
-    'Dashboard', 'Home', 
-    'Notification', 'Notifications', 
-    'Create Request', 'Self Nominations', 'Add Nomination', 
-    'My Request', 'My Requests', 'My Nominations', 
-    'Approval List', 'Approvals', 
-    'Admin Setting', 'Settings', 
-    'Group & Users', 'Profile Card'
-  ],
+  user: [...COMMON_ALLOWED_PAGES],
+  approver: [...COMMON_ALLOWED_PAGES],
+  admin: [...COMMON_ALLOWED_PAGES],
 };
 
 // Safe migration and mapping helper to support user, approver, and admin
@@ -42,4 +39,3 @@ export const normalizeRole = (role?: string | null): UserRole => {
   if (lower === 'approver') return USER_ROLES.APPROVER;
   return USER_ROLES.USER;
 };
-

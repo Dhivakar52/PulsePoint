@@ -9,39 +9,25 @@ import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import PageLoader from './components/PageLoader';
 import { Toaster } from './components/ui/sonner';
-import { getAllowedRoles } from './config/menu.config';
-import { adminSubPageRoles, SETTINGS_ALLOWED_ROLE_IDS } from './routes/routes.config';
+import { getAllowedRoles, menuConfig } from './config/menu.config';
 import { useAuthStore } from './store/useAuthStore';
 
 // -------------------------
 // Lazy-loaded page components (Code Splitting)
 // -------------------------
-// Main pages
 const HomePage = lazy(() => import('./pages/HomePage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationPage'));
 const SelfNominationPage = lazy(() => import('./pages/SelfNominationPage'));
 const NominationPage = lazy(() => import('./pages/NominationPage'));
-const ApprovalComponent = lazy(() => import('./components/ManagerPage/ApprovalComponent'));
-const AdminInner = lazy(() => import('./components/AdminSetting/AdminInner'));
-
-// Admin sub-pages
-const AwardCategories = lazy(() => import('./components/AdminSetting/AwardCategories'));
-const EntitiesDepartments = lazy(() => import('./components/AdminSetting/EntitiesDepartments'));
-const JuryEvaluationConfiguration = lazy(() => import('./components/AdminSetting/JuryEvaluationConfiguration'));
-const JuryRoleMapping = lazy(() => import('./components/AdminSetting/JuryRoleMapping'));
-const RoleAccessLevels = lazy(() => import('./components/AdminSetting/RoleAccessLevels'));
-const NominationCycleMaster = lazy(() => import('./components/AdminSetting/NominationCycleMaster'));
-const JuryPanelSetup = lazy(() => import('./components/AdminSetting/JuryPanelSetup'));
-
-// Nomination pages
-const AddNomination = lazy(() => import('./components/NominationContent/AddNomination'));
-
-// Profile pages
 const ProfileCardPage = lazy(() => import('./pages/ProfileCardPage'));
-
-// Request detail pages
-const RequestDetailsPage = lazy(() => import('./pages/RequestDetailsPage'));
 const ModifyRequestPage = lazy(() => import('./pages/ModifyRequestPage'));
+const InvitePage = lazy(() => import('./pages/InvitePage'));
+const InboxPage = lazy(() => import('./pages/InboxPage'));
+const TicketPage = lazy(() => import('./pages/TicketPage'));
+const RedemptionPage = lazy(() => import('./pages/RedemptionPage'));
+const SurveyResponsePage = lazy(() => import('./pages/SurveyResponsePage'));
+const SearchPatientPage = lazy(() => import('./pages/SearchPatientPage'));
+const ModulePlaceholderPage = lazy(() => import('./pages/ModulePlaceholderPage'));
 
 // -------------------------
 // Backward Compatibility Helper: Redirect /my-nominations/:id -> /my-request/:id
@@ -52,27 +38,34 @@ const NominationRedirect: React.FC = () => {
 };
 
 // -------------------------
-// Main page components map (Restricted to User and Admin)
+// Main page components map
 // -------------------------
 const pageComponents: Record<string, React.ComponentType> = {
   Home: HomePage,
   Notifications: NotificationsPage,
-  Approvals: ApprovalComponent,
-  'Admin Setting': AdminInner,
 };
 
 // -------------------------
-// Admin sub-pages map
+// Survey & Settings placeholder routes derived from menuConfig
+// (/dashboard reuses HomePage; /inbox, /invite, /ticket, /redemption, /survey-response, /search-patient render dedicated screens)
 // -------------------------
-const adminSubPages: Record<string, React.ComponentType> = {
-  'award-categories': AwardCategories,
-  'entities-departments': EntitiesDepartments,
-  'nomination-cycle': NominationCycleMaster,
-  'jury-panel-setup': JuryPanelSetup,
-  'jury-evaluation-settings': JuryEvaluationConfiguration,
-  'jury-role-mapping': JuryRoleMapping,
-  'role-list': RoleAccessLevels,
-};
+const menuPlaceholderRoutes = menuConfig.flatMap((section) =>
+  section.items
+    .filter(
+      (item) =>
+        item.url !== '/dashboard' &&
+        item.url !== '/inbox' &&
+        item.url !== '/invite' &&
+        item.url !== '/ticket' &&
+        item.url !== '/redemption' &&
+        item.url !== '/survey-response' &&
+        item.url !== '/search-patient'
+    )
+    .map((item) => ({
+      sectionTitle: section.title,
+      item,
+    }))
+);
 
 // -------------------------
 // App Component
@@ -112,7 +105,6 @@ const App: React.FC = () => {
             {Object.entries(pageComponents).map(([label, Component]) => {
               const path = '/' + label.toLowerCase().replace(/\s+/g, '-');
               const allowedRoles = getAllowedRoles(label);
-              const allowedRoleIds = label === 'Admin Setting' ? SETTINGS_ALLOWED_ROLE_IDS : undefined;
 
               return (
                 <Route
@@ -123,7 +115,6 @@ const App: React.FC = () => {
                       userRole={userRole}
                       roleId={roleId}
                       allowedRoles={allowedRoles}
-                      allowedRoleIds={allowedRoleIds}
                     >
                       <Component />
                     </ProtectedRoute>
@@ -132,38 +123,99 @@ const App: React.FC = () => {
               );
             })}
 
-            {/* Create Request (New URL: /create-request, previously /self-nominations) */}
+            {/* Survey: Dashboard */}
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Dashboard')}>
+                  <HomePage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: Inbox */}
+            <Route
+              path="/inbox"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Inbox')}>
+                  <InboxPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: Invite */}
+            <Route
+              path="/invite"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Invite')}>
+                  <InvitePage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: Ticket */}
+            <Route
+              path="/ticket"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Ticket')}>
+                  <TicketPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: Redemption */}
+            <Route
+              path="/redemption"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Redemption')}>
+                  <RedemptionPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: Survey Response */}
+            <Route
+              path="/survey-response"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Survey Response')}>
+                  <SurveyResponsePage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey: SearchPatient */}
+            <Route
+              path="/search-patient"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('SearchPatient')}>
+                  <SearchPatientPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Survey & Settings placeholder routes */}
+            {menuPlaceholderRoutes.map(({ sectionTitle, item }) => (
+              <Route
+                key={item.url}
+                path={item.url}
+                element={
+                  <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles(item.title)}>
+                    <ModulePlaceholderPage
+                      title={item.title}
+                      section={sectionTitle}
+                      icon={item.icon}
+                    />
+                  </ProtectedRoute>
+                }
+              />
+            ))}
+
+            {/* Create Request */}
             <Route
               path="/create-request"
               element={
                 <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Create Request')}>
                   <SelfNominationPage />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* My Request (New URL: /my-request, previously /my-nominations) */}
-            <Route
-              path="/my-request"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('My Request')}>
-                  <NominationPage />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* Backward Compatibility Redirects */}
-            <Route path="/self-nominations" element={<Navigate to="/create-request" replace />} />
-            <Route path="/my-nominations" element={<Navigate to="/my-request" replace />} />
-            <Route path="/my-nominations/:id" element={<NominationRedirect />} />
-            <Route path="/my-nominations/add-nomination" element={<Navigate to="/my-request/add-nomination" replace />} />
-
-            {/* Prototype Route Aliases for seamless navigation */}
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Home')}>
-                  <HomePage />
                 </ProtectedRoute>
               }
             />
@@ -175,6 +227,16 @@ const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
+
+            {/* My Request (Preserved) */}
+            <Route
+              path="/my-request"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('My Request')}>
+                  <NominationPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/my-requests"
               element={
@@ -183,6 +245,10 @@ const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
+            <Route path="/my-nominations" element={<Navigate to="/my-request" replace />} />
+            <Route path="/my-nominations/:id" element={<NominationRedirect />} />
+
+            {/* Profile Card */}
             <Route
               path="/profile-card"
               element={
@@ -199,53 +265,8 @@ const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/users"
-              element={
-                <ProtectedRoute
-                  userRole={userRole}
-                  roleId={roleId}
-                  allowedRoles={adminSubPageRoles['role-list']}
-                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
-                >
-                  <RoleAccessLevels />
-                </ProtectedRoute>
-              }
-            />
 
-            {/* Inner Pages: Request Details & Modify */}
-            <Route
-              path="/request/:id"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
-                  <RequestDetailsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/requests/:id"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
-                  <RequestDetailsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/my-request/:id"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
-                  <RequestDetailsPage mode="my-requests" />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/approvals/:id"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
-                  <RequestDetailsPage mode="approvals" />
-                </ProtectedRoute>
-              }
-            />
+            {/* Modify Request */}
             <Route
               path="/modify/:id"
               element={
@@ -255,86 +276,8 @@ const App: React.FC = () => {
               }
             />
 
-            {/* Obsolete Role Route Redirects */}
-            <Route path="/business-jury" element={<Navigate to="/approvals" replace />} />
-            <Route path="/president-unit" element={<Navigate to="/approvals" replace />} />
-            <Route path="/president-level" element={<Navigate to="/approvals" replace />} />
-            <Route path="/award-management" element={<Navigate to="/home" replace />} />
-
-            {/* Admin sub-pages */}
-            {Object.entries(adminSubPages).map(([slug, Component]) => (
-              <Route
-                key={slug}
-                path={`/admin-setting/${slug}`}
-                element={
-                  <ProtectedRoute
-                    userRole={userRole}
-                    roleId={roleId}
-                    allowedRoles={adminSubPageRoles[slug]}
-                    allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
-                  >
-                    <Component />
-                  </ProtectedRoute>
-                }
-              />
-            ))}
-
-            {/* Settings alias & nested routes protection */}
-            <Route
-              path="/settings"
-              element={
-                <ProtectedRoute
-                  userRole={userRole}
-                  roleId={roleId}
-                  allowedRoles={['admin']}
-                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
-                >
-                  <Navigate to="/admin-setting" replace />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/settings/*"
-              element={
-                <ProtectedRoute
-                  userRole={userRole}
-                  roleId={roleId}
-                  allowedRoles={['admin']}
-                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
-                >
-                  <Navigate to="/admin-setting" replace />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin-setting/*"
-              element={
-                <ProtectedRoute
-                  userRole={userRole}
-                  roleId={roleId}
-                  allowedRoles={['admin']}
-                  allowedRoleIds={SETTINGS_ALLOWED_ROLE_IDS}
-                >
-                  <Navigate to="/admin-setting" replace />
-                </ProtectedRoute>
-              }
-            />
-
-            {/* Add Nomination nested route (New URL: /my-request/add-nomination) */}
-            <Route
-              path="/my-request/add-nomination"
-              element={
-                <ProtectedRoute
-                  userRole={userRole}
-                  allowedRoles={getAllowedRoles('Add Nomination')}
-                >
-                  <AddNomination />
-                </ProtectedRoute>
-              }
-            />
-
             {/* Fallback */}
-            <Route path="*" element={<Navigate to="/home" replace />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
         </Routes>
       </Router>

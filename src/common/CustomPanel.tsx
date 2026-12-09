@@ -7,6 +7,7 @@ export interface CustomPanelProps {
   isOpen: boolean;
   title: string;
   onClose: () => void;
+  onCancel?: () => void;
   onSave?: () => void;
   children: ReactNode;
   saveLabel?: string;
@@ -16,6 +17,7 @@ export interface CustomPanelProps {
   showFooter?: boolean;
   footer?: ReactNode;
   footerExtra?: ReactNode;
+  headerExtra?: ReactNode;
   className?: string;
 }
 
@@ -23,6 +25,7 @@ export const CustomPanel = ({
   isOpen,
   title,
   onClose,
+  onCancel,
   onSave,
   children,
   saveLabel = "Save",
@@ -32,6 +35,7 @@ export const CustomPanel = ({
   showFooter = true,
   footer,
   footerExtra,
+  headerExtra,
   className,
 }: CustomPanelProps) => {
   // ESC key listener
@@ -80,16 +84,19 @@ export const CustomPanel = ({
         aria-modal="true"
       >
         {/* Header */}
-        <div className="flex justify-between items-center py-4 px-6 border-b border-gray-200 shrink-0 bg-gray-50/50">
+        <div className="flex justify-between items-center gap-3 py-4 px-6 border-b border-gray-200 shrink-0 bg-gray-50/50">
           <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
-            aria-label="Close panel"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-3">
+            {headerExtra}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
+              aria-label="Close panel"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -109,7 +116,7 @@ export const CustomPanel = ({
               {cancelLabel && (
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={onCancel ?? onClose}
                   className="px-4 py-2 text-sm border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
                 >
                   {cancelLabel}

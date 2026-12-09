@@ -306,6 +306,19 @@ export const evaluateUpdatePasswordResponse = (
 };
 
 /**
+ * Clears transient auth-flow keys left in sessionStorage by login/signup/verify steps.
+ */
+export const clearAuthFlowStorage = (): void => {
+  try {
+    sessionStorage.removeItem(PENDING_VERIFY_STORAGE_KEY);
+    sessionStorage.removeItem(SIGNUP_DRAFT_STORAGE_KEY);
+    sessionStorage.removeItem(LOGIN_OTP_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+};
+
+/**
  * Establishes the authenticated session in Zustand store from either
  * password login (`POST /api/login`) or OTP login (`POST /api/validateotp`).
  */
@@ -409,13 +422,7 @@ export const establishAuthSession = (
     setUserRole(role);
   }
 
-  try {
-    sessionStorage.removeItem(PENDING_VERIFY_STORAGE_KEY);
-    sessionStorage.removeItem(SIGNUP_DRAFT_STORAGE_KEY);
-    sessionStorage.removeItem(LOGIN_OTP_STORAGE_KEY);
-  } catch {
-    // Ignore storage failures
-  }
+  clearAuthFlowStorage();
 
   return true;
 };

@@ -16,34 +16,18 @@ interface NotificationModalProps {
   onClose: () => void;
   notifications?: Notification[];
 }
-import { nominationService } from "@/services/nominationService";
 
-const NotificationModal: React.FC<NotificationModalProps> = ({ 
-  isOpen, 
-  onClose, 
-  notifications: propNotifications, 
+
+const NotificationModal: React.FC<NotificationModalProps> = ({
+  isOpen,
+  onClose,
+  notifications: propNotifications,
 }) => {
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
 
   React.useEffect(() => {
-    if (propNotifications && propNotifications.length > 0) {
-      setNotifications(propNotifications);
-      return;
-    }
-    const list = nominationService.getNotifications();
     setNotifications(
-      list.map((item, idx) => ({
-        id: String(idx + 1),
-        type:
-          item.type?.toLowerCase().includes("approved")
-            ? "approved"
-            : item.type?.toLowerCase().includes("approval")
-            ? "approval"
-            : "referral",
-        title: item.title,
-        message: item.message,
-        timeAgo: item.time,
-      }))
+      propNotifications && propNotifications.length > 0 ? propNotifications : []
     );
   }, [isOpen, propNotifications]);
 
@@ -62,7 +46,7 @@ const NotificationModal: React.FC<NotificationModalProps> = ({
       <Dialog.Portal>
         {/* Overlay */}
         <Dialog.Overlay className="fixed inset-0 bg-black/20 backdrop-blur-sm" />
-        
+
         {/* Notification Panel */}
         <Dialog.Content className="fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl border-l border-gray-200 overflow-y-auto">
           {/* Header */}
@@ -81,8 +65,8 @@ const NotificationModal: React.FC<NotificationModalProps> = ({
           {/* Notifications List */}
           <div className="flex flex-col">
             {notifications.map((notification) => (
-              <div 
-                key={notification.id} 
+              <div
+                key={notification.id}
                 className="px-6 py-4 border-b border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors"
               >
                 <div className="flex space-x-3">

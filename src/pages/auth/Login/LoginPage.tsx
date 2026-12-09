@@ -2,11 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
-import type { UserRole } from "@/dataTypes/roles";
-import { REQUEST_ACTION } from "@/constants/requestActionConstants";
+import { USER_ROLES, type UserRole } from "@/dataTypes/roles";
+import { REQUEST_ACTION, USER_ROLE_IDS } from "@/constants/requestActionConstants";
 import {
   generateOtp,
-  login,
   updateUserPassword,
   validateOtp,
 } from "@/services/servicesApi";
@@ -22,19 +21,21 @@ import {
   PasswordStrengthChecklist,
 } from "./AuthComponents";
 import {
-  LOGIN_OTP_STORAGE_KEY,
-  RESEND_OTP_COOLDOWN_SECONDS,
-  establishAuthSession,
+  clearAuthFlowStorage,
   evaluateGenerateOtpResponse,
   evaluateUpdatePasswordResponse,
   evaluateValidateOtpResponse,
   extractApiErrorMessage,
-  extractApiMessage,
   isValidEmailFormat,
   useResendCooldown,
   validateOtpCode,
   validatePasswordStrength,
 } from "./authHelpers";
+
+// Temporary hardcoded credentials for development/testing purposes only.
+// Do not treat as production authentication.
+const TEMP_ADMIN_EMAIL = "admin@gmail.com";
+const TEMP_ADMIN_PASSWORD = "123";
 
 interface LoginProps {
   setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
@@ -121,8 +122,8 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     }
   };
 
-  // Option 1: Login with Email + Password
-  const handlePasswordLoginSubmit = async (e: React.FormEvent) => {
+  // Option 1: Login with Email + Password (temporary hardcoded auth; no API or .env usage)
+  const handlePasswordLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
 
@@ -146,56 +147,36 @@ export default function LoginPage({ setUserRole }: LoginProps) {
       return;
     }
 
-    await runLockedRequest(async () => {
-      try {
-        const response = await login(normalizedEmail, password);
+    if (
+      normalizedEmail.toLowerCase() !== TEMP_ADMIN_EMAIL ||
+      password !== TEMP_ADMIN_PASSWORD
+    ) {
+      const msg = "Invalid email or password.";
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
 
-        if (establishAuthSession(response, setAuth, setUserRole)) {
-          setPassword("");
-          toast.success(
-            extractApiMessage(response) || "Login successful"
-          );
-          navigate("/dashboard", { replace: true });
-          return;
-        }
-
-        if (response.otpRequired) {
-          const verifiedEmail = (response.email || normalizedEmail).trim();
-          const cooldownUntil =
-            Date.now() + RESEND_OTP_COOLDOWN_SECONDS * 1000;
-          setPassword("");
-          try {
-            sessionStorage.setItem(
-              LOGIN_OTP_STORAGE_KEY,
-              JSON.stringify({
-                email: verifiedEmail,
-                otpSent: true,
-                cooldownUntil,
-              })
-            );
-          } catch {
-            // Ignore storage failures
-          }
-          toast.success("OTP sent successfully. Enter the code to login.");
-          navigate("/login-otp", {
-            state: {
-              email: verifiedEmail,
-              otpSent: true,
-              cooldownUntil,
-            },
-          });
-          return;
-        }
-
-        const msg = extractApiMessage(response) || "Invalid email or password.";
-        setError(msg);
-        toast.error(msg);
-      } catch (err: unknown) {
-        const msg = extractApiErrorMessage(err, "Invalid email or password.");
-        setError(msg);
-        toast.error(msg);
-      }
+    setAuth({
+      token: "temp-dev-admin-token",
+      refreshToken: null,
+      role: USER_ROLES.ADMIN,
+      userId: null,
+      tenantId: null,
+      roleId: USER_ROLE_IDS.ADMIN,
+      roleName: "Admin",
+      email: TEMP_ADMIN_EMAIL,
+      name: "Admin",
     });
+
+    if (setUserRole) {
+      setUserRole(USER_ROLES.ADMIN);
+    }
+
+    clearAuthFlowStorage();
+    setPassword("");
+    toast.success("Login successful");
+    navigate("/my-request", { replace: true });
   };
 
   // Forgot Password Step 1 / Resend: Generate OTP
