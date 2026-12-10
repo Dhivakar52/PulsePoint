@@ -16,6 +16,7 @@ import { useAuthStore } from './store/useAuthStore';
 // Lazy-loaded page components (Code Splitting)
 // -------------------------
 const HomePage = lazy(() => import('./pages/HomePage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationPage'));
 const SelfNominationPage = lazy(() => import('./pages/SelfNominationPage'));
 const NominationPage = lazy(() => import('./pages/NominationPage'));
@@ -128,7 +129,7 @@ const App: React.FC = () => {
               path="/dashboard"
               element={
                 <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Dashboard')}>
-                  <HomePage />
+                  <DashboardPage />
                 </ProtectedRoute>
               }
             />

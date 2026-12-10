@@ -9,7 +9,7 @@ interface CommandContextValue {
 
 const CommandContext = React.createContext<CommandContextValue>({
   search: "",
-  setSearch: () => {},
+  setSearch: () => { },
 });
 
 export interface CommandProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -78,7 +78,7 @@ const CommandInput = React.forwardRef<HTMLInputElement, CommandInputProps>(
 
     return (
       <div className="p-2 border-b border-slate-100">
-        <div className="relative flex items-center border border-slate-300 rounded-md bg-white focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500/30 transition">
+        <div className="relative flex items-center border border-slate-300 rounded-md bg-white transition">
           <Search className="ml-2.5 h-3.5 w-3.5 shrink-0 text-slate-400 pointer-events-none" />
           <input
             ref={ref}
@@ -87,7 +87,7 @@ const CommandInput = React.forwardRef<HTMLInputElement, CommandInputProps>(
             onChange={handleChange}
             placeholder={placeholder}
             className={cn(
-              "flex h-8 w-full bg-transparent px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+              "command-search-input flex h-8 w-full bg-transparent px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 border-0 focus:outline-none focus-visible:outline-none focus-visible:outline-transparent focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50",
               className
             )}
             {...props}

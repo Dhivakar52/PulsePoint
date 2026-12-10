@@ -355,8 +355,8 @@ export function SearchableSelect({
           aria-expanded={open}
           aria-haspopup="listbox"
           className={cn(
-            "w-full min-h-[38px] px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs rounded-lg border bg-white transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#3b5bdb]/20 focus:border-[#3b5bdb] disabled:opacity-50 disabled:bg-slate-100 disabled:cursor-not-allowed",
-            open && "border-[#3b5bdb] ring-2 ring-[#3b5bdb]/20",
+            "w-full min-h-[38px] px-3 py-1.5 flex items-center justify-between gap-2 text-left text-xs rounded-lg border bg-white transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#047457]/20 focus:border-[#047457] disabled:opacity-50 disabled:bg-slate-100 disabled:cursor-not-allowed",
+            open && "border-[#047457] ring-2 ring-[#047457]/20",
             error
               ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
               : !open && "border-slate-300 hover:border-slate-400",
@@ -402,7 +402,7 @@ export function SearchableSelect({
                   className={cn(
                     "rounded-none px-3 py-2",
                     value === ""
-                      ? "bg-[#3b5bdb] text-white font-medium hover:bg-[#3b5bdb]"
+                      ? "bg-[#047457] text-white font-medium hover:bg-[#047457]"
                       : "text-slate-400"
                   )}
                 >
@@ -430,7 +430,7 @@ export function SearchableSelect({
                       className={cn(
                         "rounded-none px-3 py-2",
                         isSelected
-                          ? "bg-[#3b5bdb] text-white font-medium hover:bg-[#3b5bdb] focus-visible:bg-[#3b5bdb]"
+                          ? "bg-[#047457] text-white font-medium hover:bg-[#047457] focus-visible:bg-[#047457]"
                           : "text-slate-700 hover:bg-slate-100"
                       )}
                     >

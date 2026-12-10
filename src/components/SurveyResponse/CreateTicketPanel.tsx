@@ -526,8 +526,8 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
       onClose={handleClosePanel}
       title="Create Ticket"
       width="740px"
-      headerClassName="bg-white border-b-2 border-[#3b5bdb] py-3.5 px-6"
-      titleClassName="text-base font-semibold text-[#3b5bdb]"
+      headerClassName="bg-white border-b-2 border-[#047457] py-3.5 px-6"
+      titleClassName="text-base font-semibold text-[#047457]"
       footer={
         <div className="flex items-center justify-end gap-2.5">
           <button
@@ -540,7 +540,7 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
           <button
             type="button"
             onClick={() => handleSubmit()}
-            className="px-4 py-2 text-xs font-semibold text-white rounded-md bg-[#3b5bdb] hover:bg-[#364fc7] transition cursor-pointer shadow-xs"
+            className="px-4 py-2 text-xs font-semibold text-white rounded-md bg-[#047457] hover:bg-[#364fc7] transition cursor-pointer shadow-xs"
           >
             Submit
           </button>
@@ -570,11 +570,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                 }
               }}
               placeholder="Enter UHID"
-              className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
-                topErrors.uhid
-                  ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                  : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-              }`}
+              className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${topErrors.uhid
+                ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                }`}
             />
             {topErrors.uhid && (
               <p className="text-[11px] text-rose-600 mt-1">{topErrors.uhid}</p>
@@ -601,11 +600,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                 }
               }}
               placeholder="Enter Bill No"
-              className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
-                topErrors.billNo
-                  ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                  : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-              }`}
+              className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${topErrors.billNo
+                ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                }`}
             />
             {topErrors.billNo && (
               <p className="text-[11px] text-rose-600 mt-1">{topErrors.billNo}</p>
@@ -700,11 +698,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                         onChange={(e) =>
                           updateCategoryField(category.id, "assignedTo", e.target.value)
                         }
-                        className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${
-                          errs.assignedTo
-                            ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                            : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-                        }`}
+                        className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${errs.assignedTo
+                          ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                          : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                          }`}
                       >
                         <option value="">Select</option>
                         {assignees.map((assignee) => (
@@ -741,11 +738,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                             updateCategoryField(category.id, "email", e.target.value)
                           }
                           placeholder="Enter Email"
-                          className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
-                            errs.email
-                              ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                              : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-                          }`}
+                          className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${errs.email
+                            ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                            : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                            }`}
                         />
                         {errs.email && (
                           <p className="text-[11px] text-rose-600 mt-1">
@@ -775,11 +771,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                           e.target.value as TicketPriority
                         )
                       }
-                      className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${
-                        errs.priority
-                          ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                          : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-                      }`}
+                      className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${errs.priority
+                        ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                        }`}
                     >
                       {TICKET_PRIORITY_OPTIONS.map((priority) => (
                         <option key={priority} value={priority}>
@@ -847,11 +842,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                         )
                       }
                       placeholder="Enter ticket description..."
-                      className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition resize-y ${
-                        errs.ticketDescription
-                          ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                          : "border-slate-300 focus:border-[#3b5bdb] focus:ring-[#3b5bdb]/20"
-                      }`}
+                      className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition resize-y ${errs.ticketDescription
+                        ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
+                        }`}
                     />
                     {errs.ticketDescription && (
                       <p className="text-[11px] text-rose-600 mt-1">
