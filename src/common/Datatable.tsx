@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -6,7 +6,9 @@ import {
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
+  type OnChangeFn,
   type SortingState,
+  type VisibilityState,
 } from "@tanstack/react-table";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,6 +36,8 @@ export interface DataTableProps<TData, TValue = unknown> {
   cellClassName?: string;
   emptyMessage?: string;
   stickyColumns?: boolean | StickyColumnsConfig;
+  columnVisibility?: VisibilityState;
+  onColumnVisibilityChange?: OnChangeFn<VisibilityState>;
 
 }
 
@@ -60,29 +64,41 @@ export function DataTable<TData, TValue>({
   cellClassName,
   emptyMessage = "No results found.",
   stickyColumns = true,
+  columnVisibility,
+  onColumnVisibilityChange,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [internalColumnVisibility, setInternalColumnVisibility] = useState<VisibilityState>({});
+
+  const effectiveColumnVisibility = columnVisibility ?? internalColumnVisibility;
+  const handleColumnVisibilityChange: OnChangeFn<VisibilityState> = (updater) => {
+    if (onColumnVisibilityChange) {
+      onColumnVisibilityChange(updater);
+    } else {
+      setInternalColumnVisibility(updater);
+    }
+  };
 
   const table = useReactTable({
     data,
     columns,
     state: {
       sorting,
+      columnVisibility: effectiveColumnVisibility,
     },
     onSortingChange: setSorting,
+    onColumnVisibilityChange: handleColumnVisibilityChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
   });
 
-  const stickyConfig: StickyColumnsConfig = useMemo(() => {
-    if (typeof stickyColumns === "boolean") {
-      return { enabled: stickyColumns };
-    }
-    return { enabled: true, ...stickyColumns };
-  }, [stickyColumns]);
+  const stickyConfig: StickyColumnsConfig =
+    typeof stickyColumns === "boolean"
+      ? { enabled: stickyColumns }
+      : { enabled: true, ...stickyColumns };
 
-  const stickyMap = useMemo(() => {
+  const stickyMap = (() => {
     const map = new Map<string, StickyColInfo>();
     if (stickyConfig.enabled === false) return map;
 
@@ -188,7 +204,7 @@ export function DataTable<TData, TValue>({
     }
 
     return map;
-  }, [table, stickyConfig]);
+  })();
 
   const renderSkeletonRows = () => {
     const leafCols = table.getVisibleLeafColumns().map((col) => {
@@ -364,7 +380,7 @@ export function DataTable<TData, TValue>({
           ) : (
             <tr>
               <td
-                colSpan={columns.length}
+                colSpan={Math.max(1, table.getVisibleLeafColumns().length)}
                 className="h-24 text-center text-xs text-slate-400 bg-white"
               >
                 {emptyMessage}

@@ -1,10 +1,9 @@
 import React, { useCallback, useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { Eye, Mail } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
-import { TableSearch } from "@/common/TableSearch";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
@@ -21,6 +20,7 @@ const InboxTable: React.FC = () => {
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [selectedNotification, setSelectedNotification] =
     useState<InboxRecord | null>(null);
 
@@ -136,29 +136,27 @@ const InboxTable: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="w-full sm:w-64 md:w-72">
-              <TableSearch
-                value={search}
-                onChange={setSearch}
-                delay={0}
-                placeholder="Search Ticket No / Message / Content"
-                allowClear
-              />
-            </div>
-
-            <TableToolbarActions
-              showFilterAction={false}
-              onExport={handleExport}
-              exportTitle="Export Inbox CSV"
-              onPrint={() => window.print()}
-            />
-          </div>
+          <TableToolbarActions
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchDelay={0}
+            searchPlaceholder="Search Ticket No / Message / Content"
+            searchAllowClear
+            showFilterAction={false}
+            onExport={handleExport}
+            exportTitle="Export Inbox CSV"
+            onPrint={() => window.print()}
+          />
         </div>
 
         <DataTable
           columns={columns}
           data={paginatedRecords}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
           emptyMessage="No matching records found"
           tableClassName="tbl"

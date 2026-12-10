@@ -19,6 +19,9 @@ export interface CustomPanelProps {
   footerExtra?: ReactNode;
   headerExtra?: ReactNode;
   className?: string;
+  headerClassName?: string;
+  titleClassName?: string;
+  disableEscapeClose?: boolean;
 }
 
 export const CustomPanel = ({
@@ -37,27 +40,32 @@ export const CustomPanel = ({
   footerExtra,
   headerExtra,
   className,
+  headerClassName,
+  titleClassName,
+  disableEscapeClose = false,
 }: CustomPanelProps) => {
   // ESC key listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
+      if (e.key === "Escape" && isOpen && !disableEscapeClose) {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, disableEscapeClose]);
 
-  // Lock body scroll when open
+  // Lock body scroll when open (preserve lock if another dialog remains open)
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = "hidden";
-    } else {
+    } else if (document.querySelectorAll('[role="dialog"]').length === 0) {
       document.body.style.overflow = "";
     }
     return () => {
-      document.body.style.overflow = "";
+      if (document.querySelectorAll('[role="dialog"]').length <= 1) {
+        document.body.style.overflow = "";
+      }
     };
   }, [isOpen]);
 
@@ -84,8 +92,15 @@ export const CustomPanel = ({
         aria-modal="true"
       >
         {/* Header */}
-        <div className="flex justify-between items-center gap-3 py-4 px-6 border-b border-gray-200 shrink-0 bg-gray-50/50">
-          <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
+        <div
+          className={cn(
+            "flex justify-between items-center gap-3 py-4 px-6 border-b border-gray-200 shrink-0 bg-gray-50/50",
+            headerClassName
+          )}
+        >
+          <h3 className={cn("text-lg font-semibold text-gray-900", titleClassName)}>
+            {title}
+          </h3>
           <div className="flex items-center gap-3">
             {headerExtra}
             <button

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import {
   SlidersHorizontal,
   Filter,
@@ -7,6 +8,9 @@ import {
   Plus,
 } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
+import { ShowHideColumns, type ColumnVisibilityItem } from "@/common/Column";
+import { TableSearch } from "@/common/TableSearch";
+import { cn } from "@/lib/utils";
 
 export interface ExtraAddButton {
   onClick: () => void;
@@ -15,8 +19,28 @@ export interface ExtraAddButton {
   className?: string;
 }
 
-export interface TableToolbarActionsProps {
-  // Filter action
+export interface TableToolbarActionsProps<TData = unknown, TValue = unknown> {
+  // 1. Show/Hide Columns action
+  columns?: ColumnDef<TData, TValue>[];
+  columnOptions?: ColumnVisibilityItem[];
+  columnVisibility?: VisibilityState;
+  onColumnVisibilityChange?: (
+    updater: VisibilityState | ((prev: VisibilityState) => VisibilityState)
+  ) => void;
+  defaultColumnVisibility?: VisibilityState;
+  mandatoryColumns?: string[];
+  showColumnVisibilityAction?: boolean;
+
+  // 2. Search action
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  searchDelay?: number;
+  searchAllowClear?: boolean;
+  searchClassName?: string;
+  showSearchAction?: boolean;
+
+  // 3. Filter action
   onOpenFilter?: () => void;
   onCloseFilter?: () => void;
   isFilterOpen?: boolean;
@@ -29,19 +53,14 @@ export interface TableToolbarActionsProps {
   filterPanelContent?: React.ReactNode;
   filterPanelTitle?: string;
 
-  // Export / Column Visibility action
+  // 4. Other actions (Export, Print, Add, Custom)
   onExport?: () => void;
   exportTitle?: string;
-
-  // Print action
   onPrint?: () => void;
-
-  // Add button action (single)
   onAdd?: () => void;
   addTitle?: string;
-
-  // Additional Add buttons (e.g. Add Entity & Add Department)
   extraAddButtons?: ExtraAddButton[];
+  extraActions?: React.ReactNode;
 
   // Visibility flags
   showFilterAction?: boolean;
@@ -50,7 +69,21 @@ export interface TableToolbarActionsProps {
   className?: string;
 }
 
-export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
+export function TableToolbarActions<TData = unknown, TValue = unknown>({
+  columns,
+  columnOptions,
+  columnVisibility,
+  onColumnVisibilityChange,
+  defaultColumnVisibility,
+  mandatoryColumns,
+  showColumnVisibilityAction = true,
+  searchValue,
+  onSearchChange,
+  searchPlaceholder = "Search...",
+  searchDelay = 300,
+  searchAllowClear = false,
+  searchClassName,
+  showSearchAction = true,
   onOpenFilter,
   onCloseFilter,
   isFilterOpen: controlledIsFilterOpen,
@@ -66,16 +99,19 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
   onAdd,
   addTitle = "Add New",
   extraAddButtons,
-  showFilterAction = false,
+  extraActions,
   showExportAction = true,
   showPrintAction = true,
   className = "",
-}) => {
+}: TableToolbarActionsProps<TData, TValue>) {
   const [internalFilterOpen, setInternalFilterOpen] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const actionRef = useRef<HTMLDivElement>(null);
 
-  const isFilterOpen = controlledIsFilterOpen !== undefined ? controlledIsFilterOpen : internalFilterOpen;
+  const isFilterOpen =
+    controlledIsFilterOpen !== undefined
+      ? controlledIsFilterOpen
+      : internalFilterOpen;
 
   const handleOpenFilter = () => {
     if (controlledIsFilterOpen === undefined) {
@@ -106,160 +142,174 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
     window.print();
   };
 
+  const hasColumnConfig =
+    showColumnVisibilityAction &&
+    Boolean(columnVisibility && onColumnVisibilityChange) &&
+    Boolean((columns && columns.length > 0) || (columnOptions && columnOptions.length > 0));
+
+  const hasSearch = showSearchAction && Boolean(onSearchChange);
+
   return (
     <>
-      <div className={`flex items-center gap-2 shrink-0 ${className}`}>
-        {/* Dedicated Filter Trigger Button (rendered if explicitly enabled) */}
-        {showFilterAction && (
-          <button
-            type="button"
-            onClick={handleOpenFilter}
-            className={`h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium ${hasActiveFilters
-              ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
-              : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900"
-              }`}
-            title="Filter Records"
-            aria-label="Filter Records"
-            aria-expanded={isFilterOpen}
-          >
-            <Filter className="h-3.5 w-3.5 text-slate-500" />
-            <span>Filter</span>
-            {activeFilterCount && activeFilterCount > 0 ? (
-              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                {activeFilterCount}
-              </span>
-            ) : hasActiveFilters ? (
-              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-            ) : null}
-          </button>
+      <div
+        className={cn(
+          "flex items-center gap-2 flex-wrap sm:flex-nowrap",
+          className
+        )}
+      >
+        {/* 1. Show/Hide Columns (immediately before Search) */}
+        {hasColumnConfig && columnVisibility && onColumnVisibilityChange && (
+          <ShowHideColumns
+            columns={columns}
+            columnOptions={columnOptions}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={onColumnVisibilityChange}
+            defaultColumnVisibility={defaultColumnVisibility}
+            mandatoryColumns={mandatoryColumns}
+          />
         )}
 
-        {/* Table Actions (Filter, Export, Print) Trigger Button */}
-        {(showExportAction || showPrintAction || onOpenFilter) && (
-          <div className="relative shrink-0" ref={actionRef}>
-            <button
-              type="button"
-              onClick={() => setShowActions((prev) => !prev)}
-              className={`h-9 px-2.5 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium ${hasActiveFilters
-                ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
-                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
-                }`}
-              title="Table Actions & Filters"
-              aria-label="Table Actions"
-              aria-expanded={showActions}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              {/* <span>Actions</span> */}
-              {activeFilterCount && activeFilterCount > 0 ? (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                  {activeFilterCount}
-                </span>
-              ) : hasActiveFilters ? (
-                <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-              ) : null}
-            </button>
-
-            {/* Actions Floating Popup Menu */}
-            {showActions && (
-              <div
-                className="absolute right-0 mt-2 bg-white border border-slate-200/90 rounded-2xl shadow-xl p-2 flex items-center gap-2 z-50 whitespace-nowrap animate-in fade-in zoom-in-95 duration-100"
-                role="menu"
-              >
-                {onOpenFilter && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowActions(false);
-                      handleOpenFilter();
-                    }}
-                    className={`p-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium ${hasActiveFilters ? "text-blue-600 bg-blue-50 font-semibold" : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    title="Filter Records"
-                    aria-label="Filter Records"
-                  >
-                    <Filter className="w-4 h-4 text-slate-500" />
-                    {/* <span>Filter</span> */}
-                    {activeFilterCount && activeFilterCount > 0 ? (
-                      <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                        {activeFilterCount}
-                      </span>
-                    ) : hasActiveFilters ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                    ) : null}
-                  </button>
-                )}
-
-                {showExportAction && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowActions(false);
-                      if (onExport) {
-                        onExport();
-                      }
-                    }}
-                    className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
-                    title={exportTitle}
-                    aria-label={exportTitle}
-                  >
-                    <FileSpreadsheet className="w-4 h-4 text-slate-500" />
-                    {/* <span>Export</span> */}
-                  </button>
-                )}
-
-                {showPrintAction && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowActions(false);
-                      if (onPrint) {
-                        onPrint();
-                      } else {
-                        handleDefaultPrint();
-                      }
-                    }}
-                    className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
-                    title="Print"
-                    aria-label="Print"
-                  >
-                    <Printer className="w-4 h-4 text-slate-500" />
-                    {/* <span>Print</span> */}
-                  </button>
-                )}
-              </div>
-            )}
+        {/* 2. Search */}
+        {hasSearch && onSearchChange && (
+          <div className={cn("w-full sm:w-64 md:w-72", searchClassName)}>
+            <TableSearch
+              value={searchValue ?? ""}
+              onChange={onSearchChange}
+              placeholder={searchPlaceholder}
+              delay={searchDelay}
+              allowClear={searchAllowClear}
+            />
           </div>
         )}
 
-        {/* Primary Add Button */}
-        {onAdd && (
-          <button
-            type="button"
-            onClick={onAdd}
-            className="h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center justify-center shadow-xs transition-colors"
-            title={addTitle}
-            aria-label={addTitle}
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.2} />
-          </button>
-        )}
+        {/* 3. Other Actions (Filter inside actions menu, Export, Print, Add, Custom) */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Table Actions (Filter, Export, Print) Trigger Button */}
+          {(showExportAction || showPrintAction || onOpenFilter) && (
+            <div className="relative shrink-0" ref={actionRef}>
+              <button
+                type="button"
+                onClick={() => setShowActions((prev) => !prev)}
+                className={`h-9 px-2.5 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium ${hasActiveFilters
+                  ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
+                  : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+                  }`}
+                title="Table Actions & Filters"
+                aria-label="Table Actions"
+                aria-expanded={showActions}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                {activeFilterCount && activeFilterCount > 0 ? (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                    {activeFilterCount}
+                  </span>
+                ) : hasActiveFilters ? (
+                  <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                ) : null}
+              </button>
 
-        {/* Additional Add Buttons (if any) */}
-        {extraAddButtons?.map((btn, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={btn.onClick}
-            className={
-              btn.className ||
-              "h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-blue-700 rounded-md flex items-center justify-center shadow-xs transition-colors"
-            }
-            title={btn.title}
-            aria-label={btn.title}
-          >
-            {btn.icon || <Plus className="h-4 w-4" />}
-          </button>
-        ))}
+              {/* Actions Floating Popup Menu */}
+              {showActions && (
+                <div
+                  className="absolute right-0 mt-2 bg-white border border-slate-200/90 rounded-2xl shadow-xl p-2 flex items-center gap-2 z-50 whitespace-nowrap animate-in fade-in zoom-in-95 duration-100"
+                  role="menu"
+                >
+                  {onOpenFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActions(false);
+                        handleOpenFilter();
+                      }}
+                      className={`p-2 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium ${hasActiveFilters ? "text-blue-600 bg-blue-50 font-semibold" : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      title="Filter Records"
+                      aria-label="Filter Records"
+                    >
+                      <Filter className="w-4 h-4 text-slate-500" />
+                      {activeFilterCount && activeFilterCount > 0 ? (
+                        <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                          {activeFilterCount}
+                        </span>
+                      ) : hasActiveFilters ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                      ) : null}
+                    </button>
+                  )}
+
+                  {showExportAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActions(false);
+                        if (onExport) {
+                          onExport();
+                        }
+                      }}
+                      className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
+                      title={exportTitle}
+                      aria-label={exportTitle}
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+                    </button>
+                  )}
+
+                  {showPrintAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActions(false);
+                        if (onPrint) {
+                          onPrint();
+                        } else {
+                          handleDefaultPrint();
+                        }
+                      }}
+                      className="p-2 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
+                      title="Print"
+                      aria-label="Print"
+                    >
+                      <Printer className="w-4 h-4 text-slate-500" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Primary Add Button */}
+          {onAdd && (
+            <button
+              type="button"
+              onClick={onAdd}
+              className="h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center justify-center shadow-xs transition-colors"
+              title={addTitle}
+              aria-label={addTitle}
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          )}
+
+          {/* Additional Add Buttons (if any) */}
+          {extraAddButtons?.map((btn, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={btn.onClick}
+              className={
+                btn.className ||
+                "h-9 w-9 p-0 shrink-0 text-white cursor-pointer bg-emerald-600 hover:bg-blue-700 rounded-md flex items-center justify-center shadow-xs transition-colors"
+              }
+              title={btn.title}
+              aria-label={btn.title}
+            >
+              {btn.icon || <Plus className="h-4 w-4" />}
+            </button>
+          ))}
+
+          {/* Custom Other Actions */}
+          {extraActions}
+        </div>
       </div>
 
       {/* Built-in Custom Filter Panel */}
@@ -289,6 +339,6 @@ export const TableToolbarActions: React.FC<TableToolbarActionsProps> = ({
       )}
     </>
   );
-};
+}
 
 export default TableToolbarActions;

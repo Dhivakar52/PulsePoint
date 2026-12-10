@@ -168,14 +168,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Header with logo and mobile close */}
         <div
-          className={`h-16 border-b border-slate-200 flex items-center shrink-0 bg-white ${
-            showExpandedContent ? 'px-4 justify-between' : 'px-2 justify-center'
-          }`}
+          className={`h-16 border-b border-slate-200 flex items-center shrink-0 bg-white ${showExpandedContent ? 'px-4 justify-between' : 'px-2 justify-center'
+            }`}
         >
           <div
-            className={`flex items-center overflow-hidden ${
-              showExpandedContent ? 'gap-3' : 'justify-center w-full'
-            }`}
+            className={`flex items-center overflow-hidden ${showExpandedContent ? 'gap-3' : 'justify-center w-full'
+              }`}
           >
             {showExpandedContent ? (
               <img
@@ -227,19 +225,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         title={item.title}
                         aria-label={item.title}
                         className={({ isActive }) =>
-                          `group flex items-center justify-center w-full h-9 rounded-md transition-colors ${
-                            isActive
-                              ? 'shadow-xs text-white'
-                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                          `group flex items-center justify-center w-full h-9 rounded-md transition-colors ${isActive
+                            ? 'shadow-xs text-white'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                           }`
                         }
                         style={({ isActive }) => (isActive ? activeStyle : undefined)}
                       >
                         {({ isActive }) => (
                           <ItemIcon
-                            className={`h-4 w-4 shrink-0 transition-colors ${
-                              isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
-                            }`}
+                            className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
+                              }`}
                           />
                         )}
                       </NavLink>
@@ -252,28 +248,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             return (
               <div
                 key={section.title}
-                className={sectionIndex > 0 ? 'border-t border-slate-100 pt-3 space-y-1' : 'space-y-1'}
+                className={sectionIndex > 0 ? 'border-slate-100  space-y-1' : 'space-y-1'}
               >
                 <button
                   type="button"
                   onClick={() => toggleSection(section.title)}
                   aria-expanded={isSectionOpen}
-                  className={`flex items-center gap-2.5 w-full h-9 px-3 rounded-md text-xs transition-colors cursor-pointer ${
-                    hasActiveChild
-                      ? 'font-semibold text-slate-900 bg-slate-100'
-                      : 'font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100/70'
-                  }`}
+                  className={`flex items-center gap-2.5 w-full h-9 px-3 rounded-md text-xs transition-colors cursor-pointer ${hasActiveChild
+                    ? 'font-semibold text-slate-900 bg-slate-100'
+                    : 'font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100/70'
+                    }`}
                 >
                   <SectionIcon
-                    className={`h-4 w-4 shrink-0 ${
-                      hasActiveChild ? 'text-[#08805e]' : 'text-slate-500'
-                    }`}
+                    className={`h-4 w-4 shrink-0 ${hasActiveChild ? 'text-[#08805e]' : 'text-slate-500'
+                      }`}
                   />
                   <span className="truncate flex-1 text-left">{section.title}</span>
                   <ChevronDown
-                    className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${
-                      isSectionOpen ? 'rotate-0' : '-rotate-90'
-                    }`}
+                    className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${isSectionOpen ? 'rotate-0' : '-rotate-90'
+                      }`}
                   />
                 </button>
 
@@ -287,10 +280,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           to={item.url}
                           onClick={onMobileClose}
                           className={({ isActive }) =>
-                            `group flex items-center gap-2.5 w-full h-9 pl-7 pr-3 rounded-md text-xs transition-colors ${
-                              isActive
-                                ? 'font-semibold text-white shadow-xs'
-                                : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                            `group flex items-center gap-2.5 w-full h-9 pl-7 pr-3 rounded-md text-xs transition-colors ${isActive
+                              ? 'font-semibold text-white shadow-xs'
+                              : 'font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                             }`
                           }
                           style={({ isActive }) => (isActive ? activeStyle : undefined)}
@@ -298,9 +290,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {({ isActive }) => (
                             <>
                               <ItemIcon
-                                className={`h-4 w-4 shrink-0 transition-colors ${
-                                  isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
-                                }`}
+                                className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-900'
+                                  }`}
                               />
                               <span className="truncate">{item.title}</span>
                             </>
@@ -340,9 +331,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={handleLogout}
             title={isCollapsed && !isMobileOpen ? 'Log out' : undefined}
-            className={`flex items-center gap-2 w-full h-8 rounded-md text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-slate-200/60 bg-white ${
-              isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-2.5'
-            }`}
+            className={`flex items-center gap-2 w-full h-8 rounded-md text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-slate-200/60 bg-white ${isCollapsed && !isMobileOpen ? 'justify-center px-0' : 'px-2.5'
+              }`}
           >
             <LogOut className="h-3.5 w-3.5 shrink-0" />
             {showExpandedContent && <span>Log out</span>}

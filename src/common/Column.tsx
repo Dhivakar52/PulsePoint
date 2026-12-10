@@ -1,172 +1,352 @@
-import { useState, useEffect, useRef } from "react";
-import type { Table } from "@tanstack/react-table";
-import { Settings, Search } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
+import { Columns3, Lock, RotateCcw, Search, X } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
-interface ColumnToggleProps<TData> {
-  table: Table<TData>;
-  excludeColumns?: string[];
-  label?: string;
+export interface ColumnVisibilityItem {
+  id: string;
+  label: string;
+  mandatory?: boolean;
 }
 
-export default function ColumnToggle<TData>({ 
-  table, 
-  excludeColumns = ["actions", "select"],
-  label = "Show / Hide Columns"
-}: ColumnToggleProps<TData>) {
+export interface ShowHideColumnsProps<TData = unknown, TValue = unknown> {
+  /** TanStack Table column definitions used by the current screen */
+  columns?: ColumnDef<TData, TValue>[];
+  /** Optional explicit column configuration items (alternative to `columns`) */
+  columnOptions?: ColumnVisibilityItem[];
+  /** Controlled visibility map (`{ [columnId]: boolean }`, missing/true = visible, false = hidden) */
+  columnVisibility: VisibilityState;
+  /** Callback invoked when column visibility changes */
+  onColumnVisibilityChange: (
+    updater: VisibilityState | ((prev: VisibilityState) => VisibilityState)
+  ) => void;
+  /** Default visibility map restored on Reset to Default */
+  defaultColumnVisibility?: VisibilityState;
+  /** Column IDs that must never be hidden */
+  mandatoryColumns?: string[];
+  /** Optional button label */
+  label?: string;
+  /** Optional extra className for the trigger button */
+  className?: string;
+}
+
+const formatFallbackLabel = (id: string): string => {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+/**
+ * Extracts normalized column metadata (id, label, mandatory) from TanStack ColumnDef[]
+ * while preserving the exact original column order.
+ */
+function extractColumnVisibilityItems<TData, TValue>(
+  columns: ColumnDef<TData, TValue>[],
+  mandatoryColumns: string[] = []
+): ColumnVisibilityItem[] {
+  const mandatorySet = new Set(mandatoryColumns);
+
+  return columns
+    .map((col, index): ColumnVisibilityItem | null => {
+      const colWithAccessors = col as {
+        id?: string;
+        accessorKey?: string;
+        header?: unknown;
+        enableHiding?: boolean;
+        meta?: { label?: string; mandatory?: boolean; required?: boolean };
+      };
+
+      const rawId =
+        colWithAccessors.id ??
+        (typeof colWithAccessors.accessorKey === "string"
+          ? colWithAccessors.accessorKey.replace(/\./g, "_")
+          : undefined);
+
+      const id = rawId || `column_${index}`;
+      const headerLabel =
+        colWithAccessors.meta?.label ||
+        (typeof colWithAccessors.header === "string" && colWithAccessors.header.trim()
+          ? colWithAccessors.header.trim()
+          : formatFallbackLabel(id));
+
+      const isMandatory =
+        colWithAccessors.enableHiding === false ||
+        colWithAccessors.meta?.mandatory === true ||
+        colWithAccessors.meta?.required === true ||
+        mandatorySet.has(id);
+
+      return {
+        id,
+        label: headerLabel,
+        mandatory: isMandatory,
+      };
+    })
+    .filter((item): item is ColumnVisibilityItem => item !== null);
+}
+
+const isVisibilityEqual = (a: VisibilityState, b: VisibilityState, items: ColumnVisibilityItem[]) => {
+  return items.every((item) => {
+    const aVisible = a[item.id] !== false;
+    const bVisible = b[item.id] !== false;
+    return aVisible === bVisible;
+  });
+};
+
+export function ShowHideColumns<TData = unknown, TValue = unknown>({
+  columns,
+  columnOptions,
+  columnVisibility,
+  onColumnVisibilityChange,
+  defaultColumnVisibility = {},
+  mandatoryColumns = [],
+  label = "Show/Hide Columns",
+  className,
+}: ShowHideColumnsProps<TData, TValue>) {
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Get all leaf columns (excluding actions)
-  const allColumns = table.getAllLeafColumns().filter(
-    (col) => !excludeColumns.includes(col.id)
+  const allColumns = useMemo<ColumnVisibilityItem[]>(() => {
+    if (columnOptions && columnOptions.length > 0) {
+      const mandatorySet = new Set(mandatoryColumns);
+      return columnOptions.map((item) => ({
+        ...item,
+        mandatory: Boolean(item.mandatory || mandatorySet.has(item.id)),
+      }));
+    }
+    if (columns && columns.length > 0) {
+      return extractColumnVisibilityItems(columns, mandatoryColumns);
+    }
+    return [];
+  }, [columnOptions, columns, mandatoryColumns]);
+
+  const filteredColumns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allColumns;
+    return allColumns.filter(
+      (col) =>
+        col.label.toLowerCase().includes(q) || col.id.toLowerCase().includes(q)
+    );
+  }, [allColumns, searchQuery]);
+
+  const visibleCount = useMemo(
+    () => allColumns.filter((col) => columnVisibility[col.id] !== false).length,
+    [allColumns, columnVisibility]
   );
-
-  // Filter columns based on search
-  const filteredColumns = allColumns.filter((column) => 
-    column.id.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  // Get visible columns count
-  const visibleCount = allColumns.filter((col) => col.getIsVisible()).length;
   const totalCount = allColumns.length;
+  const hiddenCount = totalCount - visibleCount;
 
-  // Close on outside click
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
+  const isDefaultState = useMemo(
+    () => isVisibilityEqual(columnVisibility, defaultColumnVisibility, allColumns),
+    [columnVisibility, defaultColumnVisibility, allColumns]
+  );
 
-    if (open) {
-      document.addEventListener("mousedown", handleClickOutside);
+  const handleToggleColumn = (col: ColumnVisibilityItem) => {
+    const currentlyVisible = columnVisibility[col.id] !== false;
+    if (currentlyVisible && col.mandatory) {
+      return;
+    }
+    if (currentlyVisible && visibleCount <= 1) {
+      return;
     }
 
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [open]);
-
-  // Format column label
-  const getColumnLabel = (id: string) => {
-    return id.split(/(?=[A-Z])/).join(" ").replace(/^./, (str) => str.toUpperCase());
+    onColumnVisibilityChange((prev) => ({
+      ...prev,
+      [col.id]: !currentlyVisible,
+    }));
   };
 
-  // Handle Show All
-  const handleShowAll = () => {
-    allColumns.forEach((col) => col.toggleVisibility(true));
+  const handleResetToDefault = () => {
+    onColumnVisibilityChange({ ...defaultColumnVisibility });
   };
 
-  // Handle Hide All
-  const handleHideAll = () => {
-    allColumns.forEach((col) => col.toggleVisibility(false));
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setSearchQuery("");
+    }
   };
+
+  if (totalCount === 0) return null;
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      {/* Button */}
-      <button
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex items-center gap-2 px-3 py-2 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 transition-colors text-sm text-gray-700"
-      >
-        <Settings size={16} className="text-gray-600" />
-        <span>{label}</span>
-        <span className="ml-1 text-xs px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full font-medium">
-          {visibleCount}/{totalCount}
-        </span>
-      </button>
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium shrink-0 whitespace-nowrap",
+            hiddenCount > 0
+              ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
+              : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900",
+            className
+          )}
+          title={label}
+          aria-label={label}
+          aria-expanded={open}
+        >
+          <Columns3
+            className={cn(
+              "h-3.5 w-3.5 shrink-0",
+              hiddenCount > 0 ? "text-blue-600" : "text-slate-500"
+            )}
+          />
+          <span>{label}</span>
+          <span
+            className={cn(
+              "ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none",
+              hiddenCount > 0
+                ? "bg-emerald-600 text-white font-bold"
+                : "bg-slate-100 text-slate-600"
+            )}
+          >
+            {visibleCount}/{totalCount}
+          </span>
+        </button>
+      </PopoverTrigger>
 
-      {/* Dropdown */}
-      {open && (
-        <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-lg shadow-lg z-50 p-2 max-h-[400px] flex flex-col">
-          {/* Header with Search and Actions */}
-          <div className="border-b border-gray-100 pb-2 mb-2">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-semibold text-gray-700">
-                Columns
-              </span>
-              <div className="flex gap-1">
-                <button
-                  onClick={handleShowAll}
-                  className="text-xs text-blue-600 hover:text-blue-800 px-2 py-0.5 hover:bg-blue-50 rounded"
-                >
-                  All
-                </button>
-                <button
-                  onClick={handleHideAll}
-                  className="text-xs text-red-600 hover:text-red-800 px-2 py-0.5 hover:bg-red-50 rounded"
-                >
-                  None
-                </button>
-              </div>
-            </div>
-            
-            {/* Search */}
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        collisionPadding={12}
+        className="w-72 max-w-[calc(100vw-1.5rem)] p-0 rounded-xl border border-slate-200/90 bg-white shadow-xl overflow-hidden"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-100 bg-slate-50/70">
+          <div>
+            <h3 className="text-xs font-semibold text-slate-900">
+              Show / Hide Columns
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {visibleCount} of {totalCount} columns visible
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleOpenChange(false)}
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            aria-label="Close columns panel"
+            title="Close"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Column Search (shown when screen has many columns) */}
+        {totalCount > 6 && (
+          <div className="px-3 pt-2.5 pb-1.5 border-b border-slate-100">
             <div className="relative">
-              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
               <input
-                placeholder="Search columns..."
+                type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-7 pr-3 py-1 text-sm border border-gray-200 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500"
+                placeholder="Search columns..."
+                aria-label="Search columns"
+                className="w-full pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-all"
               />
-            </div>
-
-            {/* Stats */}
-            <div className="flex items-center gap-2 mt-1.5 text-xs text-gray-500">
-              <span>{visibleCount} visible</span>
-              <span>•</span>
-              <span>{totalCount - visibleCount} hidden</span>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear column search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
+        )}
 
-          {/* Column List */}
-          <div className="flex-1 overflow-y-auto space-y-0.5">
-            {filteredColumns.length === 0 ? (
-              <div className="text-center text-sm text-gray-500 py-4">
-                No columns found
-              </div>
-            ) : (
-              filteredColumns.map((column) => {
-                const isVisible = column.getIsVisible();
-                return (
-                  <label
-                    key={column.id}
-                    className="flex items-center gap-2 px-2 py-1.5 hover:bg-gray-100 rounded text-sm cursor-pointer transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isVisible}
-                      onChange={column.getToggleVisibilityHandler()}
-                      className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="flex-1 text-gray-700">
-                      {getColumnLabel(column.id)}
-                    </span>
-                    {!isVisible && (
-                      <span className="text-xs text-gray-400">hidden</span>
+        {/* Column Checklist */}
+        <div
+          className="max-h-64 overflow-y-auto p-1.5 space-y-0.5"
+          role="group"
+          aria-label="Toggle table columns"
+        >
+          {filteredColumns.length === 0 ? (
+            <div className="py-5 text-center text-xs text-slate-400">
+              No matching columns
+            </div>
+          ) : (
+            filteredColumns.map((col) => {
+              const isVisible = columnVisibility[col.id] !== false;
+              const isLastVisible = isVisible && visibleCount <= 1;
+              const isDisabled = Boolean(col.mandatory || isLastVisible);
+
+              return (
+                <label
+                  key={col.id}
+                  title={
+                    col.mandatory
+                      ? "Required column cannot be hidden"
+                      : isLastVisible
+                        ? "At least one column must remain visible"
+                        : undefined
+                  }
+                  className={cn(
+                    "flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors select-none",
+                    isDisabled
+                      ? "opacity-75 cursor-not-allowed bg-slate-50/50"
+                      : "cursor-pointer hover:bg-slate-100/80"
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isVisible}
+                    disabled={isDisabled}
+                    onChange={() => handleToggleColumn(col)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 accent-[#08805e] text-[#08805e] focus:ring-[#08805e]/30 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  />
+                  <span
+                    className={cn(
+                      "flex-1 truncate",
+                      isVisible ? "font-medium text-slate-800" : "text-slate-400"
                     )}
-                  </label>
-                );
-              })
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="border-t border-gray-100 pt-2 mt-2">
-            <button
-              onClick={() => {
-                table.resetColumnVisibility();
-                setOpen(false);
-              }}
-              className="w-full text-xs text-gray-500 hover:text-gray-700 text-center py-1 hover:bg-gray-50 rounded transition-colors"
-            >
-              Reset to Default
-            </button>
-          </div>
+                  >
+                    {col.label}
+                  </span>
+                  {col.mandatory ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 shrink-0">
+                      <Lock className="h-2.5 w-2.5" />
+                      Required
+                    </span>
+                  ) : !isVisible ? (
+                    <span className="text-[10px] font-medium text-slate-400 shrink-0">
+                      Hidden
+                    </span>
+                  ) : null}
+                </label>
+              );
+            })
+          )}
         </div>
-      )}
-    </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 bg-slate-50/70">
+          <button
+            type="button"
+            onClick={handleResetToDefault}
+            disabled={isDefaultState}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Reset to Default</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenChange(false)}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
+
+export default ShowHideColumns;

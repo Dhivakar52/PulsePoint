@@ -1,11 +1,11 @@
 import React, { useCallback, useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { AlertCircle, ChevronDown, ChevronUp, List } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
-import { TableSearch } from "@/common/TableSearch";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
+import { CreateTicketPanel } from "@/components/SurveyResponse/CreateTicketPanel";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
@@ -64,9 +64,11 @@ const SurveyResponseTable: React.FC = () => {
   const [selectedResponse, setSelectedResponse] =
     useState<SurveyResponseRecord | null>(null);
   const [isPatientDetailsOpen, setIsPatientDetailsOpen] = useState(true);
+  const [isCreateTicketOpen, setIsCreateTicketOpen] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
@@ -153,9 +155,7 @@ const SurveyResponseTable: React.FC = () => {
 
   const handleCreateTicket = () => {
     if (!selectedResponse) return;
-    toast.success(
-      `Ticket created for ${selectedResponse.patientName} (Invite ID: ${selectedResponse.inviteId}).`
-    );
+    setIsCreateTicketOpen(true);
   };
 
   const handleMarkNotApplicable = () => {
@@ -654,40 +654,38 @@ const SurveyResponseTable: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Search & Action Toolbar */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="w-full sm:w-64 md:w-72">
-              <TableSearch
-                value={search}
-                onChange={setSearch}
-                delay={0}
-                placeholder="Search Patient / UHID / Invite ID / Bill No / Survey"
-                allowClear
-              />
-            </div>
-
-            <TableToolbarActions
-              isFilterOpen={isFilterPanelOpen}
-              onOpenFilter={handleOpenFilterPanel}
-              onCloseFilter={handleCloseFilterPanel}
-              onApplyFilters={handleApplyFilters}
-              onClearFilters={handleResetFilters}
-              filterPanelTitle="Filter Survey Responses"
-              filterPanelContent={filterPanelContent}
-              hasActiveFilters={hasActiveFilters}
-              activeFilterCount={activeFilterCount}
-              onExport={handleExport}
-              exportTitle="Export Survey Responses CSV"
-              onPrint={() => window.print()}
-              showFilterAction={true}
-            />
-          </div>
+          {/* Right: Show/Hide Columns, Search & Action Toolbar */}
+          <TableToolbarActions
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchDelay={0}
+            searchPlaceholder="Search Patient / UHID / Invite ID / Bill No / Survey"
+            searchAllowClear
+            isFilterOpen={isFilterPanelOpen}
+            onOpenFilter={handleOpenFilterPanel}
+            onCloseFilter={handleCloseFilterPanel}
+            onApplyFilters={handleApplyFilters}
+            onClearFilters={handleResetFilters}
+            filterPanelTitle="Filter Survey Responses"
+            filterPanelContent={filterPanelContent}
+            hasActiveFilters={hasActiveFilters}
+            activeFilterCount={activeFilterCount}
+            onExport={handleExport}
+            exportTitle="Export Survey Responses CSV"
+            onPrint={() => window.print()}
+            showFilterAction={true}
+          />
         </div>
 
         {/* Reused DataTable Component */}
         <DataTable
           columns={columns}
           data={paginatedRecords}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
           emptyMessage={
             debouncedSearch || hasActiveFilters
@@ -722,7 +720,11 @@ const SurveyResponseTable: React.FC = () => {
       {/* View Response CustomPanel (reused existing CustomPanel) */}
       <CustomPanel
         isOpen={Boolean(selectedResponse)}
-        onClose={() => setSelectedResponse(null)}
+        onClose={() => {
+          setIsCreateTicketOpen(false);
+          setSelectedResponse(null);
+        }}
+        disableEscapeClose={isCreateTicketOpen}
         title="View Response"
         width="700px"
         headerExtra={
@@ -843,6 +845,13 @@ const SurveyResponseTable: React.FC = () => {
           </div>
         )}
       </CustomPanel>
+
+      {/* Create Ticket CustomPanel */}
+      <CreateTicketPanel
+        isOpen={isCreateTicketOpen}
+        onClose={() => setIsCreateTicketOpen(false)}
+        surveyResponse={selectedResponse}
+      />
     </>
   );
 };

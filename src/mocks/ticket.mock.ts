@@ -10,6 +10,21 @@ export const TICKET_SURVEY_OPTIONS: readonly TicketSurveyNameOption[] = [
 export type TicketPriority = 'High' | 'Medium' | 'Low';
 export type TicketStatus = 'Open' | 'In Progress' | 'Closed';
 
+export const TICKET_PRIORITY_OPTIONS: readonly TicketPriority[] = [
+  'High',
+  'Medium',
+  'Low',
+] as const;
+
+export const DEFAULT_TICKET_PRIORITY: TicketPriority = 'Medium';
+
+export interface TicketCategoryConfig {
+  id: string;
+  name: string;
+  showEmail: boolean;
+  emailRequired?: boolean;
+}
+
 export interface TicketRecord {
   sNo: number;
   ticketNo: string;
@@ -631,3 +646,62 @@ export const filterTicketRecords = (
     return true;
   });
 };
+
+const toCategoryId = (name: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const BASE_TICKET_CATEGORIES: readonly TicketCategoryConfig[] = [
+  {
+    id: 'appointment-booking',
+    name: 'Appointment Booking',
+    showEmail: false,
+    emailRequired: false,
+  },
+  {
+    id: 'billing-insurance',
+    name: 'Billing & Insurance',
+    showEmail: true,
+    emailRequired: false,
+  },
+  {
+    id: 'medication-errors',
+    name: 'Medication Errors',
+    showEmail: true,
+    emailRequired: false,
+  },
+  {
+    id: 'communication-issues',
+    name: 'Communication Issues',
+    showEmail: true,
+    emailRequired: false,
+  },
+];
+
+export const TICKET_CATEGORY_MASTER: TicketCategoryConfig[] = (() => {
+  const seen = new Set<string>(BASE_TICKET_CATEGORIES.map((c) => c.name.toLowerCase()));
+  const merged: TicketCategoryConfig[] = [...BASE_TICKET_CATEGORIES];
+
+  TICKET_RECORDS.forEach((record) => {
+    const name = record.ticketCategory.trim();
+    const key = name.toLowerCase();
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      merged.push({
+        id: toCategoryId(name),
+        name,
+        showEmail: true,
+        emailRequired: false,
+      });
+    }
+  });
+
+  return merged;
+})();
+
+export const DEFAULT_TICKET_ASSIGNEES: string[] = Array.from(
+  new Set(TICKET_RECORDS.map((r) => r.assignedTo.trim()).filter(Boolean))
+);

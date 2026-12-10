@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { isCancel } from "axios";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { Bell, Check, CheckCheck, Eye } from "lucide-react";
 import {
   fetchNotificationLog,
@@ -15,7 +15,7 @@ import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import type { SystemNotification } from "@/mocks/notifications.mock";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
-import { TableSearch } from "@/common/TableSearch";
+import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { ActionMenu } from "@/common/ActionMenu";
 import { toast } from "@/components/ui/sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -270,6 +270,7 @@ export const NotificationTable: React.FC = () => {
   const [search, setSearch] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isMarkingRead, setIsMarkingRead] = useState(false);
@@ -603,26 +604,30 @@ export const NotificationTable: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Read action and search */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <button
-              type="button"
-              onClick={handleMarkAllAsRead}
-              disabled={unreadOnPage === 0 || isMarkingRead || isLoading}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <CheckCheck className="w-4 h-4 text-blue-600" />
-              <span>Mark All as Read</span>
-            </button>
-            <div className="w-full sm:w-64 md:w-72">
-              <TableSearch
-                value={search}
-                onChange={setSearch}
-                placeholder="Search notifications..."
-                allowClear
-              />
-            </div>
-          </div>
+          {/* Right: Show/Hide Columns, Search & Read action */}
+          <TableToolbarActions
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search notifications..."
+            searchAllowClear
+            showFilterAction={false}
+            showExportAction={false}
+            showPrintAction={false}
+            extraActions={
+              <button
+                type="button"
+                onClick={handleMarkAllAsRead}
+                disabled={unreadOnPage === 0 || isMarkingRead || isLoading}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                <CheckCheck className="w-4 h-4 text-blue-600" />
+                <span>Mark All as Read</span>
+              </button>
+            }
+          />
         </div>
 
         {/* Error banner with retry when API fails */}
@@ -643,6 +648,8 @@ export const NotificationTable: React.FC = () => {
         <DataTable
           columns={columns}
           data={paginatedList}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
           isLoading={isLoading}
           skeletonRows={pageSize || 10}
           emptyMessage={loadError || "No notifications found in this view."}

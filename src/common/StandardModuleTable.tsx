@@ -1,9 +1,8 @@
 import { useState, useMemo } from "react";
 import type { ComponentType, ReactNode } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { X } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
-import TableSearch from "@/common/TableSearch";
 import Pagination from "@/common/Pagination";
 import CustomPanel from "@/common/CustomPanel";
 import TableToolbarActions from "@/common/TableToolbarActions";
@@ -83,6 +82,9 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
   // Local pagination state (used if serverPagination is not provided)
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  // Independent column visibility state
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
   // Active filter count
   const activeFilterCount = useMemo(() => {
@@ -200,35 +202,30 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
             </div>
           </div>
 
-          {/* Right: Search, HeaderExtra, Filter/Actions Sliders, Add Button */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <div className="w-full sm:w-64 md:w-72">
-              <TableSearch
-                value={searchValue}
-                onChange={(val) => {
-                  onSearchChange(val);
-                  if (!serverPagination) setCurrentPage(1);
-                }}
-                placeholder={searchPlaceholder}
-              />
-            </div>
-
-            {headerExtra}
-
-            <TableToolbarActions
-              onOpenFilter={filterFields.length > 0 ? () => {
-                setFilterValues({ ...appliedFilters });
-                setIsFilterOpen(true);
-              } : undefined}
-              hasActiveFilters={activeFilterCount > 0}
-              onClearFilters={handleResetFilters}
-              onExport={() => exportToCsv(paginatedData as unknown as Record<string, unknown>[], "table-export.csv")}
-              exportTitle="Export Table"
-              onAdd={onAdd}
-              addTitle={addLabel}
-              showFilterAction={filterFields.length > 0}
-            />
-          </div>
+          {/* Right: Show/Hide Columns, Search, Filter, Other Actions */}
+          <TableToolbarActions
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+            searchValue={searchValue}
+            onSearchChange={(val) => {
+              onSearchChange(val);
+              if (!serverPagination) setCurrentPage(1);
+            }}
+            searchPlaceholder={searchPlaceholder}
+            onOpenFilter={filterFields.length > 0 ? () => {
+              setFilterValues({ ...appliedFilters });
+              setIsFilterOpen(true);
+            } : undefined}
+            hasActiveFilters={activeFilterCount > 0}
+            onClearFilters={handleResetFilters}
+            onExport={() => exportToCsv(paginatedData as unknown as Record<string, unknown>[], "table-export.csv")}
+            exportTitle="Export Table"
+            onAdd={onAdd}
+            addTitle={addLabel}
+            extraActions={headerExtra}
+            showFilterAction={filterFields.length > 0}
+          />
         </div>
 
         {/* Active Filter Badges */}
@@ -262,6 +259,8 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
         <DataTable
           columns={columns}
           data={paginatedData}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
           isLoading={isLoading}
           skeletonRows={activePageSize || 10}
           emptyMessage={emptyMessage}

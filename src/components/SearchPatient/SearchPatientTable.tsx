@@ -1,9 +1,8 @@
 import React, { useCallback, useMemo, useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { Search } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
-import { TableSearch } from "@/common/TableSearch";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
@@ -20,6 +19,7 @@ const SearchPatientTable: React.FC = () => {
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
@@ -189,29 +189,27 @@ const SearchPatientTable: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <div className="w-full sm:w-64 md:w-72">
-            <TableSearch
-              value={search}
-              onChange={setSearch}
-              delay={0}
-              placeholder="Search UHID / Bill No / Patient / Contact / Email"
-              allowClear
-            />
-          </div>
-
-          <TableToolbarActions
-            showFilterAction={false}
-            onExport={handleExport}
-            exportTitle="Export Search Patient CSV"
-            onPrint={() => window.print()}
-          />
-        </div>
+        <TableToolbarActions
+          columns={columns}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchDelay={0}
+          searchPlaceholder="Search UHID / Bill No / Patient / Contact / Email"
+          searchAllowClear
+          showFilterAction={false}
+          onExport={handleExport}
+          exportTitle="Export Search Patient CSV"
+          onPrint={() => window.print()}
+        />
       </div>
 
       <DataTable
         columns={columns}
         data={paginatedRecords}
+        columnVisibility={columnVisibility}
+        onColumnVisibilityChange={setColumnVisibility}
         stickyColumns={false}
         emptyMessage={
           debouncedSearch
