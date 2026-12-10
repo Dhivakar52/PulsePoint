@@ -87,6 +87,10 @@ function getAuthToken(): string | null {
         .trim() || null;
 }
 
+function isJwtToken(token: string | null): token is string {
+    return Boolean(token && token.split('.').length === 3);
+}
+
 axiosInstance.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
 
@@ -103,7 +107,7 @@ axiosInstance.interceptors.request.use(
             // Protected APIs
             const token = getAuthToken();
 
-            if (token) {
+            if (isJwtToken(token)) {
                 config.headers.set(
                     'Authorization',
                     `Bearer ${token}`
@@ -111,7 +115,7 @@ axiosInstance.interceptors.request.use(
             } else {
                 removeAuthHeader(config);
 
-                if (import.meta.env.DEV) {
+                if (import.meta.env.DEV && !token) {
                     console.warn(
                         `[AxiosAuth] Request without token: ${config.url}`
                     );
@@ -150,9 +154,13 @@ axiosInstance.interceptors.response.use(
 
     (error) => {
 
-        // Unauthorized (preserve expired-session handling for protected endpoints;
-        // do not reload away from auth flows when login/OTP validation returns 401)
-        if (error.response?.status === 401 && !isExcludedUrl(error.config?.url)) {
+        // Unauthorized (preserve expired-session handling for real JWT sessions;
+        // do not reload away from auth flows or clear non-JWT dev sessions on 401)
+        if (
+            error.response?.status === 401 &&
+            !isExcludedUrl(error.config?.url) &&
+            isJwtToken(getAuthToken())
+        ) {
             useAuthStore.getState().logout();
 
             if (typeof window !== 'undefined') {
