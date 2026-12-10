@@ -95,7 +95,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     clearAuthFlowStorage();
     setPassword("");
     toast.success("Login successful");
-    navigate("/my-request", { replace: true });
+    navigate("/dashboard", { replace: true });
   };
 
   return (

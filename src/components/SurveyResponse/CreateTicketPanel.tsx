@@ -137,6 +137,8 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
   onSubmitted,
 }) => {
   const authTenantId = useAuthStore((state) => state.tenantId);
+  const authToken = useAuthStore((state) => state.authToken);
+  const authUserId = useAuthStore((state) => state.userId);
 
   const [tenants, setTenants] = useState<TenantOption[]>(() =>
     getFallbackTenants()
@@ -218,9 +220,12 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     resetFormState(surveyResponse, tenantsRef.current);
   }, [isOpen, surveyResponse, resetFormState]);
 
-  // Load Tenant and User master data from existing services when panel opens
+  // Load Tenant and User master data from existing services when using an active API session
   useEffect(() => {
     if (!isOpen) return;
+    if (!authToken || authToken === "temp-dev-admin-token" || authUserId == null) {
+      return;
+    }
     let cancelled = false;
 
     const loadMasterData = async () => {
@@ -292,7 +297,7 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, authTenantId]);
+  }, [isOpen, authTenantId, authToken, authUserId]);
 
   const tenantOptions: MultiSelectOption[] = useMemo(
     () =>
