@@ -166,7 +166,7 @@ export const Header: React.FC<HeaderProps> = ({
   const currentTitle = useMemo(() => {
     const segments = location.pathname.split('/').filter(Boolean);
     const lastSeg = segments[segments.length - 1];
-    return PAGE_TITLES[lastSeg] || 'Sameeksha';
+    return PAGE_TITLES[lastSeg] || 'PulsePoint';
   }, [location.pathname]);
 
   return (

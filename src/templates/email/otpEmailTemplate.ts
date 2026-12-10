@@ -27,9 +27,9 @@ export interface OtpEmailTemplateParams {
  */
 export const OTP_EMAIL_CONFIG = {
   DEFAULT_EXPIRY_MINUTES: 10,
-  DEFAULT_PURPOSE: 'Sameeksha Portal Verification',
+  DEFAULT_PURPOSE: 'PulsePoint Portal Verification',
   SUPPORT_EMAIL: 'support@srmtech.com',
-  APP_NAME: 'Sameeksha',
+  APP_NAME: 'PulsePoint',
   ORGANIZATION: 'SRM Technologies',
 } as const;
 
@@ -44,7 +44,7 @@ export const RAW_OTP_EMAIL_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="x-apple-disable-message-reformatting" />
-  <title>OTP Verification — Sameeksha</title>
+  <title>OTP Verification — PulsePoint</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;">
   <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; table-layout: fixed; margin: 0; padding: 0;">
@@ -59,13 +59,13 @@ export const RAW_OTP_EMAIL_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 
               <!-- Application Logo Centered at Top -->
               <img
                 src="/assets/layout_logo-Bfzm-iBb.png"
-                alt="Sameeksha Logo"
+                alt="PulsePoint Logo"
                 width="160"
                 style="display: block; margin: 0 auto; max-height: 46px; width: auto; object-fit: contain; border: 0;"
               />
               <!-- Application Name Displayed Below the Logo -->
               <div style="font-size: 14px; font-weight: 800; color: #0072ce; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                SAMEEKSHA
+                PulsePoint
               </div>
             </td>
           </tr>

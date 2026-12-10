@@ -371,7 +371,7 @@ export default function CreateAccount() {
               Create your account
             </h2>
             <p className="text-sm text-slate-500">
-              Sign up to get started with Sameeksha
+              Sign up to get started with PulsePoint
             </p>
           </div>
 

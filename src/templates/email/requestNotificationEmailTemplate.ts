@@ -50,7 +50,7 @@ export const RAW_REQUEST_NOTIFICATION_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C/
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="x-apple-disable-message-reformatting" />
-  <title>{{HEADING}} — Sameeksha</title>
+  <title>{{HEADING}} — PulsePoint</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;">
   <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; table-layout: fixed; margin: 0; padding: 0;">
@@ -65,13 +65,13 @@ export const RAW_REQUEST_NOTIFICATION_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C/
               <!-- Application Logo Centered at Top -->
               <img
                 src="/assets/layout_logo-Bfzm-iBb.png"
-                alt="Sameeksha Logo"
+                alt="PulsePoint Logo"
                 width="160"
                 style="display: block; margin: 0 auto; max-height: 46px; width: auto; object-fit: contain; border: 0;"
               />
               <!-- Application Name Displayed Below the Logo -->
               <div style="font-size: 14px; font-weight: 800; color: #0072ce; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                SAMEEKSHA
+                PulsePoint
               </div>
             </td>
           </tr>
@@ -178,13 +178,13 @@ export const RAW_REQUEST_NOTIFICATION_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C/
               </table>
 
               <p style="margin: 0 0 16px 0; font-size: 12px; line-height: 1.6; color: #64748b; text-align: center;">
-                Please log in to Sameeksha to review the request and take the appropriate action.
+                Please log in to PulsePoint to review the request and take the appropriate action.
               </p>
 
               <!-- Sign-off -->
               <p style="margin: 20px 0 0 0; font-size: 13px; line-height: 1.6; color: #475569;">
                 Regards,<br />
-                <strong>Sameeksha Team</strong>
+                <strong>PulsePoint Team</strong>
               </p>
             </td>
           </tr>
@@ -200,7 +200,7 @@ export const RAW_REQUEST_NOTIFICATION_TEMPLATE = `<!DOCTYPE html PUBLIC "-//W3C/
           <tr>
             <td style="padding: 0 32px 24px 32px; text-align: center;">
               <p style="margin: 0; font-size: 11px; line-height: 1.5; color: #94a3b8;">
-                Sameeksha &bull; Enterprise Workflow Management System
+                PulsePoint &bull; Enterprise Workflow Management System
               </p>
             </td>
           </tr>

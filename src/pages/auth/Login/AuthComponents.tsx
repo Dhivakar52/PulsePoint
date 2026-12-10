@@ -52,10 +52,10 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
 
         <div className="relative z-10 my-auto py-8 sm:py-16">
           <h1 className="text-3xl sm:text-4xl lg:text-[40px] font-bold text-white tracking-tight leading-tight mb-4">
-            Welcome to Sameeksha <br className="hidden sm:inline" />
+            Welcome to PulsePoint <br className="hidden sm:inline" />
           </h1>
           <p className="text-sm sm:text-base text-white/90 leading-relaxed max-w-lg font-normal">
-            Discover, manage, and streamline approvals with Sameeksha. <br />
+            Discover, manage, and streamline approvals with PulsePoint. <br />
             Submit requests, track approval progress, collaborate with
             approvers, and simplify your organization&apos;s approval workflow
             — all in one place.
