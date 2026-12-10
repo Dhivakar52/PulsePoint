@@ -27,6 +27,8 @@ const TicketPage = lazy(() => import('./pages/TicketPage'));
 const RedemptionPage = lazy(() => import('./pages/RedemptionPage'));
 const SurveyResponsePage = lazy(() => import('./pages/SurveyResponsePage'));
 const SearchPatientPage = lazy(() => import('./pages/SearchPatientPage'));
+const UsersPage = lazy(() => import('./pages/UsersPage'));
+const SurveyConfigurationPage = lazy(() => import('./pages/SurveyConfigurationPage'));
 const ModulePlaceholderPage = lazy(() => import('./pages/ModulePlaceholderPage'));
 
 // -------------------------
@@ -59,7 +61,9 @@ const menuPlaceholderRoutes = menuConfig.flatMap((section) =>
         item.url !== '/ticket' &&
         item.url !== '/redemption' &&
         item.url !== '/survey-response' &&
-        item.url !== '/search-patient'
+        item.url !== '/search-patient' &&
+        item.url !== '/users' &&
+        item.url !== '/survey-configuration'
     )
     .map((item) => ({
       sectionTitle: section.title,
@@ -189,6 +193,29 @@ const App: React.FC = () => {
               element={
                 <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('SearchPatient')}>
                   <SearchPatientPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Settings: Users */}
+            <Route
+              path="/users"
+              element={
+                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Users')}>
+                  <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Settings: Survey Configuration */}
+            <Route
+              path="/survey-configuration"
+              element={
+                <ProtectedRoute
+                  userRole={userRole}
+                  allowedRoles={getAllowedRoles('Survey Configuration')}
+                >
+                  <SurveyConfigurationPage />
                 </ProtectedRoute>
               }
             />
