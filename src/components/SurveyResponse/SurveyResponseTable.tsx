@@ -1,23 +1,38 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { AlertCircle, ChevronDown, ChevronUp, List } from "lucide-react";
+import { AlertCircle, List, Loader2 } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { CreateTicketPanel } from "@/components/SurveyResponse/CreateTicketPanel";
+import {
+  SurveyResponseDetailTabs,
+  type SurveyResponseDetailTab,
+} from "@/components/SurveyResponse/SurveyResponseDetailTabs";
+import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+  MultiSelect,
+  type MultiSelectOption,
+} from "@/components/ui/multi-select";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
+import { getNpsBadgeVariant } from "@/lib/badgeUtils";
 import { exportToCsv } from "@/lib/utils";
+import {
+  applyPersistedSurveyResponseStatuses,
+  persistSurveyResponseStatus,
+  updateSurveyResponseStatus,
+} from "@/services/servicesApi";
 import {
   EMPTY_SURVEY_RESPONSE_FILTERS,
   SURVEY_RESPONSE_COMPLETION_OPTIONS,
   SURVEY_RESPONSE_NAME_OPTIONS,
   SURVEY_RESPONSE_RECORDS,
   SURVEY_RESPONSE_STATUS_OPTIONS,
+  SURVEY_RESPONSE_TICKET_STATUS_OPTIONS,
   filterSurveyResponseRecords,
-  getSurveyResponseQuestions,
   normalizeSurveyResponseDayTime,
   validateSurveyResponseDateRange,
   type SurveyResponseFilterValues,
@@ -26,30 +41,12 @@ import {
 
 const SURVEY_RESPONSE_PAGE_SIZES = [5, 10, 20, 30];
 
-const getNpsBadgeClass = (rating: string): string => {
-  const numeric = Number(rating);
-  if (!Number.isFinite(numeric)) {
-    return "bg-amber-100 text-amber-800 border-amber-200";
-  }
-  if (numeric >= 9) {
-    return "bg-emerald-100 text-emerald-800 border-emerald-200";
-  }
-  if (numeric >= 7) {
-    return "bg-amber-100 text-amber-800 border-amber-200";
-  }
-  return "bg-rose-100 text-rose-700 border-rose-200";
-};
-
-const getStatusBadgeClass = (status: SurveyResponseRecord["status"]): string => {
-  if (status === "Opened") {
-    return "bg-emerald-100 text-emerald-800 border-emerald-200";
-  }
-  return "bg-amber-100 text-amber-800 border-amber-200";
-};
+const isSurveyResponseOpen = (status: string): boolean =>
+  status === "Opened" || status === "Open";
 
 const SurveyResponseTable: React.FC = () => {
-  const [records, setRecords] = useState<SurveyResponseRecord[]>(
-    SURVEY_RESPONSE_RECORDS
+  const [records, setRecords] = useState<SurveyResponseRecord[]>(() =>
+    applyPersistedSurveyResponseStatuses(SURVEY_RESPONSE_RECORDS)
   );
   const [search, setSearch] = useState("");
   const [appliedFilters, setAppliedFilters] =
@@ -63,12 +60,32 @@ const SurveyResponseTable: React.FC = () => {
 
   const [selectedResponse, setSelectedResponse] =
     useState<SurveyResponseRecord | null>(null);
-  const [isPatientDetailsOpen, setIsPatientDetailsOpen] = useState(true);
+  const [activeViewTab, setActiveViewTab] =
+    useState<SurveyResponseDetailTab>("patient-details");
   const [isCreateTicketOpen, setIsCreateTicketOpen] = useState(false);
+  const [markingAsNewSNo, setMarkingAsNewSNo] = useState<number | null>(null);
+  const markingSNoRef = useRef<number | null>(null);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [selectedTicketStatuses, setSelectedTicketStatuses] = useState<string[]>(
+    []
+  );
+
+  const ticketStatusOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      SURVEY_RESPONSE_TICKET_STATUS_OPTIONS.map((ticketStatus) => ({
+        value: ticketStatus,
+        label: ticketStatus,
+      })),
+    []
+  );
+
+  const handleTicketStatusChange = useCallback((nextStatuses: string[]) => {
+    setSelectedTicketStatuses(nextStatuses);
+    setCurrentPage(1);
+  }, []);
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
@@ -133,12 +150,15 @@ const SurveyResponseTable: React.FC = () => {
 
   const filteredRecords = useMemo(
     () =>
-      filterSurveyResponseRecords(records, debouncedSearch, appliedFilters),
-    [records, debouncedSearch, appliedFilters]
+      filterSurveyResponseRecords(records, debouncedSearch, {
+        ...appliedFilters,
+        ticketStatuses: selectedTicketStatuses,
+      }),
+    [records, debouncedSearch, appliedFilters, selectedTicketStatuses]
   );
 
   const handleOpenResponse = useCallback((record: SurveyResponseRecord) => {
-    setIsPatientDetailsOpen(true);
+    setActiveViewTab("patient-details");
     if (record.status === "New") {
       const openedRecord: SurveyResponseRecord = {
         ...record,
@@ -148,10 +168,54 @@ const SurveyResponseTable: React.FC = () => {
         prev.map((item) => (item.sNo === record.sNo ? openedRecord : item))
       );
       setSelectedResponse(openedRecord);
+      try {
+        persistSurveyResponseStatus(record.sNo, "Opened");
+      } catch (error) {
+        console.warn("Failed to persist Opened status:", error);
+      }
       return;
     }
     setSelectedResponse(record);
   }, []);
+
+  const handleMarkAsNew = async () => {
+    if (!selectedResponse || markingSNoRef.current !== null) return;
+    if (!isSurveyResponseOpen(selectedResponse.status)) return;
+
+    const targetRecord = selectedResponse;
+    markingSNoRef.current = targetRecord.sNo;
+    setMarkingAsNewSNo(targetRecord.sNo);
+
+    try {
+      await updateSurveyResponseStatus({
+        sNo: targetRecord.sNo,
+        inviteId: targetRecord.inviteId,
+        status: "New",
+      });
+
+      setRecords((prev) =>
+        prev.map((item) =>
+          item.sNo === targetRecord.sNo ? { ...item, status: "New" } : item
+        )
+      );
+      setSelectedResponse((prev) =>
+        prev && prev.sNo === targetRecord.sNo ? { ...prev, status: "New" } : prev
+      );
+      toast.success(`Status updated to New for ${targetRecord.patientName}.`);
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to mark survey response as New.";
+      toast.error(message);
+    } finally {
+      markingSNoRef.current = null;
+      setMarkingAsNewSNo(null);
+    }
+  };
+
+  const isMarkingSelectedResponse =
+    selectedResponse !== null && markingAsNewSNo === selectedResponse.sNo;
 
   const handleCreateTicket = () => {
     if (!selectedResponse) return;
@@ -269,13 +333,12 @@ const SurveyResponseTable: React.FC = () => {
         accessorKey: "npsRating",
         header: "NPS Rating",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center justify-center min-w-7 h-6 px-2 rounded text-xs font-semibold border ${getNpsBadgeClass(
-              row.original.npsRating
-            )}`}
+          <Badge
+            variant={getNpsBadgeVariant(row.original.npsRating)}
+            className="min-w-7 justify-center"
           >
             {row.original.npsRating}
-          </span>
+          </Badge>
         ),
       },
       {
@@ -418,13 +481,13 @@ const SurveyResponseTable: React.FC = () => {
         accessorKey: "status",
         header: "Status",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border whitespace-nowrap ${getStatusBadgeClass(
-              row.original.status
-            )}`}
+          <Badge
+            variant={
+              isSurveyResponseOpen(row.original.status) ? "success" : "warning"
+            }
           >
             {row.original.status}
-          </span>
+          </Badge>
         ),
       },
       {
@@ -654,8 +717,35 @@ const SurveyResponseTable: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Show/Hide Columns, Search & Action Toolbar */}
+          {/* Right: Ticket Status, Show/Hide Columns, Search & Action Toolbar */}
           <TableToolbarActions
+            className="flex-wrap"
+            beforeColumnVisibilityActions={
+              <div className="flex items-center gap-2 shrink-0">
+                <label
+                  htmlFor="sr-ticket-status-filter"
+                  className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                >
+                  Ticket Status :
+                </label>
+                <div className="w-48 sm:w-52">
+                  <MultiSelect
+                    id="sr-ticket-status-filter"
+                    options={ticketStatusOptions}
+                    value={selectedTicketStatuses}
+                    onChange={handleTicketStatusChange}
+                    placeholder="None selected"
+                    placeholderClassName="text-slate-700"
+                    searchPlaceholder="Search"
+                    searchAriaLabel="Search ticket statuses"
+                    selectAllLabel="Select all"
+                    emptyMessage="No matching ticket statuses found."
+                    maxVisibleBadges={1}
+                    className="min-h-[36px] h-9 border-slate-200 hover:border-slate-300 text-xs"
+                  />
+                </div>
+              </div>
+            }
             columns={columns}
             columnVisibility={columnVisibility}
             onColumnVisibilityChange={setColumnVisibility}
@@ -688,7 +778,7 @@ const SurveyResponseTable: React.FC = () => {
           onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
           emptyMessage={
-            debouncedSearch || hasActiveFilters
+            debouncedSearch || hasActiveFilters || selectedTicketStatuses.length > 0
               ? "No survey responses match your search or filter criteria."
               : "No survey response records found."
           }
@@ -729,17 +819,45 @@ const SurveyResponseTable: React.FC = () => {
         width="700px"
         headerExtra={
           selectedResponse ? (
-            <button
-              type="button"
-              onClick={handleCreateTicket}
-              className="px-3.5 py-1.5 rounded-lg bg-[#08805e] hover:bg-[#066a4e] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-            >
-              Create Ticket
-            </button>
+            <div className="flex items-center gap-2.5">
+              <Badge
+                variant={
+                  isSurveyResponseOpen(selectedResponse.status)
+                    ? "success"
+                    : "warning"
+                }
+                aria-label={`Status: ${selectedResponse.status}`}
+                className="shrink-0"
+              >
+                {selectedResponse.status}
+              </Badge>
+              <button
+                type="button"
+                onClick={handleCreateTicket}
+                className="px-3.5 py-1.5 rounded-lg bg-[#08805e] hover:bg-[#066a4e] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Create Ticket
+              </button>
+            </div>
           ) : null
         }
         footer={
           <div className="flex items-center justify-end gap-2.5">
+            {selectedResponse &&
+              isSurveyResponseOpen(selectedResponse.status) && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAsNew()}
+                  disabled={isMarkingSelectedResponse}
+                  aria-busy={isMarkingSelectedResponse}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#1861ae] hover:bg-[#134e8c] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                >
+                  {isMarkingSelectedResponse && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  {isMarkingSelectedResponse ? "Updating..." : "Mark as New"}
+                </button>
+              )}
             <button
               type="button"
               onClick={() => setSelectedResponse(null)}
@@ -758,91 +876,11 @@ const SurveyResponseTable: React.FC = () => {
         }
       >
         {selectedResponse && (
-          <div className="space-y-5 text-xs">
-            {/* Collapsible Patient Details Card */}
-            <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setIsPatientDetailsOpen((prev) => !prev)}
-                aria-expanded={isPatientDetailsOpen}
-                className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                <span className="text-xs font-semibold text-slate-800">
-                  <span className="text-[#1861ae]">Patient Details</span>
-                  {" - "}
-                  {selectedResponse.surveyName}
-                </span>
-                {isPatientDetailsOpen ? (
-                  <ChevronUp className="h-4 w-4 text-slate-500 shrink-0" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
-                )}
-              </button>
-
-              {isPatientDetailsOpen && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 px-4 py-3 border-t border-slate-100 text-xs">
-                  {[
-                    ["Patient Name", selectedResponse.patientName || "-"],
-                    ["Age/Gender", selectedResponse.ageGender || "-"],
-                    ["UHID No", selectedResponse.uhidNo || "-"],
-                    ["Global UHID", selectedResponse.globalUhidNo || "-"],
-                    ["Department", selectedResponse.department || "-"],
-                    ["Doctor", selectedResponse.doctor || "-"],
-                    [
-                      "Invoice Type",
-                      selectedResponse.invoiceType ||
-                        (selectedResponse.billNo.startsWith("IPB")
-                          ? "IP Billing"
-                          : selectedResponse.billNo
-                            ? "OP Billing"
-                            : "-"),
-                    ],
-                    ["Invoice No", selectedResponse.billNo || "-"],
-                    ["Invoice Date", selectedResponse.invoiceDate || "-"],
-                    ["Mobile No", selectedResponse.phoneNumber || "-"],
-                    ["Email", selectedResponse.email || "-"],
-                    [
-                      "Visit Type",
-                      selectedResponse.visitType ||
-                        (selectedResponse.billNo.startsWith("IPB")
-                          ? "IPD Visit"
-                          : "New Visit"),
-                    ],
-                    ["L1 Reason", selectedResponse.l1Reason || "-"],
-                    ["L2 Reason", selectedResponse.l2Reason || "-"],
-                  ].map(([label, value]) => (
-                    <div
-                      key={label}
-                      className="grid grid-cols-[100px_12px_1fr] items-baseline"
-                    >
-                      <span className="text-slate-500 font-medium">{label}</span>
-                      <span className="text-slate-400">:</span>
-                      <span
-                        className="text-slate-800 font-medium truncate"
-                        title={value}
-                      >
-                        {value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Numbered Survey Questions & Answers */}
-            <div className="space-y-4">
-              {getSurveyResponseQuestions(selectedResponse).map((qa) => (
-                <div key={qa.number} className="space-y-1.5">
-                  <p className="text-xs font-semibold text-slate-700 leading-relaxed">
-                    {qa.number}: {qa.question}
-                  </p>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {qa.answer}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SurveyResponseDetailTabs
+            record={selectedResponse}
+            activeTab={activeViewTab}
+            onTabChange={setActiveViewTab}
+          />
         )}
       </CustomPanel>
 
@@ -851,6 +889,21 @@ const SurveyResponseTable: React.FC = () => {
         isOpen={isCreateTicketOpen}
         onClose={() => setIsCreateTicketOpen(false)}
         surveyResponse={selectedResponse}
+        onSubmitted={() => {
+          if (!selectedResponse) return;
+          setRecords((prev) =>
+            prev.map((item) =>
+              item.sNo === selectedResponse.sNo && !item.ticketStatus
+                ? { ...item, ticketStatus: "Assigned" }
+                : item
+            )
+          );
+          setSelectedResponse((prev) =>
+            prev && !prev.ticketStatus
+              ? { ...prev, ticketStatus: "Assigned" }
+              : prev
+          );
+        }}
       />
     </>
   );

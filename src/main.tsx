@@ -15,12 +15,19 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import FullPageLoader from './components/FullPageLoader'
 import { loadAppConfig } from './config/appConfig'
 import { initializeApiConfig } from './services/axiosService'
 
 async function bootstrap() {
   const rootElement = document.getElementById('root')!
   const root = createRoot(rootElement)
+
+  root.render(
+    <StrictMode>
+      <FullPageLoader />
+    </StrictMode>,
+  )
 
   try {
     const config = await loadAppConfig()

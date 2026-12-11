@@ -17,6 +17,7 @@ import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { ActionMenu } from "@/common/ActionMenu";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getStatusConfig } from "@/config/status.config";
@@ -480,12 +481,12 @@ export const NotificationTable: React.FC = () => {
           const cfg = getStatusConfig(statusText);
           return (
             <div className="flex items-center gap-2 whitespace-nowrap">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cfg.badgeClass}`}
+              <Badge
+                variant={cfg.badgeVariant}
+                icon={<i className={`${cfg.iconClass} text-[10px]`} />}
               >
-                <i className={`${cfg.iconClass} text-[10px]`} />
                 {statusText}
-              </span>
+              </Badge>
             </div>
           );
         },

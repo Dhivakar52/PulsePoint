@@ -4,6 +4,7 @@ import type Nomination from '@/dataTypes/nomination';
 import type { SupportingDocument } from '@/dataTypes/nomination';
 
 import { DatePicker } from '@/components/ui/date-picker';
+import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/sonner';
 import { uploadFiles } from '@/services/servicesApi';
 import AttachmentPreviewModal from '@/components/shared/AttachmentPreviewModal';
@@ -165,7 +166,7 @@ const ModifyRequestModalContent: React.FC<ModifyRequestModalContentProps> = ({
             </button>
             <div>
               <div className="flex items-center gap-2">
-                <span className="badge badge-modify text-xs font-semibold">Revision v2</span>
+                <Badge variant="purple">Revision v2</Badge>
                 <span className="font-mono text-xs text-slate-500 font-semibold">{nomination.number || nomination.id}</span>
               </div>
               <h2 className="text-lg font-bold text-slate-900 mt-0.5">Modify Request & Resubmit</h2>

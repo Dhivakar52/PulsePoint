@@ -9,6 +9,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import layoutLogo from '@/assets/images/layout_logo.png';
+import { Badge } from '@/components/ui/badge';
+import { getEmailTypeBadgeVariant } from '@/lib/badgeUtils';
 import {
   fetchApprovalUsers,
   fetchMyRequests,
@@ -205,23 +207,6 @@ const classifyEmailType = (
   }
 
   return title.trim() || requestStatus.trim() || 'Request Notification';
-};
-
-const getEmailTypeBadgeClass = (emailType: string): string => {
-  const lower = emailType.toLowerCase();
-  if (lower.includes('approved')) {
-    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  }
-  if (lower.includes('reject')) {
-    return 'bg-rose-50 text-rose-700 border-rose-200';
-  }
-  if (lower.includes('clarif')) {
-    return 'bg-amber-50 text-amber-800 border-amber-200';
-  }
-  if (lower.includes('reassign')) {
-    return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-  }
-  return 'bg-sky-50 text-sky-700 border-sky-200';
 };
 
 const buildSummaryEmailItem = (params: {
@@ -770,10 +755,9 @@ export const HeaderEmailPreview: React.FC<HeaderEmailPreviewProps> = ({
                 Updating details...
               </span>
             )}
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <ShieldCheck className="h-3 w-3" />
+            <Badge variant="success" icon={<ShieldCheck className="h-3 w-3" />}>
               Read-only Preview
-            </span>
+            </Badge>
           </div>
         </div>
 
@@ -782,17 +766,15 @@ export const HeaderEmailPreview: React.FC<HeaderEmailPreviewProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center flex-wrap gap-2 mb-1.5">
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getEmailTypeBadgeClass(
-                    selectedEmail.emailType
-                  )}`}
+                <Badge
+                  variant={getEmailTypeBadgeVariant(selectedEmail.emailType)}
                 >
                   {selectedEmail.emailType}
-                </span>
+                </Badge>
                 {selectedEmail.requestNo && (
-                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                  <Badge variant="secondary" className="font-mono">
                     {selectedEmail.requestNo}
-                  </span>
+                  </Badge>
                 )}
               </div>
               <h4 className="text-sm sm:text-base font-bold text-slate-900 leading-snug break-words">
@@ -933,13 +915,9 @@ export const HeaderEmailPreview: React.FC<HeaderEmailPreviewProps> = ({
                 className="p-4 bg-white hover:bg-emerald-50/40 transition-colors cursor-pointer space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getEmailTypeBadgeClass(
-                      item.emailType
-                    )}`}
-                  >
+                  <Badge variant={getEmailTypeBadgeVariant(item.emailType)}>
                     {item.emailType}
-                  </span>
+                  </Badge>
                   {dateDisplay && (
                     <span className="text-[10px] text-slate-400 inline-flex items-center gap-1 shrink-0">
                       <Calendar className="h-3 w-3" />

@@ -7,7 +7,7 @@ import Verify from './pages/auth/Login/Verify';
 import LoginOtpPage from './pages/auth/Login/LoginOtpPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
-import PageLoader from './components/PageLoader';
+import FullPageLoader from './components/FullPageLoader';
 import { Toaster } from './components/ui/sonner';
 import { getAllowedRoles, menuConfig } from './config/menu.config';
 import { useAuthStore } from './store/useAuthStore';
@@ -101,7 +101,7 @@ const App: React.FC = () => {
           {/* Protected routes wrapped in Layout with Suspense */}
           <Route
             element={
-              <Suspense fallback={<PageLoader />}>
+              <Suspense fallback={<FullPageLoader />}>
                 <Layout />
               </Suspense>
             }

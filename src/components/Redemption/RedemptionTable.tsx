@@ -4,6 +4,7 @@ import { Barcode } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
+import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
@@ -20,15 +21,6 @@ import {
 } from "@/mocks/redemption.mock";
 
 const REDEMPTION_PAGE_SIZES = [5, 10, 20, 30];
-
-const getRedemptionBadgeClass = (
-  status: RedemptionRecord["redemption"]
-): string => {
-  if (status === "Redeemed") {
-    return "bg-emerald-100 text-emerald-800 border-emerald-200";
-  }
-  return "bg-amber-100 text-amber-800 border-amber-200";
-};
 
 const RedemptionTable: React.FC = () => {
   const [search, setSearch] = useState("");
@@ -188,13 +180,13 @@ const RedemptionTable: React.FC = () => {
         accessorKey: "redemption",
         header: "Redemption",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border whitespace-nowrap ${getRedemptionBadgeClass(
-              row.original.redemption
-            )}`}
+          <Badge
+            variant={
+              row.original.redemption === "Redeemed" ? "success" : "warning"
+            }
           >
             {row.original.redemption}
-          </span>
+          </Badge>
         ),
       },
       {

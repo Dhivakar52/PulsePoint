@@ -1,3 +1,4 @@
+import type { BadgeVariant } from "@/components/ui/badge";
 import type { Nomination } from "@/dataTypes/nomination";
 
 /**
@@ -28,6 +29,7 @@ export interface StatusConfig {
   key: StandardStatusKey;
   label: string;
   colorName: "Orange" | "Green" | "Red" | "Blue" | "Gray" | "Purple" | "Dark Gray";
+  badgeVariant: BadgeVariant;
   badgeClass: string;
   dotClass: string;
   iconClass: string;
@@ -39,6 +41,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "pending",
     label: "Pending Approval",
     colorName: "Orange",
+    badgeVariant: "warning",
     badgeClass: "bg-orange-50 text-orange-700 border-orange-200",
     dotClass: "bg-orange-500",
     iconClass: "fa-regular fa-clock",
@@ -48,6 +51,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "approved",
     label: "Approved",
     colorName: "Green",
+    badgeVariant: "success",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
     dotClass: "bg-emerald-500",
     iconClass: "fa-solid fa-circle-check",
@@ -57,6 +61,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "rejected",
     label: "Rejected",
     colorName: "Red",
+    badgeVariant: "danger",
     badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
     dotClass: "bg-rose-500",
     iconClass: "fa-solid fa-circle-xmark",
@@ -66,6 +71,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "clarification",
     label: "Seek Clarification",
     colorName: "Blue",
+    badgeVariant: "info",
     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
     dotClass: "bg-blue-500",
     iconClass: "fa-solid fa-circle-question",
@@ -75,6 +81,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "draft",
     label: "Draft",
     colorName: "Gray",
+    badgeVariant: "secondary",
     badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
     dotClass: "bg-slate-400",
     iconClass: "fa-regular fa-file-lines",
@@ -84,6 +91,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "reassigned",
     label: "Pending (Delegated)",
     colorName: "Purple",
+    badgeVariant: "purple",
     badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
     dotClass: "bg-purple-500",
     iconClass: "fa-solid fa-user-gear",
@@ -93,6 +101,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "withdrawn",
     label: "Withdrawn",
     colorName: "Dark Gray",
+    badgeVariant: "secondary",
     badgeClass: "bg-slate-700 text-slate-100 border-slate-800",
     dotClass: "bg-slate-300",
     iconClass: "fa-solid fa-ban",
@@ -102,6 +111,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "overdue",
     label: "Overdue Alert",
     colorName: "Red",
+    badgeVariant: "danger",
     badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
     dotClass: "bg-rose-500",
     iconClass: "fa-solid fa-triangle-exclamation",
@@ -111,6 +121,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "deadline",
     label: "Deadline Warning",
     colorName: "Orange",
+    badgeVariant: "warning",
     badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
     dotClass: "bg-amber-500",
     iconClass: "fa-regular fa-clock",
@@ -120,6 +131,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "submitted",
     label: "New Request",
     colorName: "Blue",
+    badgeVariant: "info",
     badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
     dotClass: "bg-sky-500",
     iconClass: "fa-solid fa-paper-plane",
@@ -129,6 +141,7 @@ export const STATUS_CONFIG_MAP: Record<StandardStatusKey, StatusConfig> = {
     key: "unknown",
     label: "Unknown",
     colorName: "Gray",
+    badgeVariant: "secondary",
     badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
     dotClass: "bg-slate-400",
     iconClass: "fa-solid fa-circle-info",

@@ -13,6 +13,42 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
+function useCloseOnOutsideInteraction(
+  isOpen: boolean,
+  onClose: () => void,
+  triggerRef: React.RefObject<HTMLButtonElement | null>,
+  contentRef: React.RefObject<HTMLDivElement | null>,
+  triggerId?: string
+) {
+  React.useEffect(() => {
+    if (!isOpen || typeof document === "undefined") return;
+
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target)) return;
+      if (contentRef.current?.contains(target)) return;
+      if (
+        triggerId &&
+        target instanceof Element &&
+        target.closest("label")?.getAttribute("for") === triggerId
+      ) {
+        return;
+      }
+      onClose();
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointerDown, true);
+    return () => {
+      document.removeEventListener(
+        "pointerdown",
+        handleOutsidePointerDown,
+        true
+      );
+    };
+  }, [isOpen, onClose, triggerRef, contentRef, triggerId]);
+}
+
 export interface MultiSelectOption {
   value: string;
   label: string;
@@ -25,7 +61,9 @@ export interface MultiSelectProps {
   value: string[];
   onChange: (nextValues: string[]) => void;
   placeholder?: string;
+  placeholderClassName?: string;
   searchPlaceholder?: string;
+  searchAriaLabel?: string;
   emptyMessage?: string;
   selectAllLabel?: string;
   disabled?: boolean;
@@ -40,7 +78,9 @@ export function MultiSelect({
   value,
   onChange,
   placeholder = "Select...",
+  placeholderClassName,
   searchPlaceholder = "Search",
+  searchAriaLabel = "Search options",
   emptyMessage = "No matching categories found.",
   selectAllLabel = "Select all",
   disabled = false,
@@ -50,6 +90,8 @@ export function MultiSelect({
 }: MultiSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
 
   // Deduplicate selected values and keep only valid option values
   const validOptionMap = React.useMemo(() => {
@@ -119,12 +161,18 @@ export function MultiSelect({
     onChange(selectableOptions.map((opt) => opt.value));
   };
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const handleOpenChange = React.useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
       setSearchQuery("");
     }
-  };
+  }, []);
+
+  const handleClose = React.useCallback(() => {
+    handleOpenChange(false);
+  }, [handleOpenChange]);
+
+  useCloseOnOutsideInteraction(open, handleClose, triggerRef, contentRef, id);
 
   const selectedOptions = React.useMemo(
     () => uniqueOptions.filter((opt) => selectedSet.has(opt.value)),
@@ -133,7 +181,11 @@ export function MultiSelect({
 
   const renderTriggerContent = () => {
     if (selectedOptions.length === 0) {
-      return <span className="text-slate-400 truncate">{placeholder}</span>;
+      return (
+        <span className={cn("text-slate-400 truncate", placeholderClassName)}>
+          {placeholder}
+        </span>
+      );
     }
 
     if (allSelected && uniqueOptions.length > 1) {
@@ -151,7 +203,7 @@ export function MultiSelect({
             <Badge
               key={opt.value}
               variant="secondary"
-              className="truncate max-w-[140px] py-0 px-1.5 text-[11px] font-medium bg-slate-100 text-slate-700 border-slate-200"
+              className="truncate max-w-[140px]"
             >
               {opt.label}
             </Badge>
@@ -164,14 +216,11 @@ export function MultiSelect({
       <div className="flex items-center gap-1.5 overflow-hidden min-w-0">
         <Badge
           variant="secondary"
-          className="truncate max-w-[140px] py-0 px-1.5 text-[11px] font-medium bg-slate-100 text-slate-700 border-slate-200"
+          className="truncate max-w-[140px]"
         >
           {selectedOptions[0].label}
         </Badge>
-        <Badge
-          variant="outline"
-          className="shrink-0 py-0 px-1.5 text-[11px] font-semibold bg-blue-50 text-blue-700 border-blue-200"
-        >
+        <Badge variant="info" className="shrink-0">
           +{selectedOptions.length - 1} selected
         </Badge>
       </div>
@@ -182,6 +231,7 @@ export function MultiSelect({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           disabled={disabled}
@@ -206,6 +256,7 @@ export function MultiSelect({
       </PopoverTrigger>
 
       <PopoverContent
+        ref={contentRef}
         align="start"
         sideOffset={4}
         collisionPadding={12}
@@ -216,7 +267,7 @@ export function MultiSelect({
             value={searchQuery}
             onValueChange={setSearchQuery}
             placeholder={searchPlaceholder}
-            aria-label="Search ticket categories"
+            aria-label={searchAriaLabel}
           />
           <CommandList>
             {selectableOptions.length > 0 && filteredOptions.length > 0 && (
@@ -230,7 +281,7 @@ export function MultiSelect({
                     checked={allSelected ? true : someSelected ? "indeterminate" : false}
                     onCheckedChange={handleToggleSelectAll}
                     onClick={(e) => e.stopPropagation()}
-                    aria-label={allSelected ? "Deselect all categories" : selectAllLabel}
+                    aria-label={allSelected ? "Deselect all" : selectAllLabel}
                   />
                   <span className="truncate">{selectAllLabel}</span>
                 </CommandItem>
@@ -285,6 +336,7 @@ export interface SearchableSelectProps {
   onChange: (nextValue: string) => void;
   placeholder?: string;
   searchPlaceholder?: string;
+  searchAriaLabel?: string;
   emptyMessage?: string;
   allowClearOption?: boolean;
   clearOptionLabel?: string;
@@ -300,6 +352,7 @@ export function SearchableSelect({
   onChange,
   placeholder = "Select",
   searchPlaceholder = "Search",
+  searchAriaLabel = "Search options",
   emptyMessage = "No matching options found.",
   allowClearOption = true,
   clearOptionLabel = "Select",
@@ -309,6 +362,8 @@ export function SearchableSelect({
 }: SearchableSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
 
   const uniqueOptions = React.useMemo(() => {
     const map = new Map<string, MultiSelectOption>();
@@ -333,12 +388,18 @@ export function SearchableSelect({
     [uniqueOptions, value]
   );
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const handleOpenChange = React.useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
       setSearchQuery("");
     }
-  };
+  }, []);
+
+  const handleClose = React.useCallback(() => {
+    handleOpenChange(false);
+  }, [handleOpenChange]);
+
+  useCloseOnOutsideInteraction(open, handleClose, triggerRef, contentRef, id);
 
   const handleSelectValue = (nextValue: string) => {
     onChange(nextValue);
@@ -349,6 +410,7 @@ export function SearchableSelect({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           disabled={disabled}
@@ -381,6 +443,7 @@ export function SearchableSelect({
       </PopoverTrigger>
 
       <PopoverContent
+        ref={contentRef}
         align="start"
         sideOffset={4}
         collisionPadding={12}
@@ -391,7 +454,7 @@ export function SearchableSelect({
             value={searchQuery}
             onValueChange={setSearchQuery}
             placeholder={searchPlaceholder}
-            aria-label="Search options"
+            aria-label={searchAriaLabel}
           />
           <CommandList>
             {allowClearOption && !searchQuery.trim() && (

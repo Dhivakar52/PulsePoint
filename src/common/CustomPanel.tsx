@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export interface CustomPanelProps {
   isOpen: boolean;
   title: string;
+  headerTitle?: ReactNode;
   onClose: () => void;
   onCancel?: () => void;
   onSave?: () => void;
@@ -27,6 +28,7 @@ export interface CustomPanelProps {
 export const CustomPanel = ({
   isOpen,
   title,
+  headerTitle,
   onClose,
   onCancel,
   onSave,
@@ -98,9 +100,18 @@ export const CustomPanel = ({
             headerClassName
           )}
         >
-          <h3 className={cn("text-lg font-semibold text-gray-900", titleClassName)}>
-            {title}
-          </h3>
+          {headerTitle ? (
+            <div className="min-w-0 flex-1">{headerTitle}</div>
+          ) : (
+            <h3
+              className={cn(
+                "text-lg font-semibold text-gray-900",
+                titleClassName
+              )}
+            >
+              {title}
+            </h3>
+          )}
           <div className="flex items-center gap-3">
             {headerExtra}
             <button

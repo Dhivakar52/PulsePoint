@@ -1,6 +1,7 @@
 // src/components/auth/OtpEmailPreviewModal.tsx
 import React, { useEffect, useState } from 'react';
 import { X, Mail, Monitor, Smartphone, ShieldCheck } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { renderOtpEmail, OTP_EMAIL_CONFIG } from '@/templates/email/otpEmailTemplate';
 
 interface OtpEmailPreviewModalProps {
@@ -77,9 +78,13 @@ export const OtpEmailPreviewModal: React.FC<OtpEmailPreviewModalProps> = ({
                 <h3 id="otp-preview-title" className="font-bold text-slate-900 text-sm sm:text-base leading-tight">
                   {title}
                 </h3>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  <ShieldCheck size={11} /> Sample OTP: {previewOtp} (Read-Only)
-                </span>
+                <Badge
+                  variant="success"
+                  icon={<ShieldCheck size={11} />}
+                  className="hidden sm:inline-flex"
+                >
+                  Sample OTP: {previewOtp} (Read-Only)
+                </Badge>
               </div>
               <p className="text-[11px] text-slate-500">
                 Inbox simulation of PulsePoint login verification email

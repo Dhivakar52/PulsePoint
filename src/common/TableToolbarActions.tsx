@@ -21,6 +21,7 @@ export interface ExtraAddButton {
 
 export interface TableToolbarActionsProps<TData = unknown, TValue = unknown> {
   // 1. Show/Hide Columns action
+  beforeColumnVisibilityActions?: React.ReactNode;
   columns?: ColumnDef<TData, TValue>[];
   columnOptions?: ColumnVisibilityItem[];
   columnVisibility?: VisibilityState;
@@ -70,6 +71,7 @@ export interface TableToolbarActionsProps<TData = unknown, TValue = unknown> {
 }
 
 export function TableToolbarActions<TData = unknown, TValue = unknown>({
+  beforeColumnVisibilityActions,
   columns,
   columnOptions,
   columnVisibility,
@@ -157,6 +159,8 @@ export function TableToolbarActions<TData = unknown, TValue = unknown>({
           className
         )}
       >
+        {beforeColumnVisibilityActions}
+
         {/* 1. Show/Hide Columns (immediately before Search) */}
         {hasColumnConfig && columnVisibility && onColumnVisibilityChange && (
           <ShowHideColumns

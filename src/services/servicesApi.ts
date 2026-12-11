@@ -3,6 +3,10 @@ import { isCancel } from 'axios';
 import { useAuthStore } from '@/store/useAuthStore';
 import axiosInstance from './axiosService';
 import type Nomination from '@/dataTypes/nomination';
+import type {
+    SurveyResponseRecord,
+    SurveyResponseWorkflowStatus,
+} from '@/mocks/surveyResponse.mock';
 import {
     REQUEST_PARTICIPANT_ROLE_IDS,
     type RequestActionOtpType,
@@ -1715,6 +1719,146 @@ export const saveAuditLog = async (
     }
 };
 
+export const SURVEY_RESPONSE_STATUS_STORAGE_KEY =
+    'pulsepoint_survey_response_statuses_v1';
+
+export interface UpdateSurveyResponseStatusParams {
+    sNo: number;
+    inviteId?: string;
+    status: SurveyResponseWorkflowStatus;
+}
+
+export interface UpdateSurveyResponseStatusResult {
+    success: boolean;
+    sNo: number;
+    inviteId?: string;
+    status: SurveyResponseWorkflowStatus;
+    message: string;
+}
+
+const isValidSurveyResponseWorkflowStatus = (
+    value: unknown
+): value is SurveyResponseWorkflowStatus => value === 'New' || value === 'Opened';
+
+export const getPersistedSurveyResponseStatuses = (): Record<
+    number,
+    SurveyResponseWorkflowStatus
+> => {
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return {};
+    }
+
+    try {
+        const raw = window.localStorage.getItem(
+            SURVEY_RESPONSE_STATUS_STORAGE_KEY
+        );
+        if (!raw) return {};
+
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return {};
+        }
+
+        const result: Record<number, SurveyResponseWorkflowStatus> = {};
+        for (const [key, value] of Object.entries(
+            parsed as Record<string, unknown>
+        )) {
+            const numericKey = Number(key);
+            if (
+                Number.isInteger(numericKey) &&
+                numericKey > 0 &&
+                isValidSurveyResponseWorkflowStatus(value)
+            ) {
+                result[numericKey] = value;
+            }
+        }
+        return result;
+    } catch {
+        return {};
+    }
+};
+
+export const persistSurveyResponseStatus = (
+    sNo: number,
+    status: SurveyResponseWorkflowStatus
+): void => {
+    if (!Number.isInteger(sNo) || sNo <= 0) {
+        throw new Error('Invalid survey response identifier.');
+    }
+    if (!isValidSurveyResponseWorkflowStatus(status)) {
+        throw new Error(`Unsupported survey response status: ${String(status)}`);
+    }
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return;
+    }
+
+    try {
+        const current = getPersistedSurveyResponseStatuses();
+        const next: Record<number, SurveyResponseWorkflowStatus> = {
+            ...current,
+            [sNo]: status,
+        };
+        window.localStorage.setItem(
+            SURVEY_RESPONSE_STATUS_STORAGE_KEY,
+            JSON.stringify(next)
+        );
+    } catch (error) {
+        console.error('Persist Survey Response Status Error:', error);
+        throw new Error('Unable to save survey response status changes.');
+    }
+};
+
+export const applyPersistedSurveyResponseStatuses = (
+    records: readonly SurveyResponseRecord[]
+): SurveyResponseRecord[] => {
+    const persisted = getPersistedSurveyResponseStatuses();
+    if (Object.keys(persisted).length === 0) {
+        return [...records];
+    }
+
+    return records.map((record) => {
+        const persistedStatus = persisted[record.sNo];
+        if (!persistedStatus || persistedStatus === record.status) {
+            return record;
+        }
+        return {
+            ...record,
+            status: persistedStatus,
+        };
+    });
+};
+
+/**
+ * Simulates an async backend status update and persists the change in browser
+ * storage until a dedicated Survey Response API endpoint is available.
+ */
+export const updateSurveyResponseStatus = async ({
+    sNo,
+    inviteId,
+    status,
+}: UpdateSurveyResponseStatusParams): Promise<UpdateSurveyResponseStatusResult> => {
+    if (!Number.isInteger(sNo) || sNo <= 0) {
+        throw new Error('A valid survey response record is required.');
+    }
+    if (!isValidSurveyResponseWorkflowStatus(status)) {
+        throw new Error(`Unsupported survey response status: ${String(status)}`);
+    }
+
+    await new Promise<void>((resolve) => {
+        setTimeout(resolve, 250);
+    });
+
+    persistSurveyResponseStatus(sNo, status);
+
+    return {
+        success: true,
+        sNo,
+        inviteId,
+        status,
+        message: `Survey response marked as ${status}.`,
+    };
+};
+
 export const logout = (): void => {
     useAuthStore.getState().logout();
 
@@ -1773,6 +1917,8 @@ const servicesApi = {
 
     fetchAuditLog,
     saveAuditLog,
+
+    updateSurveyResponseStatus,
 };
 
 export default servicesApi;

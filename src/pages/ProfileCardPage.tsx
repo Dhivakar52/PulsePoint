@@ -16,6 +16,7 @@ import {
   Plus,
   Users,
 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { useAuthStore } from '@/store/useAuthStore';
 import { fetchUsers, parseApiResponse, type ApiUser } from '@/services/servicesApi';
 
@@ -115,10 +116,12 @@ export const ProfileCardPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <ShieldCheck size={13} className="text-[#08805e]" />
+            <Badge
+              variant="default"
+              icon={<ShieldCheck size={13} />}
+            >
               Enterprise Governance
-            </span>
+            </Badge>
             {userData?.UserID && (
               <span className="text-xs text-slate-500 font-mono">
                 User ID: #{userData.UserID}
@@ -247,19 +250,18 @@ export const ProfileCardPage: React.FC = () => {
               <div className="absolute left-1/3 -top-10 w-44 h-44 bg-teal-500/10 rounded-full blur-2xl pointer-events-none" />
 
               <div className="relative z-10 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 border border-white/20 backdrop-blur-md shadow-xs">
-                  {isStatusActive ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Active Profile</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-rose-400" />
-                      <span>Inactive Profile</span>
-                    </>
-                  )}
-                </span>
+                <Badge
+                  variant={isStatusActive ? 'success' : 'danger'}
+                  icon={
+                    isStatusActive ? (
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    ) : (
+                      <span className="w-2 h-2 rounded-full bg-red-500" />
+                    )
+                  }
+                >
+                  {isStatusActive ? 'Active Profile' : 'Inactive Profile'}
+                </Badge>
               </div>
 
               <span className="relative z-10 font-mono text-xs text-emerald-200/90 tracking-wider hidden sm:block">
@@ -287,29 +289,27 @@ export const ProfileCardPage: React.FC = () => {
 
                 {/* Status Badges */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
-                    <ShieldCheck size={14} className="text-indigo-600" />
-                    <span>{displayRole}</span>
-                  </span>
-
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border shadow-2xs ${isStatusActive
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}
+                  <Badge
+                    variant="purple"
+                    icon={<ShieldCheck size={13} />}
                   >
-                    {isStatusActive ? (
-                      <>
-                        <CheckCircle2 size={13} className="text-emerald-600" />
-                        <span>Active Account</span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle size={13} className="text-rose-600" />
-                        <span>Inactive Account</span>
-                      </>
-                    )}
-                  </span>
+                    <span>{displayRole}</span>
+                  </Badge>
+
+                  <Badge
+                    variant={isStatusActive ? 'success' : 'danger'}
+                    icon={
+                      isStatusActive ? (
+                        <CheckCircle2 size={13} />
+                      ) : (
+                        <XCircle size={13} />
+                      )
+                    }
+                  >
+                    <span>
+                      {isStatusActive ? 'Active Account' : 'Inactive Account'}
+                    </span>
+                  </Badge>
                 </div>
               </div>
 
@@ -484,24 +484,18 @@ export const ProfileCardPage: React.FC = () => {
                 <div>
                   <span className="text-xs text-slate-500 block mb-0.5">Status</span>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isStatusActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-rose-50 text-rose-700 border-rose-200'
-                        }`}
-                    >
-                      {isStatusActive ? (
-                        <>
+                    <Badge
+                      variant={isStatusActive ? 'success' : 'danger'}
+                      icon={
+                        isStatusActive ? (
                           <CheckCircle2 size={12} />
-                          <span>Active</span>
-                        </>
-                      ) : (
-                        <>
+                        ) : (
                           <XCircle size={12} />
-                          <span>Inactive</span>
-                        </>
-                      )}
-                    </span>
+                        )
+                      }
+                    >
+                      <span>{isStatusActive ? 'Active' : 'Inactive'}</span>
+                    </Badge>
                   </div>
                 </div>
               </div>

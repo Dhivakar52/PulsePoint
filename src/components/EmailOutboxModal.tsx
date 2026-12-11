@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Mail, CheckCircle2, Clock, ExternalLink } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { emailService, type OutboxEmailRecord } from '@/services/emailService';
 
 interface EmailOutboxModalProps {
@@ -118,9 +119,9 @@ export const EmailOutboxModal: React.FC<EmailOutboxModalProps> = ({ isOpen, onCl
               {/* Header Status & Direct View Request Action */}
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-3 flex-wrap gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <CheckCircle2 size={12} /> {activeEmail.status}
-                  </span>
+                  <Badge variant="success" icon={<CheckCircle2 size={12} />}>
+                    {activeEmail.status}
+                  </Badge>
                   <span className="text-xs font-mono text-slate-400">{activeEmail.id}</span>
                 </div>
 

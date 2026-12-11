@@ -2,6 +2,7 @@ import React, { type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { UserRole } from '../dataTypes/roles';
 import { useAuthStore } from '../store/useAuthStore';
+import FullPageLoader from './FullPageLoader';
 
 interface ProtectedRouteProps {
   userRole?: UserRole | null;
@@ -21,8 +22,14 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const location = useLocation();
   const storeUserRole = useAuthStore((state) => state.userRole);
   const storeRoleId = useAuthStore((state) => state.roleId);
+  const hasHydrated = useAuthStore((state) => state.hasHydrated);
+  const isAuthLoading = useAuthStore((state) => state.isLoading);
   const userRole = propUserRole !== undefined ? propUserRole : storeUserRole;
   const roleId = propRoleId !== undefined ? propRoleId : storeRoleId;
+
+  if (!hasHydrated || isAuthLoading) {
+    return <FullPageLoader />;
+  }
 
   // Unauthenticated user redirection
   if (!userRole && roleId == null) {

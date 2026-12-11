@@ -5,6 +5,7 @@ import {
   X,
 } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Badge } from '@/components/ui/badge';
 import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
 import {
   fetchUsers,
@@ -320,9 +321,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <p className="truncate text-[10px] text-slate-500 font-mono">
                   {userEmail}
                 </p>
-                <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-100 text-emerald-800">
+                <Badge variant="success" className="mt-0.5">
                   {getUserDisplayRoleName()}
-                </span>
+                </Badge>
               </div>
             )}
           </div>

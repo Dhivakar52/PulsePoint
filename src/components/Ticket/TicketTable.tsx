@@ -1,61 +1,103 @@
 import React, { useCallback, useMemo, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Ticket } from "lucide-react";
+import { History, Ticket } from "lucide-react";
+import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
+import {
+  SurveyResponseDetailTabs,
+  type SurveyResponseDetailTab,
+} from "@/components/SurveyResponse/SurveyResponseDetailTabs";
+import { TicketRowDetailPanel } from "@/components/Ticket/TicketRowDetailPanel";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+  MultiSelect,
+  SearchableSelect,
+  type MultiSelectOption,
+} from "@/components/ui/multi-select";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
+import { getNpsBadgeVariant } from "@/lib/badgeUtils";
+import {
+  getRelatedTicketsForPatient,
+  getSurveyResponseForTicket,
+  getTicketDetailMetadata,
+} from "@/lib/ticketResponseHelpers";
 import { exportToCsv } from "@/lib/utils";
 import {
   EMPTY_TICKET_FILTERS,
   TICKET_RECORDS,
   TICKET_SURVEY_OPTIONS,
+  TICKET_TYPE_OPTIONS,
+  TICKET_WORKFLOW_STATUS_OPTIONS,
   filterTicketRecords,
+  getTicketHistory,
   normalizeTicketDayTime,
   validateTicketDateRange,
   type TicketFilterValues,
+  type TicketHistoryEntry,
   type TicketPriority,
   type TicketRecord,
   type TicketStatus,
+  type TicketTypeOption,
 } from "@/mocks/ticket.mock";
 
 const TICKET_PAGE_SIZES = [5, 10, 20, 30];
 
-const getPriorityBadgeClass = (priority: TicketPriority): string => {
+const getPriorityBadgeVariant = (priority: TicketPriority): BadgeVariant => {
   switch (priority) {
     case "High":
-      return "bg-rose-100 text-rose-700 border-rose-200";
+      return "danger";
     case "Medium":
-      return "bg-amber-100 text-amber-800 border-amber-200";
+      return "warning";
     default:
-      return "bg-sky-100 text-sky-700 border-sky-200";
+      return "info";
   }
 };
 
-const getStatusBadgeClass = (status: TicketStatus): string => {
+const getTicketStatusBadgeVariant = (status: TicketStatus): BadgeVariant => {
   switch (status) {
     case "Closed":
-      return "bg-emerald-100 text-emerald-800 border-emerald-200";
+      return "success";
     case "In Progress":
-      return "bg-blue-100 text-blue-700 border-blue-200";
+      return "info";
     default:
-      return "bg-amber-100 text-amber-800 border-amber-200";
+      return "warning";
   }
 };
 
-const getNpsBadgeClass = (rating: number): string => {
-  if (rating >= 9) {
-    return "bg-emerald-100 text-emerald-800 border-emerald-200";
+const getWorkflowStatusBadgeVariant = (status: string): BadgeVariant => {
+  switch (status) {
+    case "Closed":
+    case "Completed":
+      return "success";
+    case "In Progress":
+      return "info";
+    case "Delayed":
+    case "Re-Opened":
+      return "danger";
+    default:
+      return "warning";
   }
-  if (rating >= 7) {
-    return "bg-amber-100 text-amber-800 border-amber-200";
+};
+
+const getHistoryDotClass = (tone: TicketHistoryEntry["tone"]): string => {
+  switch (tone) {
+    case "closed":
+      return "bg-emerald-600";
+    case "progress":
+      return "bg-[#1861ae]";
+    case "assigned":
+      return "bg-amber-500";
+    default:
+      return "bg-[#08805e]";
   }
-  return "bg-rose-100 text-rose-700 border-rose-200";
 };
 
 const TicketTable: React.FC = () => {
+  const [records, setRecords] = useState<TicketRecord[]>(() => TICKET_RECORDS);
   const [search, setSearch] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<TicketFilterValues>(
     EMPTY_TICKET_FILTERS
@@ -70,6 +112,102 @@ const TicketTable: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [selectedTicketType, setSelectedTicketType] =
+    useState<TicketTypeOption>("My Tickets");
+  const [selectedTicketStatuses, setSelectedTicketStatuses] = useState<string[]>(
+    []
+  );
+  const [selectedTicketHistory, setSelectedTicketHistory] =
+    useState<TicketRecord | null>(null);
+  const [selectedResponseTicket, setSelectedResponseTicket] =
+    useState<TicketRecord | null>(null);
+  const [selectedRowTicket, setSelectedRowTicket] =
+    useState<TicketRecord | null>(null);
+  const [responsePanelSection, setResponsePanelSection] = useState<
+    "response" | "tickets"
+  >("response");
+  const [responseDetailTab, setResponseDetailTab] =
+    useState<SurveyResponseDetailTab>("patient-details");
+
+  const ticketTypeOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      TICKET_TYPE_OPTIONS.map((typeOption) => ({
+        value: typeOption,
+        label: typeOption,
+      })),
+    []
+  );
+
+  const ticketStatusOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      TICKET_WORKFLOW_STATUS_OPTIONS.map((statusOption) => ({
+        value: statusOption,
+        label: statusOption,
+      })),
+    []
+  );
+
+  const handleTicketTypeChange = useCallback((nextType: string) => {
+    setSelectedTicketType((nextType as TicketTypeOption) || "My Tickets");
+    setCurrentPage(1);
+  }, []);
+
+  const handleTicketStatusChange = useCallback((nextStatuses: string[]) => {
+    setSelectedTicketStatuses(nextStatuses);
+    setCurrentPage(1);
+  }, []);
+
+  const ticketHistoryEntries = useMemo(
+    () =>
+      selectedTicketHistory ? getTicketHistory(selectedTicketHistory) : [],
+    [selectedTicketHistory]
+  );
+
+  const handleOpenResponse = useCallback((record: TicketRecord) => {
+    setSelectedResponseTicket(record);
+    setResponsePanelSection("response");
+    setResponseDetailTab("patient-details");
+  }, []);
+
+  const handleCloseResponsePanel = useCallback(() => {
+    setSelectedResponseTicket(null);
+  }, []);
+
+  const handleMarkResponseNotApplicable = useCallback(() => {
+    if (!selectedResponseTicket) return;
+    toast.info(`${selectedResponseTicket.ticketNo} marked as Not Applicable.`);
+    setSelectedResponseTicket(null);
+  }, [selectedResponseTicket]);
+
+  const relatedTicketsForPanel = useMemo(
+    () =>
+      selectedResponseTicket
+        ? getRelatedTicketsForPatient(selectedResponseTicket, records)
+        : [],
+    [selectedResponseTicket, records]
+  );
+
+  const handleSaveRowTicket = useCallback((updated: TicketRecord) => {
+    setRecords((prev) =>
+      prev.map((item) => (item.ticketNo === updated.ticketNo ? updated : item))
+    );
+  }, []);
+
+  const activeDetailTicket = selectedResponseTicket;
+
+  const linkedSurveyResponse = useMemo(
+    () =>
+      selectedResponseTicket
+        ? getSurveyResponseForTicket(selectedResponseTicket)
+        : null,
+    [selectedResponseTicket]
+  );
+
+  const activeTicketMetadata = useMemo(
+    () =>
+      activeDetailTicket ? getTicketDetailMetadata(activeDetailTicket) : null,
+    [activeDetailTicket]
+  );
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
@@ -121,8 +259,19 @@ const TicketTable: React.FC = () => {
   };
 
   const filteredRecords = useMemo(
-    () => filterTicketRecords(TICKET_RECORDS, debouncedSearch, appliedFilters),
-    [debouncedSearch, appliedFilters]
+    () =>
+      filterTicketRecords(records, debouncedSearch, {
+        ...appliedFilters,
+        ticketType: selectedTicketType,
+        ticketStatuses: selectedTicketStatuses,
+      }),
+    [
+      records,
+      debouncedSearch,
+      appliedFilters,
+      selectedTicketType,
+      selectedTicketStatuses,
+    ]
   );
 
   const totalRecords = filteredRecords.length;
@@ -248,13 +397,9 @@ const TicketTable: React.FC = () => {
         accessorKey: "priority",
         header: "Priority",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${getPriorityBadgeClass(
-              row.original.priority
-            )}`}
-          >
+          <Badge variant={getPriorityBadgeVariant(row.original.priority)}>
             {row.original.priority}
-          </span>
+          </Badge>
         ),
       },
       {
@@ -284,42 +429,73 @@ const TicketTable: React.FC = () => {
         accessorKey: "npsRating",
         header: "NPS Rating",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center justify-center min-w-7 h-6 px-2 rounded text-xs font-semibold border ${getNpsBadgeClass(
-              row.original.npsRating
-            )}`}
+          <Badge
+            variant={getNpsBadgeVariant(row.original.npsRating)}
+            className="min-w-7 justify-center"
           >
             {row.original.npsRating}
-          </span>
+          </Badge>
         ),
       },
       {
         accessorKey: "response",
         header: "Response",
+        enableSorting: false,
         cell: ({ row }) => (
-          <span
-            className="text-xs text-slate-600 block max-w-xs truncate"
-            title={row.original.response}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenResponse(row.original);
+            }}
+            aria-label={`View response for ${row.original.ticketNo}`}
+            className="text-xs font-medium text-blue-600 hover:text-blue-800 underline cursor-pointer"
           >
-            {row.original.response}
-          </span>
+            View
+          </button>
         ),
       },
       {
         accessorKey: "status",
         header: "Status",
         cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${getStatusBadgeClass(
-              row.original.status
-            )}`}
-          >
+          <Badge variant={getTicketStatusBadgeVariant(row.original.status)}>
             {row.original.status}
+          </Badge>
+        ),
+      },
+      {
+        id: "history",
+        meta: { label: "History" },
+        enableSorting: false,
+        header: () => (
+          <span
+            className="inline-flex items-center justify-center w-full"
+            title="History"
+            aria-label="Ticket History"
+          >
+            <History className="w-4 h-4" />
           </span>
+        ),
+        cell: ({ row }) => (
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedTicketHistory(row.original);
+              }}
+              title={`View history for ${row.original.ticketNo}`}
+              aria-label={`View history for ${row.original.ticketNo}`}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+            >
+              <History className="w-4 h-4" />
+            </button>
+          </div>
         ),
       },
     ],
-    []
+    [handleOpenResponse]
   );
 
   // Exact seven filter fields in exact order specified
@@ -474,78 +650,463 @@ const TicketTable: React.FC = () => {
   );
 
   return (
-    <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-      {/* Top Header matching My Request reference layout */}
-      <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
-            <Ticket className="w-5 h-5 text-blue-600" />
+    <>
+      <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+        {/* Top Header matching My Request reference layout */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-4">
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
+              <Ticket className="w-5 h-5 text-blue-600" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                Ticket
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 whitespace-nowrap">
+                Track and filter patient feedback tickets and SLAs
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-              Ticket
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Track and filter patient feedback tickets and SLAs
-            </p>
-          </div>
-        </div>
 
-        <TableToolbarActions
-          columns={columns}
-          columnVisibility={columnVisibility}
-          onColumnVisibilityChange={setColumnVisibility}
-          searchValue={search}
-          onSearchChange={setSearch}
-          searchDelay={0}
-          searchPlaceholder="Search Ticket / UHID / Patient / Category / Status"
-          searchAllowClear
-          isFilterOpen={isFilterPanelOpen}
-          onOpenFilter={handleOpenFilterPanel}
-          onCloseFilter={handleCloseFilterPanel}
-          onApplyFilters={handleApplyFilters}
-          onClearFilters={handleResetFilters}
-          filterPanelTitle="Filter Tickets"
-          filterPanelContent={filterPanelContent}
-          hasActiveFilters={hasActiveFilters}
-          activeFilterCount={activeFilterCount}
-          onExport={handleExport}
-          exportTitle="Export Tickets CSV"
-          onPrint={() => window.print()}
-          showFilterAction={true}
-        />
-      </div>
+          <TableToolbarActions
+            className="flex-wrap lg:flex-nowrap justify-end"
+            beforeColumnVisibilityActions={
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <label
+                    htmlFor="ticket-type-filter"
+                    className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                  >
+                    Ticket Type :
+                  </label>
+                  <div className="w-[122px]">
+                    <SearchableSelect
+                      id="ticket-type-filter"
+                      options={ticketTypeOptions}
+                      value={selectedTicketType}
+                      onChange={handleTicketTypeChange}
+                      placeholder="Select"
+                      searchPlaceholder="Search"
+                      searchAriaLabel="Search ticket types"
+                      emptyMessage="No matching ticket types found."
+                      allowClearOption={false}
+                      className="min-h-[36px] h-9 border-slate-200 hover:border-slate-300 text-xs"
+                    />
+                  </div>
+                </div>
 
-      <DataTable
-        columns={columns}
-        data={paginatedRecords}
-        columnVisibility={columnVisibility}
-        onColumnVisibilityChange={setColumnVisibility}
-        stickyColumns={false}
-        emptyMessage="No matching records found"
-        tableClassName="tbl"
-        headerClassName="bg-[#0B132B]"
-        headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
-        cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
-        rowClassName="hover:bg-slate-50/80 transition"
-      />
-
-      {totalRecords > 0 && (
-        <div className="p-4 border-t border-slate-100">
-          <Pagination
-            currentPage={safeCurrentPage}
-            pageSize={pageSize}
-            totalRecords={totalRecords}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(newSize) => {
-              setPageSize(newSize);
-              setCurrentPage(1);
-            }}
-            pageSizeOptions={TICKET_PAGE_SIZES}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <label
+                    htmlFor="ticket-status-filter"
+                    className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                  >
+                    Ticket Status :
+                  </label>
+                  <div className="w-[136px]">
+                    <MultiSelect
+                      id="ticket-status-filter"
+                      options={ticketStatusOptions}
+                      value={selectedTicketStatuses}
+                      onChange={handleTicketStatusChange}
+                      placeholder="None selected"
+                      placeholderClassName="text-slate-700"
+                      searchPlaceholder="Search"
+                      searchAriaLabel="Search ticket statuses"
+                      selectAllLabel="Select all"
+                      emptyMessage="No matching ticket statuses found."
+                      maxVisibleBadges={1}
+                      className="min-h-[36px] h-9 border-slate-200 hover:border-slate-300 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            }
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchDelay={0}
+            searchPlaceholder="Search Ticket / UHID / Patient / Category / Status"
+            searchClassName="w-full sm:w-44 lg:w-44 2xl:w-48"
+            searchAllowClear
+            isFilterOpen={isFilterPanelOpen}
+            onOpenFilter={handleOpenFilterPanel}
+            onCloseFilter={handleCloseFilterPanel}
+            onApplyFilters={handleApplyFilters}
+            onClearFilters={handleResetFilters}
+            filterPanelTitle="Filter Tickets"
+            filterPanelContent={filterPanelContent}
+            hasActiveFilters={hasActiveFilters}
+            activeFilterCount={activeFilterCount}
+            onExport={handleExport}
+            exportTitle="Export Tickets CSV"
+            onPrint={() => window.print()}
+            showFilterAction={true}
           />
         </div>
-      )}
-    </section>
+
+        <DataTable
+          columns={columns}
+          data={paginatedRecords}
+          onRowClick={(record) => setSelectedRowTicket(record)}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
+          stickyColumns={false}
+          emptyMessage="No matching records found"
+          tableClassName="tbl"
+          headerClassName="bg-[#0B132B]"
+          headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
+          cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
+          rowClassName="hover:bg-slate-50/80 transition cursor-pointer"
+        />
+
+        {totalRecords > 0 && (
+          <div className="p-4 border-t border-slate-100">
+            <Pagination
+              currentPage={safeCurrentPage}
+              pageSize={pageSize}
+              totalRecords={totalRecords}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              pageSizeOptions={TICKET_PAGE_SIZES}
+            />
+          </div>
+        )}
+      </section>
+
+      <CustomPanel
+        isOpen={Boolean(selectedTicketHistory)}
+        onClose={() => setSelectedTicketHistory(null)}
+        title="Ticket History"
+        width="560px"
+        headerExtra={
+          selectedTicketHistory ? (
+            <Badge
+              variant={getTicketStatusBadgeVariant(
+                selectedTicketHistory.status
+              )}
+            >
+              {selectedTicketHistory.status}
+            </Badge>
+          ) : null
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedTicketHistory(null)}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        {selectedTicketHistory && (
+          <div className="space-y-5 text-xs">
+            {/* Ticket Overview Summary */}
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2">
+              {[
+                ["Ticket No", selectedTicketHistory.ticketNo],
+                ["Patient Name", selectedTicketHistory.patientName],
+                ["UHID No", selectedTicketHistory.uhidNo],
+                ["Survey Name", selectedTicketHistory.surveyName],
+                ["Ticket Category", selectedTicketHistory.ticketCategory],
+                ["Assigned To", selectedTicketHistory.assignedTo],
+                ["Raised On", selectedTicketHistory.raisedOn],
+                ["DeadLine", selectedTicketHistory.deadLine],
+                ["Priority", selectedTicketHistory.priority],
+                ["NPS Rating", String(selectedTicketHistory.npsRating)],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="grid grid-cols-[100px_10px_1fr] items-baseline"
+                >
+                  <span className="text-slate-500 font-medium">{label}</span>
+                  <span className="text-slate-400">:</span>
+                  <span
+                    className="text-slate-800 font-semibold truncate"
+                    title={value}
+                  >
+                    {value}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Ticket Timeline */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5" />
+                Activity Timeline
+              </h4>
+
+              <div className="relative pl-6 space-y-5 border-l-2 border-slate-200 ml-2">
+                {ticketHistoryEntries.map((entry) => (
+                  <div key={entry.id} className="relative">
+                    <span
+                      className={`absolute -left-[31px] top-1 w-3.5 h-3.5 rounded-full border-2 border-white shadow-2xs ${getHistoryDotClass(
+                        entry.tone
+                      )}`}
+                    />
+                    <div className="rounded-lg border border-slate-200/80 bg-white p-3 space-y-1.5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-semibold text-slate-900">
+                          {entry.title}
+                        </span>
+                        <Badge
+                          variant={getTicketStatusBadgeVariant(
+                            entry.statusAfter
+                          )}
+                        >
+                          {entry.statusAfter}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {entry.description}
+                      </p>
+                      <p className="text-[11px] text-slate-400 font-medium">
+                        By {entry.actor} &bull; {entry.timestamp}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </CustomPanel>
+
+      {/* Response & View Tickets CustomPanel (referencing Survey Response View Response) */}
+      <CustomPanel
+        isOpen={Boolean(selectedResponseTicket)}
+        onClose={handleCloseResponsePanel}
+        title="View Response"
+        width="700px"
+        headerTitle={
+          <div
+            role="tablist"
+            aria-label="Response and Ticket Details Views"
+            className="flex items-center gap-4"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={responsePanelSection === "response"}
+              onClick={() => setResponsePanelSection("response")}
+              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${
+                responsePanelSection === "response"
+                  ? "border-[#08805e] text-slate-900"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              View Response
+            </button>
+            <span
+              className="h-4 w-px bg-slate-300 shrink-0"
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={responsePanelSection === "tickets"}
+              onClick={() => setResponsePanelSection("tickets")}
+              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${
+                responsePanelSection === "tickets"
+                  ? "border-[#08805e] text-slate-900"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              View Tickets
+            </button>
+          </div>
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={handleCloseResponsePanel}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleMarkResponseNotApplicable}
+              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#08805e] hover:bg-[#066a4e] transition cursor-pointer shadow-xs"
+            >
+              Not Applicable
+            </button>
+          </div>
+        }
+      >
+        {selectedResponseTicket && responsePanelSection === "response" && linkedSurveyResponse && (
+          <SurveyResponseDetailTabs
+            record={linkedSurveyResponse}
+            activeTab={responseDetailTab}
+            onTabChange={setResponseDetailTab}
+          />
+        )}
+
+        {selectedResponseTicket &&
+          responsePanelSection === "tickets" &&
+          activeDetailTicket &&
+          activeTicketMetadata && (
+            <div className="space-y-4 text-xs animate-in fade-in-0 duration-200">
+              {/* Ticket No selector row */}
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                <label
+                  htmlFor="ticket-detail-ticket-no"
+                  className="text-xs font-semibold text-slate-700 sm:w-28 shrink-0 flex items-center justify-between"
+                >
+                  <span>Ticket No</span>
+                  <span className="text-slate-400 hidden sm:inline">:</span>
+                </label>
+                <select
+                  id="ticket-detail-ticket-no"
+                  value={activeDetailTicket.ticketNo}
+                  onChange={() => {}}
+                  disabled
+                  aria-disabled="true"
+                  className="w-full sm:w-64 text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 font-medium text-slate-500 cursor-not-allowed opacity-90"
+                >
+                  {relatedTicketsForPanel.map((ticketOption) => (
+                    <option
+                      key={ticketOption.ticketNo}
+                      value={ticketOption.ticketNo}
+                    >
+                      {ticketOption.ticketNo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Ticket Metadata & Description */}
+              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-slate-200">
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    <span className="text-[#08805e]">Ticket Details</span>
+                    {" - "}
+                    {activeDetailTicket.ticketNo}
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4">
+                  {[
+                    {
+                      label: "UHID No",
+                      content: (
+                        <span className="text-xs font-semibold text-slate-800 font-mono">
+                          {activeDetailTicket.uhidNo || "-"}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Bill No",
+                      content: (
+                        <span className="text-xs font-semibold text-slate-800 font-mono">
+                          {activeDetailTicket.billNo || "-"}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Priority",
+                      content: (
+                        <Badge
+                          variant={getPriorityBadgeVariant(
+                            activeDetailTicket.priority
+                          )}
+                        >
+                          {activeDetailTicket.priority}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      label: "Ticket Category",
+                      content: (
+                        <span className="text-xs font-semibold text-slate-800 break-words">
+                          {activeDetailTicket.ticketCategory || "-"}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Assigned To",
+                      content: (
+                        <span className="text-xs font-semibold text-slate-800">
+                          {activeDetailTicket.assignedTo || "-"}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Email",
+                      content: (
+                        <span
+                          className="text-xs font-semibold text-slate-800 break-all"
+                          title={activeTicketMetadata.assigneeEmail}
+                        >
+                          {activeTicketMetadata.assigneeEmail}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Deadline",
+                      content: (
+                        <span className="text-xs font-semibold text-slate-800 font-mono">
+                          {activeDetailTicket.deadLine || "-"}
+                        </span>
+                      ),
+                    },
+                    {
+                      label: "Status",
+                      content: (
+                        <Badge
+                          variant={getWorkflowStatusBadgeVariant(
+                            activeTicketMetadata.workflowStatusLabel
+                          )}
+                        >
+                          {activeTicketMetadata.workflowStatusLabel}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      label: "Description",
+                      fullWidth: true,
+                      content: (
+                        <p className="text-xs font-medium text-slate-700 leading-relaxed break-words">
+                          {activeTicketMetadata.description}
+                        </p>
+                      ),
+                    },
+                  ].map((field) => (
+                    <div
+                      key={field.label}
+                      className={`rounded-md border border-slate-100 bg-slate-50/50 px-3 py-2.5 flex flex-col items-start gap-1${
+                        field.fullWidth ? " sm:col-span-2" : ""
+                      }`}
+                    >
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {field.label}
+                      </span>
+                      {field.content}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+      </CustomPanel>
+
+      {/* Row Click Panel (View Response | Ticket No-<id> edit form) */}
+      <TicketRowDetailPanel
+        ticket={selectedRowTicket}
+        onClose={() => setSelectedRowTicket(null)}
+        onSaveTicket={handleSaveRowTicket}
+      />
+    </>
   );
 };
 

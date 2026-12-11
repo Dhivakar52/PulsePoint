@@ -6,6 +6,7 @@ import { DataTable } from "@/common/Datatable";
 import Pagination from "@/common/Pagination";
 import CustomPanel from "@/common/CustomPanel";
 import TableToolbarActions from "@/common/TableToolbarActions";
+import { Badge } from "@/components/ui/badge";
 import { Field, TextField, SelectField, DateField } from "@/components/FormPrimitives";
 import { cn, exportToCsv } from "@/lib/utils";
 
@@ -236,12 +237,11 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
               if (!val) return null;
               const field = filterFields.find((f) => f.key === k);
               return (
-                <span
-                  key={k}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200"
-                >
+                <Badge key={k} variant="secondary" className="font-medium">
                   <span>{field?.label || k}:</span>
-                  <span className="font-semibold text-slate-900">{val}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {val}
+                  </span>
                   <button
                     type="button"
                     onClick={() => handleClearSingleFilter(k)}
@@ -249,7 +249,7 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
                   >
                     <X className="w-3 h-3" />
                   </button>
-                </span>
+                </Badge>
               );
             })}
           </div>

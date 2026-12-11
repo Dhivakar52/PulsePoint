@@ -10,6 +10,7 @@ import {
   Eye,
 } from "lucide-react";
 import type { SupportingDocument } from "@/dataTypes/nomination";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/sonner";
 import { uploadFiles } from "@/services/servicesApi";
 import AttachmentPreviewModal from "@/components/shared/AttachmentPreviewModal";
@@ -201,15 +202,12 @@ export const ActionAttachmentSection: React.FC<ActionAttachmentSectionProps> = (
         <label className="block text-xs font-semibold text-slate-700">
           {label}
         </label>
-        <span
-          className={`text-[11px] font-mono px-2 py-0.5 rounded-full font-medium ${
-            isLimitReached
-              ? "bg-amber-50 text-amber-700 border border-amber-200"
-              : "bg-slate-100 text-slate-600"
-          }`}
+        <Badge
+          variant={isLimitReached ? "warning" : "secondary"}
+          className="font-mono"
         >
           {files.length}/{maxFiles} files
-        </span>
+        </Badge>
       </div>
 
       {!isLimitReached && !disabled && (

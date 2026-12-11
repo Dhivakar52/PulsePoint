@@ -84,6 +84,7 @@ const reassignStoredNomination = (
 };
 
 import type { UserRole } from '@/dataTypes/roles';
+import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/sonner';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ModifyRequestModal } from './ModifyRequestModal';
@@ -250,9 +251,9 @@ export const RequestDrawer: React.FC<RequestDrawerProps> = ({
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             {/* Title & Category Banner */}
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
+              <Badge variant="default" className="uppercase tracking-wider">
                 {nomination.nominationType || 'Project Request'}
-              </span>
+              </Badge>
               <h2 className="text-xl font-bold text-slate-900 mt-2 leading-tight">
                 {nomination.title || `${nomination.category} Submission`}
               </h2>

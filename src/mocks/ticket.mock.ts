@@ -10,6 +10,21 @@ export const TICKET_SURVEY_OPTIONS: readonly TicketSurveyNameOption[] = [
 export type TicketPriority = 'High' | 'Medium' | 'Low';
 export type TicketStatus = 'Open' | 'In Progress' | 'Closed';
 
+export const TICKET_TYPE_OPTIONS = ['My Tickets', 'Other Tickets'] as const;
+export type TicketTypeOption = (typeof TICKET_TYPE_OPTIONS)[number];
+
+export const TICKET_WORKFLOW_STATUS_OPTIONS = [
+  'Assigned',
+  'In Progress',
+  'Re-Opened',
+  'Completed',
+  'Closed',
+  'Re-Assign',
+  'Delayed',
+] as const;
+export type TicketWorkflowStatus =
+  (typeof TICKET_WORKFLOW_STATUS_OPTIONS)[number];
+
 export const TICKET_PRIORITY_OPTIONS: readonly TicketPriority[] = [
   'High',
   'Medium',
@@ -23,6 +38,16 @@ export interface TicketCategoryConfig {
   name: string;
   showEmail: boolean;
   emailRequired?: boolean;
+}
+
+export interface TicketHistoryEntry {
+  id: string;
+  title: string;
+  description: string;
+  actor: string;
+  timestamp: string;
+  statusAfter: TicketStatus;
+  tone: 'created' | 'assigned' | 'progress' | 'closed';
 }
 
 export interface TicketRecord {
@@ -41,9 +66,12 @@ export interface TicketRecord {
   npsRating: number;
   response: string;
   status: TicketStatus;
+  ticketType?: TicketTypeOption;
+  workflowStatus?: TicketWorkflowStatus;
+  history?: TicketHistoryEntry[];
 }
 
-export const TICKET_RECORDS: TicketRecord[] = [
+const RAW_TICKET_RECORDS: TicketRecord[] = [
   {
     sNo: 1,
     ticketNo: 'TKT-2026-2001',
@@ -556,12 +584,60 @@ export const TICKET_RECORDS: TicketRecord[] = [
   },
 ];
 
+const getDefaultTicketWorkflowStatus = (
+  status: TicketStatus,
+  groupIndex: number
+): TicketWorkflowStatus => {
+  if (status === 'Closed') {
+    const closedStatuses: readonly TicketWorkflowStatus[] = [
+      'Completed',
+      'Closed',
+    ];
+    return closedStatuses[groupIndex % closedStatuses.length];
+  }
+  if (status === 'In Progress') {
+    const progressStatuses: readonly TicketWorkflowStatus[] = [
+      'In Progress',
+      'Delayed',
+    ];
+    return progressStatuses[groupIndex % progressStatuses.length];
+  }
+  const openStatuses: readonly TicketWorkflowStatus[] = [
+    'Assigned',
+    'Re-Opened',
+    'Re-Assign',
+  ];
+  return openStatuses[groupIndex % openStatuses.length];
+};
+
+export const TICKET_RECORDS: TicketRecord[] = (() => {
+  const statusGroupCounts: Record<string, number> = {};
+
+  return RAW_TICKET_RECORDS.map((record) => {
+    const ticketType: TicketTypeOption =
+      record.ticketType ?? (record.sNo <= 15 ? 'My Tickets' : 'Other Tickets');
+    const counterKey = `${ticketType}:${record.status}`;
+    const groupIndex = statusGroupCounts[counterKey] ?? 0;
+    statusGroupCounts[counterKey] = groupIndex + 1;
+
+    return {
+      ...record,
+      ticketType,
+      workflowStatus:
+        record.workflowStatus ??
+        getDefaultTicketWorkflowStatus(record.status, groupIndex),
+    };
+  });
+})();
+
 export interface TicketFilterValues {
   ticketNo: string;
   uhidNo: string;
   billNo: string;
   patientName: string;
   surveyName: string;
+  ticketType?: TicketTypeOption | '';
+  ticketStatuses?: string[];
   startDate: string;
   endDate: string;
 }
@@ -572,6 +648,8 @@ export const EMPTY_TICKET_FILTERS: TicketFilterValues = {
   billNo: '',
   patientName: '',
   surveyName: '',
+  ticketType: '',
+  ticketStatuses: [],
   startDate: '',
   endDate: '',
 };
@@ -591,6 +669,8 @@ export const filterTicketRecords = (
   const billQuery = filters.billNo.trim().toLowerCase();
   const patientQuery = filters.patientName.trim().toLowerCase();
   const surveyQuery = filters.surveyName.trim();
+  const ticketTypeQuery = filters.ticketType ?? '';
+  const ticketStatuses = filters.ticketStatuses ?? [];
   const startTime = filters.startDate
     ? normalizeTicketDayTime(filters.startDate)
     : null;
@@ -634,6 +714,19 @@ export const filterTicketRecords = (
 
     if (surveyQuery && record.surveyName !== surveyQuery) {
       return false;
+    }
+
+    if (ticketTypeQuery && record.ticketType !== ticketTypeQuery) {
+      return false;
+    }
+
+    if (ticketStatuses.length > 0) {
+      if (
+        !record.workflowStatus ||
+        !ticketStatuses.includes(record.workflowStatus)
+      ) {
+        return false;
+      }
     }
 
     if (startTime !== null || endTime !== null) {
@@ -705,3 +798,56 @@ export const TICKET_CATEGORY_MASTER: TicketCategoryConfig[] = (() => {
 export const DEFAULT_TICKET_ASSIGNEES: string[] = Array.from(
   new Set(TICKET_RECORDS.map((r) => r.assignedTo.trim()).filter(Boolean))
 );
+
+export const getTicketHistory = (record: TicketRecord): TicketHistoryEntry[] => {
+  if (record.history && record.history.length > 0) {
+    return record.history;
+  }
+
+  const entries: TicketHistoryEntry[] = [
+    {
+      id: `${record.ticketNo}-raised`,
+      title: 'Ticket Raised',
+      description: `${record.ticketCategory} ticket created for ${record.patientName} from ${record.surveyName} (NPS Rating: ${record.npsRating}, Priority: ${record.priority}).`,
+      actor: 'Feedback System',
+      timestamp: record.raisedOn,
+      statusAfter: 'Open',
+      tone: 'created',
+    },
+    {
+      id: `${record.ticketNo}-assigned`,
+      title: `Assigned to ${record.assignedTo}`,
+      description: `Ticket routed to ${record.assignedTo} with SLA deadline ${record.deadLine}.`,
+      actor: 'Survey Coordinator',
+      timestamp: record.raisedOn,
+      statusAfter: 'Open',
+      tone: 'assigned',
+    },
+  ];
+
+  if (record.status === 'In Progress' || record.status === 'Closed') {
+    entries.push({
+      id: `${record.ticketNo}-progress`,
+      title: 'Action Initiated (In Progress)',
+      description: record.response || 'Coordinator started follow-up action.',
+      actor: record.assignedTo,
+      timestamp: record.raisedOn,
+      statusAfter: 'In Progress',
+      tone: 'progress',
+    });
+  }
+
+  if (record.status === 'Closed') {
+    entries.push({
+      id: `${record.ticketNo}-closed`,
+      title: 'Ticket Closed',
+      description: `Verified resolution and closed ticket. Notes: ${record.response}`,
+      actor: record.assignedTo,
+      timestamp: record.deadLine,
+      statusAfter: 'Closed',
+      tone: 'closed',
+    });
+  }
+
+  return entries;
+};

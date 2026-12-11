@@ -1,14 +1,29 @@
-import React, { useState, Suspense } from 'react';
+import React, { useState, useCallback, useEffect, Suspense } from 'react';
 import Header from '../components/Header';
 import Sidebar from '../components/Sidebar';
 import { Outlet, useLocation } from 'react-router-dom';
 import ErrorBoundary from '../components/ErrorBoundary';
+import FullPageLoader from '../components/FullPageLoader';
 import PageLoader from '../components/PageLoader';
+
+const InitialRouteReadySignal: React.FC<{ onReady: () => void }> = ({
+  onReady,
+}) => {
+  useEffect(() => {
+    onReady();
+  }, [onReady]);
+  return null;
+};
 
 const Layout: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [hasLoadedInitialRoute, setHasLoadedInitialRoute] = useState(false);
   const location = useLocation();
+
+  const handleInitialRouteReady = useCallback(() => {
+    setHasLoadedInitialRoute(true);
+  }, []);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => !prev);
@@ -38,7 +53,10 @@ const Layout: React.FC = () => {
         />
         <main className="flex-1 overflow-auto">
           <ErrorBoundary resetKeys={[location.pathname]}>
-            <Suspense fallback={<PageLoader />}>
+            <Suspense
+              fallback={hasLoadedInitialRoute ? <PageLoader /> : <FullPageLoader />}
+            >
+              <InitialRouteReadySignal onReady={handleInitialRouteReady} />
               <Outlet />
             </Suspense>
           </ErrorBoundary>

@@ -27,10 +27,12 @@ export interface AuthState {
   userEmail: string | null;
   userName: string | null;
   isLoading: boolean;
+  hasHydrated: boolean;
 
   setAuth: (payload: AuthPayload) => void;
   setUserRole: (role: UserRole | null) => void;
   setLoading: (isLoading: boolean) => void;
+  setHasHydrated: (hasHydrated: boolean) => void;
   logout: () => void;
 }
 
@@ -48,6 +50,7 @@ export const useAuthStore = create<AuthState>()(
       userEmail: null,
       userName: null,
       isLoading: false,
+      hasHydrated: typeof window === 'undefined',
 
       setAuth: ({
         token,
@@ -81,6 +84,7 @@ export const useAuthStore = create<AuthState>()(
         }),
 
       setLoading: (isLoading) => set({ isLoading }),
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
 
       logout: () => {
         try {
@@ -118,6 +122,9 @@ export const useAuthStore = create<AuthState>()(
         userEmail: state.userEmail,
         userName: state.userName,
       }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     }
   )
 );

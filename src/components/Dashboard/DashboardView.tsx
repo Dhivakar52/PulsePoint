@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { ShowHideColumns } from "@/common/Column";
 import { DataTable } from "@/common/Datatable";
+import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import {
   ChartContainer,
@@ -173,16 +174,12 @@ export const DashboardView: React.FC = () => {
             return <span className="text-xs text-slate-400">—</span>;
           }
           return (
-            <span
-              className={cn(
-                "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border font-mono tabular-nums",
-                val >= 0
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-rose-50 text-rose-700 border-rose-200"
-              )}
+            <Badge
+              variant={val >= 0 ? "success" : "danger"}
+              className="font-mono tabular-nums"
             >
               {val.toFixed(2)}
-            </span>
+            </Badge>
           );
         },
       },

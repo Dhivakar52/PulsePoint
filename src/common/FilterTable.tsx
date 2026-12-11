@@ -1,6 +1,7 @@
 import React from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Filter, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export interface FilterOption {
@@ -47,9 +48,9 @@ export const FilterTable: React.FC<FilterTableProps> = ({
             <Filter className="h-4 w-4" />
             <span>{buttonLabel}</span>
             {selected.length > 0 && (
-              <span className="ml-1 bg-blue-100 text-blue-700 text-xs px-1.5 py-0.2 rounded-full font-semibold">
+              <Badge variant="info" className="ml-1">
                 {selected.length}
-              </span>
+              </Badge>
             )}
           </button>
         </Popover.Trigger>
@@ -110,11 +111,7 @@ export const FilterTable: React.FC<FilterTableProps> = ({
         const option = options.find((o) => o.id === id);
         if (!option) return null;
         return (
-          <span
-            key={id}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-800"
-          >
-            {option.icon}
+          <Badge key={id} variant="secondary" icon={option.icon}>
             {option.label}
             <button
               type="button"
@@ -123,7 +120,7 @@ export const FilterTable: React.FC<FilterTableProps> = ({
             >
               <X className="h-3 w-3" />
             </button>
-          </span>
+          </Badge>
         );
       })}
     </div>

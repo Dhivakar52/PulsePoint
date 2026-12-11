@@ -1,4 +1,8 @@
 import { parseDayTimestamp, validateDateRangeOrder } from '@/lib/utils';
+import {
+  TICKET_WORKFLOW_STATUS_OPTIONS,
+  type TicketWorkflowStatus,
+} from '@/mocks/ticket.mock';
 
 export const SURVEY_RESPONSE_NAME_OPTIONS = [
   'MHS OPD New',
@@ -14,10 +18,14 @@ export const SURVEY_RESPONSE_COMPLETION_OPTIONS = [
 
 export const SURVEY_RESPONSE_STATUS_OPTIONS = ['New', 'Opened'] as const;
 
+export const SURVEY_RESPONSE_TICKET_STATUS_OPTIONS =
+  TICKET_WORKFLOW_STATUS_OPTIONS;
+
 export type SurveyResponseCompletionStatus =
   (typeof SURVEY_RESPONSE_COMPLETION_OPTIONS)[number];
 export type SurveyResponseWorkflowStatus =
   (typeof SURVEY_RESPONSE_STATUS_OPTIONS)[number];
+export type SurveyResponseTicketStatus = TicketWorkflowStatus;
 
 export interface SurveyQuestionAnswer {
   number: number;
@@ -46,6 +54,7 @@ export interface SurveyResponseRecord {
   caution: boolean;
   csatAverage: string;
   status: SurveyResponseWorkflowStatus;
+  ticketStatus?: SurveyResponseTicketStatus;
   na: string;
   verbatim: string;
   ageGender?: string;
@@ -80,6 +89,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '4.50',
     status: 'New',
+    ticketStatus: 'Assigned',
     na: '',
     verbatim: '???? ???????????? ??????? ??????? ?...',
     ageGender: '16/Male',
@@ -171,6 +181,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '-',
     status: 'New',
+    ticketStatus: 'In Progress',
     na: '',
     verbatim: '-',
   },
@@ -195,6 +206,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '-',
     status: 'New',
+    ticketStatus: 'Re-Opened',
     na: '',
     verbatim: '-',
   },
@@ -267,6 +279,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '-',
     status: 'New',
+    ticketStatus: 'Delayed',
     na: '',
     verbatim: '-',
   },
@@ -339,6 +352,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '-',
     status: 'Opened',
+    ticketStatus: 'Re-Assign',
     na: '',
     verbatim: '-',
   },
@@ -389,6 +403,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: false,
     csatAverage: '4.80',
     status: 'Opened',
+    ticketStatus: 'Assigned',
     na: '',
     verbatim: 'Prompt consultation and courteous nursing team.',
   },
@@ -413,6 +428,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '2.60',
     status: 'New',
+    ticketStatus: 'Completed',
     na: '',
     verbatim: 'Discharge summary took longer than expected.',
   },
@@ -461,6 +477,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: false,
     csatAverage: '5.00',
     status: 'Opened',
+    ticketStatus: 'Closed',
     na: '',
     verbatim: 'Very clean rooms and supportive staff.',
   },
@@ -485,6 +502,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: true,
     csatAverage: '-',
     status: 'New',
+    ticketStatus: 'Closed',
     na: '',
     verbatim: '-',
   },
@@ -509,6 +527,7 @@ export const SURVEY_RESPONSE_RECORDS: SurveyResponseRecord[] = [
     caution: false,
     csatAverage: '4.60',
     status: 'Opened',
+    ticketStatus: 'Completed',
     na: '',
     verbatim: 'Doctor explained everything clearly.',
   },
@@ -857,6 +876,7 @@ export interface SurveyResponseFilterValues {
   surveyName: string;
   surveyStatus: string;
   status: string;
+  ticketStatuses?: string[];
   startDate: string;
   endDate: string;
 }
@@ -868,6 +888,7 @@ export const EMPTY_SURVEY_RESPONSE_FILTERS: SurveyResponseFilterValues = {
   surveyName: '',
   surveyStatus: '',
   status: '',
+  ticketStatuses: [],
   startDate: '',
   endDate: '',
 };
@@ -977,6 +998,7 @@ export const filterSurveyResponseRecords = (
   const surveyQuery = filters.surveyName.trim();
   const surveyStatusQuery = filters.surveyStatus.trim();
   const statusQuery = filters.status.trim();
+  const ticketStatuses = filters.ticketStatuses ?? [];
   const startTime = filters.startDate
     ? normalizeSurveyResponseDayTime(filters.startDate)
     : null;
@@ -1029,6 +1051,12 @@ export const filterSurveyResponseRecords = (
 
     if (statusQuery && record.status !== statusQuery) {
       return false;
+    }
+
+    if (ticketStatuses.length > 0) {
+      if (!record.ticketStatus || !ticketStatuses.includes(record.ticketStatus)) {
+        return false;
+      }
     }
 
     if (startTime !== null || endTime !== null) {

@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { SupportingDocument } from '@/dataTypes/nomination';
+import { Badge } from '@/components/ui/badge';
 import { fetchUploadedFile } from '@/services/servicesApi';
 import { toast } from '@/components/ui/sonner';
 import {
@@ -627,9 +628,9 @@ export const AttachmentPreviewModal: React.FC<AttachmentPreviewModalProps> = ({
                 {file.name}
               </h3>
               <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 font-medium flex-wrap">
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono text-[10px]">
+                <Badge variant="secondary" className="font-mono">
                   {badgeLabel}
-                </span>
+                </Badge>
                 <span>&bull;</span>
                 <span className="font-mono text-slate-500">
                   {formatAttachmentSize(resolvedSize)}
