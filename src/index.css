@@ -39,7 +39,7 @@ td,
   border-radius: 9px;
 }
 
-table td {
+table:not(.rdp-month_grid) td {
   font-size: 12px;
   padding: 5px 10px !important;
 }

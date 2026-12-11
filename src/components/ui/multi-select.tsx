@@ -11,43 +11,8 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useCloseOnOutsideInteraction } from "@/hooks/useCloseOnOutsideInteraction";
 import { cn } from "@/lib/utils";
-
-function useCloseOnOutsideInteraction(
-  isOpen: boolean,
-  onClose: () => void,
-  triggerRef: React.RefObject<HTMLButtonElement | null>,
-  contentRef: React.RefObject<HTMLDivElement | null>,
-  triggerId?: string
-) {
-  React.useEffect(() => {
-    if (!isOpen || typeof document === "undefined") return;
-
-    const handleOutsidePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (triggerRef.current?.contains(target)) return;
-      if (contentRef.current?.contains(target)) return;
-      if (
-        triggerId &&
-        target instanceof Element &&
-        target.closest("label")?.getAttribute("for") === triggerId
-      ) {
-        return;
-      }
-      onClose();
-    };
-
-    document.addEventListener("pointerdown", handleOutsidePointerDown, true);
-    return () => {
-      document.removeEventListener(
-        "pointerdown",
-        handleOutsidePointerDown,
-        true
-      );
-    };
-  }, [isOpen, onClose, triggerRef, contentRef, triggerId]);
-}
 
 export interface MultiSelectOption {
   value: string;

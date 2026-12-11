@@ -86,7 +86,7 @@ function Calendar({
         button_next: cn(
           "absolute right-0 top-0 z-10 h-8 w-8 bg-transparent p-0 flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer aria-[disabled=true]:opacity-35 aria-[disabled=true]:pointer-events-none"
         ),
-        month_grid: "w-full border-collapse space-y-1",
+        month_grid: `${defaultClassNames.month_grid} w-full border-collapse space-y-1`,
         weekdays: "flex justify-between w-full mb-1 border-b border-slate-100 pb-1.5",
         weekday: "text-slate-400 font-medium text-[11px] uppercase tracking-wider text-center w-8",
         week: "flex justify-between w-full mt-1",

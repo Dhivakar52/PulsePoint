@@ -1,6 +1,7 @@
 import * as React from "react";
 import { isValid } from "date-fns";
 import { Calendar as CalendarIcon, X } from "lucide-react";
+import { useCloseOnOutsideInteraction } from "@/hooks/useCloseOnOutsideInteraction";
 import { cn, parseDate, formatDateDDMMYYYY, formatToISO } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { Calendar, type CalendarProps } from "./calendar";
@@ -41,6 +42,14 @@ export function DatePicker({
   calendarClassNames,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
+  const handleClose = React.useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  useCloseOnOutsideInteraction(open, handleClose, triggerRef, contentRef, id);
 
   // Parse value safely without timezone shifts
   const parsedDate = React.useMemo(() => parseDate(value), [value]);
@@ -106,9 +115,11 @@ export function DatePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           disabled={disabled}
+          aria-expanded={open}
           className={cn(
             "w-full flex items-center justify-between text-left font-normal text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#08805e]/20 focus:border-[#08805e] transition cursor-pointer shadow-xs",
             !parsedDate && "text-slate-400",
@@ -132,7 +143,11 @@ export function DatePicker({
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-2" align="start">
+      <PopoverContent
+        ref={contentRef}
+        className="z-[60] w-auto p-2"
+        align="start"
+      >
         <Calendar
           mode="single"
           selected={selectedDate}
