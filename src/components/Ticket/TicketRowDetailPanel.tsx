@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
 import {
   SurveyResponseDetailTabs,
@@ -73,12 +74,14 @@ export const TicketRowDetailPanel: React.FC<TicketRowDetailPanelProps> = ({
     deadLine?: string;
     description?: string;
   }>({});
+  const [isCategoryExpanded, setIsCategoryExpanded] = useState(true);
 
   useEffect(() => {
     if (!ticket) return;
     const meta = getTicketDetailMetadata(ticket);
     setActiveHeaderTab("ticket");
     setResponseDetailTab("patient-details");
+    setIsCategoryExpanded(true);
     setEmail(meta.assigneeEmail);
     setPriority(ticket.priority);
     setWorkflowStatus(ticket.workflowStatus ?? "Assigned");
@@ -129,6 +132,7 @@ export const TicketRowDetailPanel: React.FC<TicketRowDetailPanelProps> = ({
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
+      setIsCategoryExpanded(true);
       toast.error("Please check the highlighted ticket fields.");
       return;
     }
@@ -302,185 +306,205 @@ export const TicketRowDetailPanel: React.FC<TicketRowDetailPanelProps> = ({
             </div>
           </div>
 
-          {/* Category Detail Form Card */}
+          {/* Category Detail Accordion Card */}
           <section
             aria-label={ticket.ticketCategory}
-            className="rounded-lg border border-slate-200 bg-white p-4 space-y-4 shadow-2xs"
+            className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-2xs"
           >
-            <h4 className="text-sm font-bold text-slate-800">
-              {ticket.ticketCategory}
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Assigned To (disabled) */}
-              <div>
-                <label
-                  htmlFor="ticket-row-assigned-to"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  Assigned To:<span className="text-rose-500 ml-0.5">*</span>
-                </label>
-                <select
-                  id="ticket-row-assigned-to"
-                  value={ticket.assignedTo}
-                  disabled
-                  aria-disabled="true"
-                  className="w-full text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
-                >
-                  <option value={ticket.assignedTo}>{ticket.assignedTo}</option>
-                </select>
-              </div>
-
-              {/* Email */}
-              <div>
-                <label
-                  htmlFor="ticket-row-email"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  Email:
-                </label>
-                <input
-                  id="ticket-row-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (errors.email) {
-                      setErrors((prev) => ({ ...prev, email: undefined }));
-                    }
-                  }}
-                  placeholder="Enter Email"
-                  className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
-                    errors.email
-                      ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                      : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
-                  }`}
-                />
-                {errors.email && (
-                  <p className="text-[11px] text-rose-600 mt-1">
-                    {errors.email}
-                  </p>
-                )}
-              </div>
-
-              {/* Priority */}
-              <div>
-                <label
-                  htmlFor="ticket-row-priority"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  Priority :<span className="text-rose-500 ml-0.5">*</span>
-                </label>
-                <select
-                  id="ticket-row-priority"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                  className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition cursor-pointer"
-                >
-                  {TICKET_PRIORITY_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Status */}
-              <div>
-                <label
-                  htmlFor="ticket-row-status"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  Status:<span className="text-rose-500 ml-0.5">*</span>
-                </label>
-                <select
-                  id="ticket-row-status"
-                  value={workflowStatus}
-                  onChange={(e) =>
-                    setWorkflowStatus(e.target.value as TicketWorkflowStatus)
-                  }
-                  className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition cursor-pointer"
-                >
-                  {TICKET_WORKFLOW_STATUS_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Deadline with Initial Deadline & [Delayed] indicator */}
-            <div>
-              <label
-                htmlFor="ticket-row-deadline"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                Deadline: <span className="text-rose-500">*</span>{" "}
-                <span className="text-slate-600 font-normal">
-                  [Initial Deadline: {ticket.deadLine}]
-                </span>
-                {isDelayed && (
-                  <span className="text-rose-500 font-medium ml-1">
-                    [Delayed]
-                  </span>
-                )}
-              </label>
-              <DatePicker
-                id="ticket-row-deadline"
-                value={deadLine}
-                onChange={(val) => {
-                  setDeadLine(val);
-                  if (errors.deadLine) {
-                    setErrors((prev) => ({ ...prev, deadLine: undefined }));
-                  }
-                }}
-                placeholder="DD-MM-YYYY"
-                captionLayout="dropdown"
-                className={
-                  errors.deadLine
-                    ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                    : undefined
-                }
-              />
-              {errors.deadLine && (
-                <p className="text-[11px] text-rose-600 mt-1">
-                  {errors.deadLine}
-                </p>
-              )}
-            </div>
-
-            {/* Ticket Description */}
-            <div>
-              <label
-                htmlFor="ticket-row-description"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                Ticket Description:<span className="text-rose-500 ml-0.5">*</span>
-              </label>
-              <textarea
-                id="ticket-row-description"
-                rows={3}
-                value={description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  if (errors.description) {
-                    setErrors((prev) => ({ ...prev, description: undefined }));
-                  }
-                }}
-                placeholder="Enter ticket description..."
-                className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition resize-y ${
-                  errors.description
-                    ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
-                    : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+            <button
+              type="button"
+              onClick={() => setIsCategoryExpanded((prev) => !prev)}
+              aria-expanded={isCategoryExpanded}
+              aria-controls="ticket-row-category-body"
+              className="w-full flex items-center justify-between px-4 py-3 text-left bg-slate-50/70 hover:bg-slate-100/70 transition-colors cursor-pointer"
+            >
+              <span className="text-sm font-bold text-slate-800">
+                {ticket.ticketCategory}
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                  isCategoryExpanded ? "rotate-180" : ""
                 }`}
               />
-              {errors.description && (
-                <p className="text-[11px] text-rose-600 mt-1">
-                  {errors.description}
-                </p>
-              )}
-            </div>
+            </button>
+
+            {isCategoryExpanded && (
+              <div
+                id="ticket-row-category-body"
+                className="p-4 border-t border-slate-200 space-y-4"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Assigned To (disabled) */}
+                  <div>
+                    <label
+                      htmlFor="ticket-row-assigned-to"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Assigned To:<span className="text-rose-500 ml-0.5">*</span>
+                    </label>
+                    <select
+                      id="ticket-row-assigned-to"
+                      value={ticket.assignedTo}
+                      disabled
+                      aria-disabled="true"
+                      className="w-full text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
+                    >
+                      <option value={ticket.assignedTo}>{ticket.assignedTo}</option>
+                    </select>
+                  </div>
+
+                  {/* Email */}
+                  <div>
+                    <label
+                      htmlFor="ticket-row-email"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Email:
+                    </label>
+                    <input
+                      id="ticket-row-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (errors.email) {
+                          setErrors((prev) => ({ ...prev, email: undefined }));
+                        }
+                      }}
+                      placeholder="Enter Email"
+                      className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition ${
+                        errors.email
+                          ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                          : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                      }`}
+                    />
+                    {errors.email && (
+                      <p className="text-[11px] text-rose-600 mt-1">
+                        {errors.email}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Priority */}
+                  <div>
+                    <label
+                      htmlFor="ticket-row-priority"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Priority :<span className="text-rose-500 ml-0.5">*</span>
+                    </label>
+                    <select
+                      id="ticket-row-priority"
+                      value={priority}
+                      onChange={(e) => setPriority(e.target.value as TicketPriority)}
+                      className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition cursor-pointer"
+                    >
+                      {TICKET_PRIORITY_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Status */}
+                  <div>
+                    <label
+                      htmlFor="ticket-row-status"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Status:<span className="text-rose-500 ml-0.5">*</span>
+                    </label>
+                    <select
+                      id="ticket-row-status"
+                      value={workflowStatus}
+                      onChange={(e) =>
+                        setWorkflowStatus(e.target.value as TicketWorkflowStatus)
+                      }
+                      className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition cursor-pointer"
+                    >
+                      {TICKET_WORKFLOW_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Deadline with Initial Deadline & [Delayed] indicator */}
+                <div>
+                  <label
+                    htmlFor="ticket-row-deadline"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
+                  >
+                    Deadline: <span className="text-rose-500 ml-0.5">*</span>{" "}
+                    <span className="text-slate-600 font-normal">
+                      [Initial Deadline: {ticket.deadLine}]
+                    </span>
+                    {isDelayed && (
+                      <span className="text-rose-500 font-medium ml-1">
+                        [Delayed]
+                      </span>
+                    )}
+                  </label>
+                  <DatePicker
+                    id="ticket-row-deadline"
+                    value={deadLine}
+                    onChange={(val) => {
+                      setDeadLine(val);
+                      if (errors.deadLine) {
+                        setErrors((prev) => ({ ...prev, deadLine: undefined }));
+                      }
+                    }}
+                    placeholder="DD-MM-YYYY"
+                    captionLayout="dropdown"
+                    className={
+                      errors.deadLine
+                        ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                        : undefined
+                    }
+                  />
+                  {errors.deadLine && (
+                    <p className="text-[11px] text-rose-600 mt-1">
+                      {errors.deadLine}
+                    </p>
+                  )}
+                </div>
+
+                {/* Ticket Description */}
+                <div>
+                  <label
+                    htmlFor="ticket-row-description"
+                    className="block text-xs font-medium text-slate-700 mb-1.5"
+                  >
+                    Ticket Description:<span className="text-rose-500 ml-0.5">*</span>
+                  </label>
+                  <textarea
+                    id="ticket-row-description"
+                    rows={3}
+                    value={description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      if (errors.description) {
+                        setErrors((prev) => ({ ...prev, description: undefined }));
+                      }
+                    }}
+                    placeholder="Enter ticket description..."
+                    className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition resize-y ${
+                      errors.description
+                        ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-slate-300 focus:border-[#08805e] focus:ring-[#08805e]/20"
+                    }`}
+                  />
+                  {errors.description && (
+                    <p className="text-[11px] text-rose-600 mt-1">
+                      {errors.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
         </form>
       )}
