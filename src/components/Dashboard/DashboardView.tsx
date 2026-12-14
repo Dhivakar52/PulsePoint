@@ -417,7 +417,7 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={handleApplySearch}
-              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#145294] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
+              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#37a589] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
             >
               <Search className="h-3.5 w-3.5" />
               <span>Search</span>
