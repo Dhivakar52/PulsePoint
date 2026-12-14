@@ -33,11 +33,11 @@ export const SurveyResponseDetailTabs: React.FC<
     [
       "Invoice Type",
       record.invoiceType ||
-        (record.billNo.startsWith("IPB")
-          ? "IP Billing"
-          : record.billNo
-            ? "OP Billing"
-            : "-"),
+      (record.billNo.startsWith("IPB")
+        ? "IP Billing"
+        : record.billNo
+          ? "OP Billing"
+          : "-"),
     ],
     ["Invoice No", record.billNo || "-"],
     ["Invoice Date", record.invoiceDate || "-"],
@@ -46,7 +46,7 @@ export const SurveyResponseDetailTabs: React.FC<
     [
       "Visit Type",
       record.visitType ||
-        (record.billNo.startsWith("IPB") ? "IPD Visit" : "New Visit"),
+      (record.billNo.startsWith("IPB") ? "IPD Visit" : "New Visit"),
     ],
     ["L1 Reason", record.l1Reason || "-"],
     ["L2 Reason", record.l2Reason || "-"],
@@ -167,11 +167,10 @@ export const SurveyResponseDetailTabs: React.FC<
                           {[1, 2, 3, 4, 5].map((star) => (
                             <Star
                               key={star}
-                              className={`h-3.5 w-3.5 ${
-                                star <= numericScore
-                                  ? "text-amber-500 fill-amber-400"
-                                  : "text-slate-200 fill-slate-100"
-                              }`}
+                              className={`h-3.5 w-3.5 ${star <= numericScore
+                                ? "text-amber-500 fill-amber-400"
+                                : "text-slate-200 fill-slate-100"
+                                }`}
                             />
                           ))}
                         </div>
@@ -190,11 +189,10 @@ export const SurveyResponseDetailTabs: React.FC<
                     )
                   ) : (
                     <p
-                      className={`text-xs leading-relaxed break-words rounded-md px-3 py-2 border ${
-                        trimmedAnswer === "-" || trimmedAnswer === ""
-                          ? "text-slate-400 bg-slate-50/60 border-slate-100"
-                          : "text-slate-700 bg-slate-50 border-slate-200/70"
-                      }`}
+                      className={`text-xs leading-relaxed break-words rounded-md px-3 py-2 border ${trimmedAnswer === "-" || trimmedAnswer === ""
+                        ? "text-slate-400 bg-slate-50/60 border-slate-100"
+                        : "text-slate-700 bg-slate-50 border-slate-200/70"
+                        }`}
                     >
                       {qa.answer}
                     </p>

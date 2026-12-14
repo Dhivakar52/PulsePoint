@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useNavigate } from "react-router-dom";
 import { isCancel } from "axios";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Bell, Check, CheckCheck, Eye } from "lucide-react";
+import { Bell, Check, CheckCheck, SquareChartGantt } from "lucide-react";
 import {
   fetchNotificationLog,
   getNotificationTargetPath,
@@ -531,7 +531,7 @@ export const NotificationTable: React.FC = () => {
               ? [
                 {
                   label: "View Details",
-                  icon: <Eye className="w-4 h-4 text-blue-600 mr-2" />,
+                  icon: <SquareChartGantt className="w-4 h-4 text-blue-600 mr-2" />,
                   onClick: () => handleViewDetails(n),
                 },
               ]

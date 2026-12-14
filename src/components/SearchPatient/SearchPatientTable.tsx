@@ -1,11 +1,16 @@
 import React, { useCallback, useMemo, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import { ChevronDown, RotateCcw, Search } from "lucide-react";
+import { ActionMenu } from "@/common/ActionMenu";
 import { ShowHideColumns } from "@/common/Column";
+import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableSearch } from "@/common/TableSearch";
+import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelContent";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
+import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
+import { fetchSearchPatientRecordById } from "@/lib/recordDetailHelpers";
 import { parseDayTimestamp } from "@/lib/utils";
 import {
   SEARCH_PATIENT_RECORDS,
@@ -140,6 +145,16 @@ const SearchPatientTable: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const detailLoader = useRecordDetailLoader<SearchPatientRecord, string>(
+    fetchSearchPatientRecordById
+  );
+
+  const handleViewPatient = useCallback(
+    (record: SearchPatientRecord) => {
+      detailLoader.openById(record.uhidNo);
+    },
+    [detailLoader]
+  );
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
@@ -321,19 +336,29 @@ const SearchPatientTable: React.FC = () => {
           </span>
         ),
       },
+      {
+        id: "action",
+        header: "Action",
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => (
+          <ActionMenu item={row.original} onView={handleViewPatient} />
+        ),
+      },
     ],
-    []
+    [handleViewPatient]
   );
 
   return (
-    <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+    <>
+      <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
       {/* Top Header matching Ticket layout */}
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0 xl:shrink-0">
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
             <Search className="w-5 h-5 text-blue-600" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
               Patient Search
             </h2>
@@ -343,13 +368,13 @@ const SearchPatientTable: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-2.5 w-full min-w-0 xl:w-auto xl:justify-end">
           <ShowHideColumns
             columns={columns}
             columnVisibility={columnVisibility}
             onColumnVisibilityChange={setColumnVisibility}
           />
-          <div className="w-full sm:w-64 md:w-72">
+          <div className="w-full sm:w-60 md:w-64 min-w-0 flex-1 sm:flex-initial">
             <TableSearch
               value={search}
               onChange={setSearch}
@@ -383,11 +408,10 @@ const SearchPatientTable: React.FC = () => {
                   handleSearchTypeChange(e.target.value as SearchTypeKey)
                 }
                 aria-invalid={Boolean(errors.searchType)}
-                className={`w-full h-9 pl-3 pr-8 text-xs sm:text-sm text-slate-800 bg-white border rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 transition-all ${
-                  errors.searchType
-                    ? "border-red-500 focus:ring-red-500 focus:border-red-500"
-                    : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
-                }`}
+                className={`w-full h-9 pl-3 pr-8 text-xs sm:text-sm text-slate-800 bg-white border rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 transition-all ${errors.searchType
+                  ? "border-red-500 focus:ring-red-500 focus:border-red-500"
+                  : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
+                  }`}
               >
                 {SEARCH_TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -420,11 +444,10 @@ const SearchPatientTable: React.FC = () => {
               onChange={(e) => handleValueChange(e.target.value)}
               placeholder="Enter value"
               aria-invalid={Boolean(errors.value)}
-              className={`w-full h-9 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 bg-white border rounded-lg focus:outline-none focus:ring-1 transition-all ${
-                errors.value
-                  ? "border-red-500 focus:ring-red-500 focus:border-red-500"
-                  : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
-              }`}
+              className={`w-full h-9 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 bg-white border rounded-lg focus:outline-none focus:ring-1 transition-all ${errors.value
+                ? "border-red-500 focus:ring-red-500 focus:border-red-500"
+                : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
+                }`}
             />
             {errors.value && (
               <p className="text-[11px] text-red-600 mt-1 font-medium">
@@ -491,6 +514,79 @@ const SearchPatientTable: React.FC = () => {
         </div>
       )}
     </section>
+
+    <CustomPanel
+      isOpen={detailLoader.isOpen}
+      onClose={detailLoader.close}
+      title="Patient Details"
+      width="680px"
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={detailLoader.close}
+            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      }
+    >
+      <RecordDetailPanelContent
+        sectionTitle="Patient Details"
+        subtitle={detailLoader.data?.patientName}
+        isLoading={detailLoader.isLoading}
+        error={detailLoader.error}
+        isEmpty={!detailLoader.data}
+        emptyMessage="No patient details found for the selected record."
+        onRetry={detailLoader.retry}
+        fields={
+          detailLoader.data
+            ? [
+                { label: "S.No", value: detailLoader.data.sNo, mono: true },
+                {
+                  label: "UHID No",
+                  value: detailLoader.data.uhidNo,
+                  mono: true,
+                },
+                {
+                  label: "Bill No",
+                  value: detailLoader.data.billNo,
+                  mono: true,
+                },
+                {
+                  label: "Bill Date",
+                  value: detailLoader.data.billDate,
+                  mono: true,
+                },
+                {
+                  label: "Patient Name",
+                  value: detailLoader.data.patientName,
+                },
+                { label: "Age", value: detailLoader.data.age, mono: true },
+                { label: "Father Name", value: detailLoader.data.fatherName },
+                {
+                  label: "Contact No",
+                  value: detailLoader.data.contactNo,
+                  mono: true,
+                },
+                {
+                  label: "Alternate Contact",
+                  value: detailLoader.data.alternateContact,
+                  mono: true,
+                },
+                { label: "Email ID", value: detailLoader.data.emailId },
+                {
+                  label: "Recent Visit",
+                  value: detailLoader.data.recentVisit,
+                  mono: true,
+                },
+              ]
+            : []
+        }
+      />
+    </CustomPanel>
+  </>
   );
 };
 

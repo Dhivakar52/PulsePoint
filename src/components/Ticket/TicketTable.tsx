@@ -1,10 +1,13 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { History, Ticket } from "lucide-react";
+import { History, SquareChartGantt, Ticket } from "lucide-react";
+import { ActionMenu } from "@/common/ActionMenu";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
+import { FilterGrid } from "@/common/FilterGrid";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
+import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelContent";
 import {
   SurveyResponseDetailTabs,
   type SurveyResponseDetailTab,
@@ -19,7 +22,9 @@ import {
 } from "@/components/ui/multi-select";
 import { toast } from "@/components/ui/sonner";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
+import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
 import { getNpsBadgeVariant } from "@/lib/badgeUtils";
+import { fetchTicketRecordById } from "@/lib/recordDetailHelpers";
 import {
   getRelatedTicketsForPatient,
   getSurveyResponseForTicket,
@@ -98,6 +103,8 @@ const getHistoryDotClass = (tone: TicketHistoryEntry["tone"]): string => {
 
 const TicketTable: React.FC = () => {
   const [records, setRecords] = useState<TicketRecord[]>(() => TICKET_RECORDS);
+  const recordsRef = useRef(records);
+  recordsRef.current = records;
   const [search, setSearch] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<TicketFilterValues>(
     EMPTY_TICKET_FILTERS
@@ -119,8 +126,10 @@ const TicketTable: React.FC = () => {
   );
   const [selectedTicketHistory, setSelectedTicketHistory] =
     useState<TicketRecord | null>(null);
-  const [selectedResponseTicket, setSelectedResponseTicket] =
-    useState<TicketRecord | null>(null);
+  const responseDetailLoader = useRecordDetailLoader<TicketRecord, string>(
+    (ticketNo) => fetchTicketRecordById(ticketNo, recordsRef.current)
+  );
+  const selectedResponseTicket = responseDetailLoader.data;
   const [selectedRowTicket, setSelectedRowTicket] =
     useState<TicketRecord | null>(null);
   const [responsePanelSection, setResponsePanelSection] = useState<
@@ -163,21 +172,28 @@ const TicketTable: React.FC = () => {
     [selectedTicketHistory]
   );
 
-  const handleOpenResponse = useCallback((record: TicketRecord) => {
-    setSelectedResponseTicket(record);
-    setResponsePanelSection("response");
-    setResponseDetailTab("patient-details");
+  const handleOpenResponse = useCallback(
+    (record: TicketRecord) => {
+      setResponsePanelSection("response");
+      setResponseDetailTab("patient-details");
+      responseDetailLoader.openById(record.ticketNo);
+    },
+    [responseDetailLoader]
+  );
+
+  const handleOpenHistory = useCallback((record: TicketRecord) => {
+    setSelectedTicketHistory(record);
   }, []);
 
   const handleCloseResponsePanel = useCallback(() => {
-    setSelectedResponseTicket(null);
-  }, []);
+    responseDetailLoader.close();
+  }, [responseDetailLoader]);
 
   const handleMarkResponseNotApplicable = useCallback(() => {
     if (!selectedResponseTicket) return;
     toast.info(`${selectedResponseTicket.ticketNo} marked as Not Applicable.`);
-    setSelectedResponseTicket(null);
-  }, [selectedResponseTicket]);
+    responseDetailLoader.close();
+  }, [selectedResponseTicket, responseDetailLoader]);
 
   const relatedTicketsForPanel = useMemo(
     () =>
@@ -437,24 +453,24 @@ const TicketTable: React.FC = () => {
           </Badge>
         ),
       },
-      {
-        accessorKey: "response",
-        header: "Response",
-        enableSorting: false,
-        cell: ({ row }) => (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleOpenResponse(row.original);
-            }}
-            aria-label={`View response for ${row.original.ticketNo}`}
-            className="text-xs font-medium text-blue-600 hover:text-blue-800 underline cursor-pointer"
-          >
-            View
-          </button>
-        ),
-      },
+      // {
+      //   accessorKey: "response",
+      //   header: "Response",
+      //   enableSorting: false,
+      //   cell: ({ row }) => (
+      //     <button
+      //       type="button"
+      //       onClick={(e) => {
+      //         e.stopPropagation();
+      //         handleOpenResponse(row.original);
+      //       }}
+      //       aria-label={`View response for ${row.original.ticketNo}`}
+      //       className="text-xs font-medium text-blue-600 hover:text-blue-800 underline cursor-pointer"
+      //     >
+      //       View
+      //     </button>
+      //   ),
+      // },
       {
         accessorKey: "status",
         header: "Status",
@@ -465,42 +481,35 @@ const TicketTable: React.FC = () => {
         ),
       },
       {
-        id: "history",
-        meta: { label: "History" },
+        id: "action",
+        header: "Action",
         enableSorting: false,
-        header: () => (
-          <span
-            className="inline-flex items-center justify-center w-full"
-            title="History"
-            aria-label="Ticket History"
-          >
-            <History className="w-4 h-4" />
-          </span>
-        ),
+        enableHiding: false,
         cell: ({ row }) => (
-          <div className="flex items-center justify-center">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedTicketHistory(row.original);
-              }}
-              title={`View history for ${row.original.ticketNo}`}
-              aria-label={`View history for ${row.original.ticketNo}`}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-            >
-              <History className="w-4 h-4" />
-            </button>
-          </div>
+          <ActionMenu
+            item={row.original}
+            actions={[
+              {
+                label: "View Response",
+                icon: <SquareChartGantt className="w-4 h-4 text-blue-600" />,
+                onClick: handleOpenResponse,
+              },
+              {
+                label: "History",
+                icon: <History className="w-4 h-4 text-slate-600" />,
+                onClick: handleOpenHistory,
+              },
+            ]}
+          />
         ),
       },
     ],
-    [handleOpenResponse]
+    [handleOpenResponse, handleOpenHistory]
   );
 
   // Exact seven filter fields in exact order specified
   const filterPanelContent = (
-    <div className="space-y-4">
+    <FilterGrid className="text-xs">
       <div>
         <label
           htmlFor="ticket-filter-no"
@@ -580,6 +589,50 @@ const TicketTable: React.FC = () => {
         />
       </div>
 
+
+
+      <div>
+        <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+          Start Date
+        </span>
+        <DatePicker
+          id="ticket-filter-start-date"
+          value={draftFilters.startDate}
+          onChange={(val) => {
+            setDraftFilters((prev) => ({ ...prev, startDate: val }));
+            setDateError(validateTicketDateRange(val, draftFilters.endDate));
+          }}
+          placeholder="Select start date"
+          allowClear
+          maxDate={draftFilters.endDate || undefined}
+        />
+      </div>
+
+      <div>
+        <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+          End Date
+        </span>
+        <DatePicker
+          id="ticket-filter-end-date"
+          value={draftFilters.endDate}
+          onChange={(val) => {
+            setDraftFilters((prev) => ({ ...prev, endDate: val }));
+            setDateError(
+              validateTicketDateRange(draftFilters.startDate, val)
+            );
+          }}
+          placeholder="Select end date"
+          allowClear
+          minDate={draftFilters.startDate || undefined}
+        />
+      </div>
+
+      {dateError && (
+        <p className="sm:col-span-2 text-[11px] text-rose-600 font-medium">
+          {dateError}
+        </p>
+      )}
+
       <div>
         <label
           htmlFor="ticket-filter-survey"
@@ -603,50 +656,7 @@ const TicketTable: React.FC = () => {
           ))}
         </select>
       </div>
-
-      <div className="pt-2 border-t border-slate-100 space-y-3">
-        <div>
-          <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-            Start Date
-          </span>
-          <DatePicker
-            id="ticket-filter-start-date"
-            value={draftFilters.startDate}
-            onChange={(val) => {
-              setDraftFilters((prev) => ({ ...prev, startDate: val }));
-              setDateError(validateTicketDateRange(val, draftFilters.endDate));
-            }}
-            placeholder="Select start date"
-            allowClear
-            maxDate={draftFilters.endDate || undefined}
-          />
-        </div>
-
-        <div>
-          <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-            End Date
-          </span>
-          <DatePicker
-            id="ticket-filter-end-date"
-            value={draftFilters.endDate}
-            onChange={(val) => {
-              setDraftFilters((prev) => ({ ...prev, endDate: val }));
-              setDateError(
-                validateTicketDateRange(draftFilters.startDate, val)
-              );
-            }}
-            placeholder="Select end date"
-            allowClear
-            minDate={draftFilters.startDate || undefined}
-          />
-          {dateError && (
-            <p className="text-[11px] text-rose-600 mt-1 font-medium">
-              {dateError}
-            </p>
-          )}
-        </div>
-      </div>
-    </div>
+    </FilterGrid>
   );
 
   return (
@@ -654,24 +664,24 @@ const TicketTable: React.FC = () => {
       <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
         {/* Top Header matching My Request reference layout */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col 2xl:flex-row 2xl:items-center 2xl:justify-between gap-4">
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 2xl:shrink-0">
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
               <Ticket className="w-5 h-5 text-blue-600" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
                 Ticket
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5 whitespace-nowrap">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Track and filter patient feedback tickets and SLAs
               </p>
             </div>
           </div>
 
           <TableToolbarActions
-            className="flex-wrap lg:flex-nowrap justify-end"
+            className="xl:w-full xl:justify-start 2xl:w-auto 2xl:justify-end"
             beforeColumnVisibilityActions={
-              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <label
                     htmlFor="ticket-type-filter"
@@ -883,7 +893,7 @@ const TicketTable: React.FC = () => {
 
       {/* Response & View Tickets CustomPanel (referencing Survey Response View Response) */}
       <CustomPanel
-        isOpen={Boolean(selectedResponseTicket)}
+        isOpen={responseDetailLoader.isOpen}
         onClose={handleCloseResponsePanel}
         title="View Response"
         width="700px"
@@ -899,8 +909,8 @@ const TicketTable: React.FC = () => {
               aria-selected={responsePanelSection === "response"}
               onClick={() => setResponsePanelSection("response")}
               className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${responsePanelSection === "response"
-                  ? "border-[#08805e] text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-[#08805e] text-slate-900"
+                : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
             >
               View Response
@@ -915,8 +925,8 @@ const TicketTable: React.FC = () => {
               aria-selected={responsePanelSection === "tickets"}
               onClick={() => setResponsePanelSection("tickets")}
               className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${responsePanelSection === "tickets"
-                  ? "border-[#08805e] text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-[#08805e] text-slate-900"
+                : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
             >
               View Tickets
@@ -932,169 +942,179 @@ const TicketTable: React.FC = () => {
             >
               Close
             </button>
-            <button
-              type="button"
-              onClick={handleMarkResponseNotApplicable}
-              className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#08805e] hover:bg-[#066a4e] transition cursor-pointer shadow-xs"
-            >
-              Not Applicable
-            </button>
+            {selectedResponseTicket && (
+              <button
+                type="button"
+                onClick={handleMarkResponseNotApplicable}
+                className="px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#08805e] hover:bg-[#066a4e] transition cursor-pointer shadow-xs"
+              >
+                Not Applicable
+              </button>
+            )}
           </div>
         }
       >
-        {selectedResponseTicket && responsePanelSection === "response" && linkedSurveyResponse && (
-          <SurveyResponseDetailTabs
-            record={linkedSurveyResponse}
-            activeTab={responseDetailTab}
-            onTabChange={setResponseDetailTab}
-          />
-        )}
-
-        {selectedResponseTicket &&
-          responsePanelSection === "tickets" &&
-          activeDetailTicket &&
-          activeTicketMetadata && (
-            <div className="space-y-4 text-xs animate-in fade-in-0 duration-200">
-              {/* Ticket No selector row */}
-              <div className="rounded-lg border border-slate-200 bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                <label
-                  htmlFor="ticket-detail-ticket-no"
-                  className="text-xs font-semibold text-slate-700 sm:w-28 shrink-0 flex items-center justify-between"
-                >
-                  <span>Ticket No</span>
-                  <span className="text-slate-400 hidden sm:inline">:</span>
-                </label>
-                <select
-                  id="ticket-detail-ticket-no"
-                  value={activeDetailTicket.ticketNo}
-                  onChange={() => { }}
-                  disabled
-                  aria-disabled="true"
-                  className="w-full sm:w-64 text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 font-medium text-slate-500 cursor-not-allowed opacity-90"
-                >
-                  {relatedTicketsForPanel.map((ticketOption) => (
-                    <option
-                      key={ticketOption.ticketNo}
-                      value={ticketOption.ticketNo}
-                    >
-                      {ticketOption.ticketNo}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Ticket Metadata & Description */}
-              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-slate-200">
-                  <h3 className="text-xs font-semibold text-slate-800">
-                    <span className="text-[#08805e]">Ticket Details</span>
-                    {" - "}
-                    {activeDetailTicket.ticketNo}
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4">
-                  {[
-                    {
-                      label: "UHID No",
-                      content: (
-                        <span className="text-xs font-semibold text-slate-800 font-mono">
-                          {activeDetailTicket.uhidNo || "-"}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Bill No",
-                      content: (
-                        <span className="text-xs font-semibold text-slate-800 font-mono">
-                          {activeDetailTicket.billNo || "-"}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Priority",
-                      content: (
-                        <Badge
-                          variant={getPriorityBadgeVariant(
-                            activeDetailTicket.priority
-                          )}
-                        >
-                          {activeDetailTicket.priority}
-                        </Badge>
-                      ),
-                    },
-                    {
-                      label: "Ticket Category",
-                      content: (
-                        <span className="text-xs font-semibold text-slate-800 break-words">
-                          {activeDetailTicket.ticketCategory || "-"}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Assigned To",
-                      content: (
-                        <span className="text-xs font-semibold text-slate-800">
-                          {activeDetailTicket.assignedTo || "-"}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Email",
-                      content: (
-                        <span
-                          className="text-xs font-semibold text-slate-800 break-all"
-                          title={activeTicketMetadata.assigneeEmail}
-                        >
-                          {activeTicketMetadata.assigneeEmail}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Deadline",
-                      content: (
-                        <span className="text-xs font-semibold text-slate-800 font-mono">
-                          {activeDetailTicket.deadLine || "-"}
-                        </span>
-                      ),
-                    },
-                    {
-                      label: "Status",
-                      content: (
-                        <Badge
-                          variant={getWorkflowStatusBadgeVariant(
-                            activeTicketMetadata.workflowStatusLabel
-                          )}
-                        >
-                          {activeTicketMetadata.workflowStatusLabel}
-                        </Badge>
-                      ),
-                    },
-                    {
-                      label: "Description",
-                      fullWidth: true,
-                      content: (
-                        <p className="text-xs font-medium text-slate-700 leading-relaxed break-words">
-                          {activeTicketMetadata.description}
-                        </p>
-                      ),
-                    },
-                  ].map((field) => (
-                    <div
-                      key={field.label}
-                      className={`rounded-md border border-slate-100 bg-slate-50/50 px-3 py-2.5 flex flex-col items-start gap-1${field.fullWidth ? " sm:col-span-2" : ""
-                        }`}
-                    >
-                      <span className="text-[11px] font-medium text-slate-500">
-                        {field.label}
-                      </span>
-                      {field.content}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+        <RecordDetailPanelContent
+          isLoading={responseDetailLoader.isLoading}
+          error={responseDetailLoader.error}
+          isEmpty={!selectedResponseTicket}
+          emptyMessage="No response details found for the selected ticket."
+          onRetry={responseDetailLoader.retry}
+        >
+          {selectedResponseTicket && responsePanelSection === "response" && linkedSurveyResponse && (
+            <SurveyResponseDetailTabs
+              record={linkedSurveyResponse}
+              activeTab={responseDetailTab}
+              onTabChange={setResponseDetailTab}
+            />
           )}
+
+          {selectedResponseTicket &&
+            responsePanelSection === "tickets" &&
+            activeDetailTicket &&
+            activeTicketMetadata && (
+              <div className="space-y-4 text-xs animate-in fade-in-0 duration-200">
+                {/* Ticket No selector row */}
+                <div className="rounded-lg border border-slate-200 bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                  <label
+                    htmlFor="ticket-detail-ticket-no"
+                    className="text-xs font-semibold text-slate-700 sm:w-28 shrink-0 flex items-center justify-between"
+                  >
+                    <span>Ticket No</span>
+                    <span className="text-slate-400 hidden sm:inline">:</span>
+                  </label>
+                  <select
+                    id="ticket-detail-ticket-no"
+                    value={activeDetailTicket.ticketNo}
+                    onChange={() => { }}
+                    disabled
+                    aria-disabled="true"
+                    className="w-full sm:w-64 text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 font-medium text-slate-500 cursor-not-allowed opacity-90"
+                  >
+                    {relatedTicketsForPanel.map((ticketOption) => (
+                      <option
+                        key={ticketOption.ticketNo}
+                        value={ticketOption.ticketNo}
+                      >
+                        {ticketOption.ticketNo}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Ticket Metadata & Description */}
+                <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-slate-200">
+                    <h3 className="text-xs font-semibold text-slate-800">
+                      <span className="text-[#08805e]">Ticket Details</span>
+                      {" - "}
+                      {activeDetailTicket.ticketNo}
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4">
+                    {[
+                      {
+                        label: "UHID No",
+                        content: (
+                          <span className="text-xs font-semibold text-slate-800 font-mono">
+                            {activeDetailTicket.uhidNo || "-"}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Bill No",
+                        content: (
+                          <span className="text-xs font-semibold text-slate-800 font-mono">
+                            {activeDetailTicket.billNo || "-"}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Priority",
+                        content: (
+                          <Badge
+                            variant={getPriorityBadgeVariant(
+                              activeDetailTicket.priority
+                            )}
+                          >
+                            {activeDetailTicket.priority}
+                          </Badge>
+                        ),
+                      },
+                      {
+                        label: "Ticket Category",
+                        content: (
+                          <span className="text-xs font-semibold text-slate-800 break-words">
+                            {activeDetailTicket.ticketCategory || "-"}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Assigned To",
+                        content: (
+                          <span className="text-xs font-semibold text-slate-800">
+                            {activeDetailTicket.assignedTo || "-"}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Email",
+                        content: (
+                          <span
+                            className="text-xs font-semibold text-slate-800 break-all"
+                            title={activeTicketMetadata.assigneeEmail}
+                          >
+                            {activeTicketMetadata.assigneeEmail}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Deadline",
+                        content: (
+                          <span className="text-xs font-semibold text-slate-800 font-mono">
+                            {activeDetailTicket.deadLine || "-"}
+                          </span>
+                        ),
+                      },
+                      {
+                        label: "Status",
+                        content: (
+                          <Badge
+                            variant={getWorkflowStatusBadgeVariant(
+                              activeTicketMetadata.workflowStatusLabel
+                            )}
+                          >
+                            {activeTicketMetadata.workflowStatusLabel}
+                          </Badge>
+                        ),
+                      },
+                      {
+                        label: "Description",
+                        fullWidth: true,
+                        content: (
+                          <p className="text-xs font-medium text-slate-700 leading-relaxed break-words">
+                            {activeTicketMetadata.description}
+                          </p>
+                        ),
+                      },
+                    ].map((field) => (
+                      <div
+                        key={field.label}
+                        className={`rounded-md border border-slate-100 bg-slate-50/50 px-3 py-2.5 flex flex-col items-start gap-1${field.fullWidth ? " sm:col-span-2" : ""
+                          }`}
+                      >
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {field.label}
+                        </span>
+                        {field.content}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+        </RecordDetailPanelContent>
       </CustomPanel>
 
       {/* Row Click Panel (View Response | Ticket No-<id> edit form) */}

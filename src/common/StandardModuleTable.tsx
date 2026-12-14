@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { DataTable } from "@/common/Datatable";
 import Pagination from "@/common/Pagination";
 import CustomPanel from "@/common/CustomPanel";
+import { FilterGrid } from "@/common/FilterGrid";
 import TableToolbarActions from "@/common/TableToolbarActions";
 import { Badge } from "@/components/ui/badge";
 import { Field, TextField, SelectField, DateField } from "@/components/FormPrimitives";
@@ -292,6 +293,7 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
           isOpen={isFilterOpen}
           onClose={() => setIsFilterOpen(false)}
           title="Filter Records"
+          width="680px"
           footer={
             <div className="flex items-center justify-between w-full">
               <button
@@ -320,7 +322,7 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
             </div>
           }
         >
-          <div className="space-y-4">
+          <FilterGrid>
             {filterFields.map((field) => {
               const val = filterValues[field.key] ?? "";
               return (
@@ -353,7 +355,7 @@ export function StandardModuleTable<TData extends Record<string, unknown>>({
                 </Field>
               );
             })}
-          </div>
+          </FilterGrid>
         </CustomPanel>
       )}
     </div>

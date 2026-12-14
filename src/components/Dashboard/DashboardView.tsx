@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { ShowHideColumns } from "@/common/Column";
 import { DataTable } from "@/common/Datatable";
+import { FilterGrid } from "@/common/FilterGrid";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -314,12 +315,12 @@ export const DashboardView: React.FC = () => {
     <div className="p-3.5 sm:p-5 md:p-6 space-y-5">
       {/* Modern Header & Filter Bar */}
       <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0 xl:shrink-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#08805e] flex items-center justify-center shrink-0 border border-emerald-200/70 shadow-xs">
               <Gauge className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
                 Dashboard
               </h2>
@@ -329,9 +330,10 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          {/* Filter Controls: Date Range + Survey Name MultiSelect + Search */}
-          <div className="grid grid-cols-1 sm:grid-cols-[minmax(220px,1fr)_minmax(240px,1fr)_auto] gap-3 items-end">
-            {/* Date Range */}
+          {/* Filter Controls: 2-Column Filter Grid + Aligned Search */}
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3 w-full xl:w-auto min-w-0">
+            <FilterGrid className="gap-3 w-full xl:w-[500px] 2xl:w-[540px] flex-1 min-w-0">
+              {/* Date Range */}
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Date
@@ -412,6 +414,7 @@ export const DashboardView: React.FC = () => {
                 selectAllLabel="Select all"
               />
             </div>
+            </FilterGrid>
 
             {/* Search Button */}
             <button

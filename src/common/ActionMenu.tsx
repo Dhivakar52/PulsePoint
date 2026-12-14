@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Menu, Eye, Pencil, Trash2, Check, XCircle } from "lucide-react";
+import { Menu, SquareChartGantt, Pencil, Trash2, Check, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface ActionMenuItem<T> {
@@ -48,7 +48,7 @@ export function ActionMenu<T>({
       ? [
         {
           label: "View",
-          icon: <Eye className="w-4 h-4 text-blue-600" />,
+          icon: <SquareChartGantt className="w-4 h-4 text-blue-600" />,
           onClick: onView,
         },
       ]
@@ -98,6 +98,7 @@ export function ActionMenu<T>({
   return (
     <DropdownMenu.Root open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
+        onClick={(e) => e.stopPropagation()}
         className={cn(
           "w-8 h-8 rounded-lg hover:bg-slate-100 active:bg-slate-200 text-slate-700 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer inline-flex items-center justify-center mx-auto border border-transparent hover:border-slate-200/80",
           className
@@ -115,6 +116,7 @@ export function ActionMenu<T>({
           sideOffset={6}
           collisionPadding={12}
           avoidCollisions={true}
+          onClick={(e) => e.stopPropagation()}
           className="bg-white shadow-xl rounded-xl p-1.5 min-w-[150px] border border-slate-200/90 z-[60] text-xs font-medium text-slate-700 animate-in fade-in-80 zoom-in-95 focus:outline-none"
         >
           {allActions.map((action, idx) => (

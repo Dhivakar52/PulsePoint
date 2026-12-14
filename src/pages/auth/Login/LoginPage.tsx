@@ -155,7 +155,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
           </AuthPrimaryButton>
         </form>
 
-        <p className="mt-6 text-center text-xs text-slate-500">
+        {/* <p className="mt-6 text-center text-xs text-slate-500">
           Don&apos;t have an account?{" "}
           <button
             type="button"
@@ -167,7 +167,7 @@ export default function LoginPage({ setUserRole }: LoginProps) {
           >
             Sign up
           </button>
-        </p>
+        </p> */}
       </div>
     </AuthLayout>
   );

@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { ChevronDown, X } from "lucide-react";
+import { FilterGrid } from "@/common/FilterGrid";
 import {
   EMPTY_USER_FILTERS,
   USER_ROLE_OPTIONS,
@@ -71,7 +72,7 @@ export const UserFilterPanel: React.FC<UserFilterPanelProps> = ({
         aria-modal="true"
         aria-labelledby="user-filter-panel-title"
         onClick={(e) => e.stopPropagation()}
-        className="user-filter-panel-enter relative z-10 flex flex-col w-full sm:w-[75%] md:w-[55%] lg:w-[40%] max-w-full h-full bg-white shadow-2xl border-l border-slate-200 overflow-x-hidden"
+        className="user-filter-panel-enter relative z-10 flex flex-col w-full sm:w-[640px] md:w-[680px] max-w-full h-full bg-white shadow-2xl border-l border-slate-200 overflow-x-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#7c3aed] shrink-0">
@@ -98,7 +99,7 @@ export const UserFilterPanel: React.FC<UserFilterPanelProps> = ({
           className="flex-1 flex flex-col min-h-0"
         >
           <div className="flex-1 overflow-y-auto overflow-x-hidden p-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FilterGrid>
               {/* Row 1: First Name & Last Name */}
               <div>
                 <label
@@ -184,7 +185,7 @@ export const UserFilterPanel: React.FC<UserFilterPanelProps> = ({
                   <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
-            </div>
+            </FilterGrid>
 
             {/* Clear Button below filter fields, aligned right */}
             <div className="flex justify-end mt-5">

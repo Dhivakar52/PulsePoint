@@ -53,6 +53,7 @@ export interface TableToolbarActionsProps<TData = unknown, TValue = unknown> {
   // Built-in Custom Filter Panel
   filterPanelContent?: React.ReactNode;
   filterPanelTitle?: string;
+  filterPanelWidth?: string;
 
   // 4. Other actions (Export, Print, Add, Custom)
   onExport?: () => void;
@@ -95,6 +96,7 @@ export function TableToolbarActions<TData = unknown, TValue = unknown>({
   activeFilterCount,
   filterPanelContent,
   filterPanelTitle = "Filter Records",
+  filterPanelWidth = "680px",
   onExport,
   exportTitle = "Export to CSV",
   onPrint,
@@ -155,7 +157,7 @@ export function TableToolbarActions<TData = unknown, TValue = unknown>({
     <>
       <div
         className={cn(
-          "flex items-center gap-2 flex-wrap sm:flex-nowrap",
+          "flex flex-wrap items-center gap-2.5 w-full min-w-0 xl:w-auto xl:justify-end",
           className
         )}
       >
@@ -175,7 +177,12 @@ export function TableToolbarActions<TData = unknown, TValue = unknown>({
 
         {/* 2. Search */}
         {hasSearch && onSearchChange && (
-          <div className={cn("w-full sm:w-64 md:w-72", searchClassName)}>
+          <div
+            className={cn(
+              "w-full sm:w-60 md:w-64 min-w-0 flex-1 sm:flex-initial",
+              searchClassName
+            )}
+          >
             <TableSearch
               value={searchValue ?? ""}
               onChange={onSearchChange}
@@ -321,6 +328,7 @@ export function TableToolbarActions<TData = unknown, TValue = unknown>({
         <CustomPanel
           isOpen={isFilterOpen}
           title={filterPanelTitle}
+          width={filterPanelWidth}
           onClose={handleCloseFilter}
           onCancel={onClearFilters ?? handleCloseFilter}
           onSave={onApplyFilters}

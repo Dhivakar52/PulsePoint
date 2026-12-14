@@ -7,6 +7,7 @@ import type {
     SurveyResponseRecord,
     SurveyResponseWorkflowStatus,
 } from '@/mocks/surveyResponse.mock';
+import type { SurveyConfigurationRecord } from '@/mocks/surveyConfiguration.mock';
 import {
     REQUEST_PARTICIPANT_ROLE_IDS,
     type RequestActionOtpType,
@@ -1859,6 +1860,157 @@ export const updateSurveyResponseStatus = async ({
     };
 };
 
+export const SURVEY_CONFIGURATION_STATUS_STORAGE_KEY =
+    'pulsepoint_survey_configuration_statuses_v1';
+
+export interface SurveyConfigurationStatusState {
+    activeStatus: boolean;
+    isResponse: boolean;
+    isTicket: boolean;
+}
+
+export interface UpdateSurveyConfigurationStatusParams
+    extends SurveyConfigurationStatusState {
+    id: string;
+}
+
+export interface UpdateSurveyConfigurationStatusResult
+    extends SurveyConfigurationStatusState {
+    success: boolean;
+    id: string;
+    message: string;
+}
+
+const isValidSurveyConfigurationStatusState = (
+    value: unknown
+): value is SurveyConfigurationStatusState =>
+    Boolean(value) &&
+    typeof value === 'object' &&
+    typeof (value as SurveyConfigurationStatusState).activeStatus === 'boolean' &&
+    typeof (value as SurveyConfigurationStatusState).isResponse === 'boolean' &&
+    typeof (value as SurveyConfigurationStatusState).isTicket === 'boolean';
+
+export const getPersistedSurveyConfigurationStatuses = (): Record<
+    string,
+    SurveyConfigurationStatusState
+> => {
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return {};
+    }
+
+    try {
+        const raw = window.localStorage.getItem(
+            SURVEY_CONFIGURATION_STATUS_STORAGE_KEY
+        );
+        if (!raw) return {};
+
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return {};
+        }
+
+        const result: Record<string, SurveyConfigurationStatusState> = {};
+        for (const [key, value] of Object.entries(
+            parsed as Record<string, unknown>
+        )) {
+            if (key.trim() && isValidSurveyConfigurationStatusState(value)) {
+                result[key] = value;
+            }
+        }
+        return result;
+    } catch {
+        return {};
+    }
+};
+
+export const persistSurveyConfigurationStatus = (
+    id: string,
+    state: SurveyConfigurationStatusState
+): void => {
+    if (!id || !id.trim()) {
+        throw new Error('Invalid survey configuration identifier.');
+    }
+    if (!isValidSurveyConfigurationStatusState(state)) {
+        throw new Error('Invalid survey configuration status values.');
+    }
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return;
+    }
+
+    try {
+        const current = getPersistedSurveyConfigurationStatuses();
+        const next: Record<string, SurveyConfigurationStatusState> = {
+            ...current,
+            [id]: state,
+        };
+        window.localStorage.setItem(
+            SURVEY_CONFIGURATION_STATUS_STORAGE_KEY,
+            JSON.stringify(next)
+        );
+    } catch (error) {
+        console.error('Persist Survey Configuration Status Error:', error);
+        throw new Error('Unable to save survey configuration status changes.');
+    }
+};
+
+export const applyPersistedSurveyConfigurationStatuses = (
+    records: readonly SurveyConfigurationRecord[]
+): SurveyConfigurationRecord[] => {
+    const persisted = getPersistedSurveyConfigurationStatuses();
+    if (Object.keys(persisted).length === 0) {
+        return [...records];
+    }
+
+    return records.map((record) => {
+        const saved = persisted[record.id];
+        if (!saved) return record;
+        return {
+            ...record,
+            activeStatus: saved.activeStatus,
+            isResponse: saved.isResponse,
+            isTicket: saved.isTicket,
+        };
+    });
+};
+
+/**
+ * Simulates an async backend configuration update and persists the change in
+ * browser storage until a dedicated Survey Configuration API endpoint exists.
+ */
+export const updateSurveyConfigurationStatus = async ({
+    id,
+    activeStatus,
+    isResponse,
+    isTicket,
+}: UpdateSurveyConfigurationStatusParams): Promise<UpdateSurveyConfigurationStatusResult> => {
+    if (!id || !id.trim()) {
+        throw new Error('A valid survey configuration record is required.');
+    }
+
+    const nextState: SurveyConfigurationStatusState = {
+        activeStatus,
+        isResponse,
+        isTicket,
+    };
+
+    if (!isValidSurveyConfigurationStatusState(nextState)) {
+        throw new Error('Invalid survey configuration status values.');
+    }
+
+    await new Promise<void>((resolve) => {
+        setTimeout(resolve, 200);
+    });
+
+    persistSurveyConfigurationStatus(id, nextState);
+
+    return {
+        success: true,
+        id,
+        ...nextState,
+        message: 'Survey configuration updated successfully.',
+    };
+};
+
 export const logout = (): void => {
     useAuthStore.getState().logout();
 
@@ -1919,6 +2071,7 @@ const servicesApi = {
     saveAuditLog,
 
     updateSurveyResponseStatus,
+    updateSurveyConfigurationStatus,
 };
 
 export default servicesApi;

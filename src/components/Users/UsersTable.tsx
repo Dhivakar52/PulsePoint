@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { ChevronRight, Filter, Plus, Users } from "lucide-react";
+import { Filter, Plus, Users } from "lucide-react";
 import { ActionMenu } from "@/common/ActionMenu";
 import { ShowHideColumns } from "@/common/Column";
 import { DataTable } from "@/common/Datatable";
@@ -111,17 +110,17 @@ const UsersTable: React.FC = () => {
         prev.map((item) =>
           item.userId === editingUser.userId
             ? {
-                ...item,
-                userName: fullName,
-                firstName: values.firstName,
-                lastName: values.lastName,
-                email: values.email,
-                phoneNo: values.phoneNo,
-                designation: values.designation,
-                department: values.department,
-                role: values.role,
-                status: values.status,
-              }
+              ...item,
+              userName: fullName,
+              firstName: values.firstName,
+              lastName: values.lastName,
+              email: values.email,
+              phoneNo: values.phoneNo,
+              designation: values.designation,
+              department: values.department,
+              role: values.role,
+              status: values.status,
+            }
             : item
         )
       );
@@ -291,12 +290,12 @@ const UsersTable: React.FC = () => {
     <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
       {/* Top Header matching Ticket layout */}
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 xl:shrink-0">
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
             <Users className="w-5 h-5 text-blue-600" />
           </div>
           <div className="min-w-0">
-            <nav
+            {/* <nav
               aria-label="Breadcrumb"
               className="flex items-center gap-1.5 text-xs text-slate-500 mb-0.5"
             >
@@ -310,14 +309,14 @@ const UsersTable: React.FC = () => {
               <span>Settings</span>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span className="font-medium text-slate-700">User List</span>
-            </nav>
+            </nav> */}
             <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
               User List
             </h2>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-2.5 w-full min-w-0 xl:w-auto xl:justify-end">
           <ShowHideColumns
             columns={columns}
             columnVisibility={columnVisibility}
@@ -325,7 +324,7 @@ const UsersTable: React.FC = () => {
             mandatoryColumns={["select", "actions"]}
           />
 
-          <div className="w-full sm:w-64 md:w-72">
+          <div className="w-full sm:w-60 md:w-64 min-w-0 flex-1 sm:flex-initial">
             <TableSearch
               value={search}
               onChange={setSearch}
@@ -338,11 +337,10 @@ const UsersTable: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenFilter}
-            className={`h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium shrink-0 ${
-              activeFilterCount > 0
+            className={`h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium shrink-0 ${activeFilterCount > 0
                 ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
                 : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
-            }`}
+              }`}
             title="Filter Users"
             aria-label="Filter Users"
           >
