@@ -850,7 +850,7 @@ const SurveyResponseTable: React.FC = () => {
                   onClick={() => void handleMarkAsNew()}
                   disabled={isMarkingSelectedResponse}
                   aria-busy={isMarkingSelectedResponse}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#1861ae] hover:bg-[#134e8c] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg bg-[#047457] hover:bg-[#134e8c] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shadow-xs"
                 >
                   {isMarkingSelectedResponse && (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

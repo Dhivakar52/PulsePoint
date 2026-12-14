@@ -88,7 +88,7 @@ const getHistoryDotClass = (tone: TicketHistoryEntry["tone"]): string => {
     case "closed":
       return "bg-emerald-600";
     case "progress":
-      return "bg-[#1861ae]";
+      return "bg-[#047457]";
     case "assigned":
       return "bg-amber-500";
     default:
@@ -898,11 +898,10 @@ const TicketTable: React.FC = () => {
               role="tab"
               aria-selected={responsePanelSection === "response"}
               onClick={() => setResponsePanelSection("response")}
-              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${
-                responsePanelSection === "response"
+              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${responsePanelSection === "response"
                   ? "border-[#08805e] text-slate-900"
                   : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
+                }`}
             >
               View Response
             </button>
@@ -915,11 +914,10 @@ const TicketTable: React.FC = () => {
               role="tab"
               aria-selected={responsePanelSection === "tickets"}
               onClick={() => setResponsePanelSection("tickets")}
-              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${
-                responsePanelSection === "tickets"
+              className={`pb-1 text-sm font-semibold transition-colors border-b-2 cursor-pointer ${responsePanelSection === "tickets"
                   ? "border-[#08805e] text-slate-900"
                   : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
+                }`}
             >
               View Tickets
             </button>
@@ -969,7 +967,7 @@ const TicketTable: React.FC = () => {
                 <select
                   id="ticket-detail-ticket-no"
                   value={activeDetailTicket.ticketNo}
-                  onChange={() => {}}
+                  onChange={() => { }}
                   disabled
                   aria-disabled="true"
                   className="w-full sm:w-64 text-xs py-2 px-3 rounded-lg border border-slate-200 bg-slate-100 font-medium text-slate-500 cursor-not-allowed opacity-90"
@@ -1084,9 +1082,8 @@ const TicketTable: React.FC = () => {
                   ].map((field) => (
                     <div
                       key={field.label}
-                      className={`rounded-md border border-slate-100 bg-slate-50/50 px-3 py-2.5 flex flex-col items-start gap-1${
-                        field.fullWidth ? " sm:col-span-2" : ""
-                      }`}
+                      className={`rounded-md border border-slate-100 bg-slate-50/50 px-3 py-2.5 flex flex-col items-start gap-1${field.fullWidth ? " sm:col-span-2" : ""
+                        }`}
                     >
                       <span className="text-[11px] font-medium text-slate-500">
                         {field.label}

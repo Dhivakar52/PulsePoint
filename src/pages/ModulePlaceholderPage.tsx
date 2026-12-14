@@ -19,7 +19,7 @@ const ModulePlaceholderPage: React.FC<ModulePlaceholderPageProps> = ({
           <Icon className="h-5 w-5" />
         </div>
         <div>
-          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#1861ae]">
+          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#047457]">
             {section}
           </span>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">

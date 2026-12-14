@@ -50,13 +50,13 @@ const NPS_CHART_CONFIG: ChartConfig = {
 };
 
 const TICKET_COMPARE_CONFIG: ChartConfig = {
-  created: { label: "Created Tickets", color: "#1861ae" },
+  created: { label: "Created Tickets", color: "#047457" },
   closed: { label: "Closed Tickets", color: "#08805e" },
 };
 
 const TICKET_STATUS_CONFIG: ChartConfig = {
   closed: { label: "Closed", color: "#08805e" },
-  inProgress: { label: "In Progress", color: "#1861ae" },
+  inProgress: { label: "In Progress", color: "#047457" },
   open: { label: "Open", color: "#f59e0b" },
 };
 
@@ -417,7 +417,7 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={handleApplySearch}
-              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1861ae] hover:bg-[#145294] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
+              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#145294] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
             >
               <Search className="h-3.5 w-3.5" />
               <span>Search</span>
@@ -579,7 +579,7 @@ export const DashboardView: React.FC = () => {
               <ChartContainer config={NPS_CHART_CONFIG} className="space-y-3">
                 <ShadcnBarChart
                   data={npsBarData}
-                  series={[{ key: "nps", label: "NPS Score", color: "#1861ae" }]}
+                  series={[{ key: "nps", label: "NPS Score", color: "#047457" }]}
                   mode="diverging"
                   yDomain={[-100, 100]}
                   height={250}
@@ -648,13 +648,13 @@ export const DashboardView: React.FC = () => {
                     {metrics.completionRate.toFixed(2)} %
                   </p>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1861ae] border border-blue-200/60 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#047457] border border-blue-200/60 flex items-center justify-center shrink-0">
                   <Percent className="w-5 h-5" />
                 </div>
               </div>
               <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[#1861ae] transition-all duration-300"
+                  className="h-full rounded-full bg-[#047457] transition-all duration-300"
                   style={{ width: `${Math.min(100, Math.max(0, metrics.completionRate))}%` }}
                 />
               </div>
@@ -713,7 +713,7 @@ export const DashboardView: React.FC = () => {
                 <ShadcnBarChart
                   data={createdClosedBarData}
                   series={[
-                    { key: "created", label: "Created Tickets", color: "#1861ae" },
+                    { key: "created", label: "Created Tickets", color: "#047457" },
                     { key: "closed", label: "Closed Tickets", color: "#08805e" },
                   ]}
                   mode="grouped"
@@ -722,7 +722,7 @@ export const DashboardView: React.FC = () => {
                 />
                 <ChartLegendContent
                   items={[
-                    { key: "created", label: "Created Tickets", color: "#1861ae" },
+                    { key: "created", label: "Created Tickets", color: "#047457" },
                     { key: "closed", label: "Closed Tickets", color: "#08805e" },
                   ]}
                 />
@@ -842,7 +842,7 @@ export const DashboardView: React.FC = () => {
                 data={categoryStackedData}
                 series={[
                   { key: "closed", label: "Closed", color: "#08805e" },
-                  { key: "inProgress", label: "In Progress", color: "#1861ae" },
+                  { key: "inProgress", label: "In Progress", color: "#047457" },
                   { key: "open", label: "Open", color: "#f59e0b" },
                 ]}
                 mode="stacked"
@@ -855,7 +855,7 @@ export const DashboardView: React.FC = () => {
               <ChartLegendContent
                 items={[
                   { key: "closed", label: "Closed", color: "#08805e" },
-                  { key: "inProgress", label: "In Progress", color: "#1861ae" },
+                  { key: "inProgress", label: "In Progress", color: "#047457" },
                   { key: "open", label: "Open", color: "#f59e0b" },
                 ]}
               />

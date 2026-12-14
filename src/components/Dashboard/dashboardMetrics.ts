@@ -22,7 +22,7 @@ export const DASHBOARD_SURVEY_OPTIONS: string[] = Array.from(
 
 export const SURVEY_SERIES_COLORS: readonly string[] = [
   "#08805e",
-  "#1861ae",
+  "#047457",
   "#4f46e5",
   "#0ea5e9",
   "#f59e0b",
@@ -346,7 +346,7 @@ export function computeDashboardMetrics(
       key: "inProgress",
       label: "In Progress",
       count: inProgressCount,
-      color: "#1861ae",
+      color: "#047457",
     },
     { key: "open", label: "Open", count: openCount, color: "#f59e0b" },
     { key: "delayed", label: "Delayed", count: delayedCount, color: "#ef4444" },

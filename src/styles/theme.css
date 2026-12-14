@@ -7,7 +7,7 @@
 :root {
   /* Exactly Two Centralized Primary Brand Color Tokens (Established from existing React app) */
   --color-primary: rgb(8, 128, 94);   /* Primary Emerald Brand Color #08805e */
-  --color-secondary: rgb(24, 97, 174); /* Secondary Cobalt Blue Brand Color #1861ae */
+  --color-secondary: rgb(24, 97, 174); /* Secondary Cobalt Blue Brand Color #047457 */
   --color-gradient: linear-gradient(90deg, rgb(8, 128, 94) 16%, rgb(24, 97, 174) 100%);
 
   /* Derived variations automatically computed using color-mix */
