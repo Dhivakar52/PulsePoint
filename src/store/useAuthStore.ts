@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { UserRole } from '@/dataTypes/roles';
+import type { PulsePointModuleDto } from '@/services/servicesApi';
 
 export interface AuthPayload {
   token: string;
@@ -9,10 +10,13 @@ export interface AuthPayload {
   role: UserRole;
   userId?: number | null;
   tenantId?: number | null;
+  tenantName?: string | null;
+  tenantPath?: string | null;
   roleId?: number | null;
   roleName?: string | null;
   email?: string | null;
   name?: string | null;
+  modules?: PulsePointModuleDto[] | null;
 }
 
 export interface AuthState {
@@ -22,10 +26,14 @@ export interface AuthState {
   userRole: UserRole | null;
   userId: number | null;
   tenantId: number | null;
+  tenantName: string | null;
+  tenantPath: string | null;
   roleId: number | null;
   roleName: string | null;
   userEmail: string | null;
   userName: string | null;
+  modules: PulsePointModuleDto[] | null;
+  skipReturnTo: boolean;
   isLoading: boolean;
   hasHydrated: boolean;
 
@@ -45,10 +53,14 @@ export const useAuthStore = create<AuthState>()(
       userRole: null,
       userId: null,
       tenantId: null,
+      tenantName: null,
+      tenantPath: null,
       roleId: null,
       roleName: null,
       userEmail: null,
       userName: null,
+      modules: null,
+      skipReturnTo: false,
       isLoading: false,
       hasHydrated: typeof window === 'undefined',
 
@@ -58,10 +70,13 @@ export const useAuthStore = create<AuthState>()(
         role,
         userId = null,
         tenantId = null,
+        tenantName = null,
+        tenantPath = null,
         roleId = null,
         roleName = null,
         email = null,
         name = null,
+        modules = null,
       }) =>
         set({
           isAuthenticated: Boolean(token),
@@ -70,10 +85,14 @@ export const useAuthStore = create<AuthState>()(
           userRole: role || null,
           userId: userId != null ? Number(userId) : null,
           tenantId: tenantId != null && Number.isFinite(Number(tenantId)) ? Number(tenantId) : null,
+          tenantName: tenantName || null,
+          tenantPath: tenantPath || null,
           roleId: roleId != null ? Number(roleId) : null,
           roleName: roleName || null,
           userEmail: email || null,
           userName: name || null,
+          modules: Array.isArray(modules) ? modules : null,
+          skipReturnTo: false,
           isLoading: false,
         }),
 
@@ -81,6 +100,7 @@ export const useAuthStore = create<AuthState>()(
         set({
           userRole: role,
           isAuthenticated: Boolean(role),
+          skipReturnTo: false,
         }),
 
       setLoading: (isLoading) => set({ isLoading }),
@@ -99,10 +119,14 @@ export const useAuthStore = create<AuthState>()(
           userRole: null,
           userId: null,
           tenantId: null,
+          tenantName: null,
+          tenantPath: null,
           roleId: null,
           roleName: null,
           userEmail: null,
           userName: null,
+          modules: null,
+          skipReturnTo: true,
           isLoading: false,
         });
       },
@@ -117,10 +141,13 @@ export const useAuthStore = create<AuthState>()(
         userRole: state.userRole,
         userId: state.userId,
         tenantId: state.tenantId,
+        tenantName: state.tenantName,
+        tenantPath: state.tenantPath,
         roleId: state.roleId,
         roleName: state.roleName,
         userEmail: state.userEmail,
         userName: state.userName,
+        modules: state.modules,
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);

@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import axios from 'axios';
 import {
   Bell,
   Mail,
@@ -12,11 +13,12 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import CustomPanel from '../common/CustomPanel';
 import HeaderEmailPreview, { type EmailPreviewRecord } from './HeaderEmailPreview';
 import {
-  fetchNotificationLog,
-  getNotificationTargetPath,
-  parseApiResponse,
-  type NotificationLogItem,
+  extractApiTotalCount,
+  fetchPulsePointNotifications,
+  updatePulsePointNotificationRead,
+  type PulsePointNotificationApiRecord,
 } from '../services/servicesApi';
+import { getNameInitials } from '../lib/utils';
 import { useAuthStore } from '../store/useAuthStore';
 
 export interface HeaderProps {
@@ -59,11 +61,12 @@ export const Header: React.FC<HeaderProps> = ({
   const [emailRefreshKey, setEmailRefreshKey] = useState(0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [notifications, setNotifications] = useState<NotificationLogItem[]>([]);
+  const [notifications, setNotifications] = useState<PulsePointNotificationApiRecord[]>([]);
   const [isLoadingNotifications, setIsLoadingNotifications] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
 
   const profileRef = useRef<HTMLDivElement>(null);
+  const notifAbortRef = useRef<AbortController | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -73,45 +76,59 @@ export const Header: React.FC<HeaderProps> = ({
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
 
-  const isItemRead = (item: NotificationLogItem): boolean => {
-    const val = String(item.IsRead ?? '').trim().toLowerCase();
-    return val === 'yes' || val === 'true' || val === '1' || item.IsRead === true;
-  };
-
-  const loadNotifications = async (showLoading = false) => {
+  const loadNotifications = useCallback(async (showLoading = false) => {
     if (!userId || Number(userId) <= 0) {
       setNotifications([]);
       setUnreadCount(0);
       return;
     }
 
+    notifAbortRef.current?.abort();
+    const controller = new AbortController();
+    notifAbortRef.current = controller;
+
     if (showLoading) setIsLoadingNotifications(true);
     setNotificationError(null);
-    try {
-      const response = await fetchNotificationLog(userId, {
-        IsUnRead: true,
-        pageNo: 1,
-        recordCount: 100,
-      });
-      const records = parseApiResponse<NotificationLogItem>(response);
-      setNotifications(records);
 
-      const unread = records.filter((r) => !isItemRead(r)).length;
-      setUnreadCount(unread);
+    try {
+      const records = await fetchPulsePointNotifications(
+        {
+          userId: Number(userId),
+          isRead: false,
+          pageNo: 1,
+          recordCount: 50,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      setNotifications(records);
+      const unread = records.filter((r) => !r.IsRead).length;
+      const totalUnread = extractApiTotalCount(records, unread);
+      setUnreadCount(unread > 0 ? totalUnread : 0);
     } catch (err) {
+      if (axios.isCancel(err) || controller.signal.aborted) return;
       console.error('Failed to load notifications:', err);
       setNotificationError('Unable to load notifications.');
     } finally {
-      if (showLoading) setIsLoadingNotifications(false);
+      if (notifAbortRef.current === controller && showLoading) {
+        setIsLoadingNotifications(false);
+      }
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
-    loadNotifications(false);
-    const handleUpdate = () => loadNotifications(false);
-    window.addEventListener('easyapprove_notifications_updated', handleUpdate);
-    return () => window.removeEventListener('easyapprove_notifications_updated', handleUpdate);
-  }, [userId]);
+    void loadNotifications(false);
+    const handleUpdate = () => {
+      void loadNotifications(false);
+    };
+    window.addEventListener('pulsepoint_notifications_updated', handleUpdate);
+    return () => {
+      notifAbortRef.current?.abort();
+      window.removeEventListener('pulsepoint_notifications_updated', handleUpdate);
+    };
+  }, [loadNotifications]);
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -128,7 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
   const handleLogout = () => {
     logout();
     setIsProfileOpen(false);
-    navigate('/');
+    navigate('/', { replace: true, state: null });
   };
 
   const handleSidebarClick = () => {
@@ -146,21 +163,8 @@ export const Header: React.FC<HeaderProps> = ({
     return 'Demo User';
   };
 
-  // const getUserInitials = () => {
-  //   if (userRole === 'admin') return 'SA';
-  //   return 'DU';
-  // };
-  const getUserInitials = () => {
-    if (!userName) return 'DU';
-
-    return userName
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => word.charAt(0).toUpperCase())
-      .slice(0, 2)
-      .join('');
-  };
+  const getUserInitials = () =>
+    getNameInitials(userName, userEmail?.charAt(0).toUpperCase() || 'U');
 
   // Derive current page title
   const currentTitle = useMemo(() => {
@@ -364,11 +368,11 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={() => {
                     setIsNotificationOpen(false);
-                    navigate('/notifications');
+                    navigate('/inbox');
                   }}
                   className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
                 >
-                  View all notifications &rarr;
+                  View all in Inbox &rarr;
                 </button>
               </div>
             }
@@ -397,30 +401,42 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <div className="divide-y divide-slate-100 -mx-6 -my-6">
                 {notifications.map((item, idx) => {
-                  const read = isItemRead(item);
-                  const timeDisplay =
-                    item.TimeAgo ||
-                    (item.CreatedAt ? new Date(item.CreatedAt).toLocaleDateString() : '');
-                  const reqId = Number(item.RequestID);
-                  const hasValidRequestId = Number.isInteger(reqId) && reqId > 0;
-                  const participantRoleId =
-                    item.RequestParticipantRoleID ?? item.requestParticipantRoleID;
-                  const targetPath = getNotificationTargetPath(
-                    reqId,
-                    participantRoleId
-                  );
+                  const read = Boolean(item.IsRead);
+                  const timeDisplay = item.NotificationAt ? String(item.NotificationAt).trim() : '';
+                  const ticketId = Number(item.PatientTicketID ?? 0);
+                  const hasValidTicketId = Number.isInteger(ticketId) && ticketId > 0;
+                  const notificationId = Number(item.NotificationID ?? 0);
 
                   const handleNotificationClick = () => {
-                    if (!targetPath) return;
-                    navigate(targetPath);
+                    if (
+                      !read &&
+                      Number.isInteger(notificationId) &&
+                      notificationId > 0 &&
+                      userId &&
+                      Number(userId) > 0
+                    ) {
+                      setNotifications((prev) =>
+                        prev.map((n) =>
+                          n.NotificationID === notificationId ? { ...n, IsRead: true } : n
+                        )
+                      );
+                      setUnreadCount((prev) => Math.max(0, prev - 1));
+                      void updatePulsePointNotificationRead({
+                        channelId: 2,
+                        referenceLogId: notificationId,
+                        updatedBy: Number(userId),
+                      }).catch(() => undefined);
+                    }
+
                     setIsNotificationOpen(false);
+                    navigate(hasValidTicketId ? '/ticket' : '/inbox');
                   };
 
                   return (
                     <div
                       key={item.NotificationID || idx}
                       role="button"
-                      tabIndex={targetPath ? 0 : undefined}
+                      tabIndex={0}
                       onClick={handleNotificationClick}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -428,7 +444,7 @@ export const Header: React.FC<HeaderProps> = ({
                           handleNotificationClick();
                         }
                       }}
-                      className={`flex items-start gap-3 p-4 transition-colors ${targetPath ? 'cursor-pointer' : 'cursor-default'} ${read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                      className={`flex items-start gap-3 p-4 transition-colors cursor-pointer ${read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
                         }`}
                     >
                       {/* Status dot */}
@@ -464,9 +480,9 @@ export const Header: React.FC<HeaderProps> = ({
                           {item.NotificationContent}
                         </p>
                         <div className="flex items-center gap-2 mt-2">
-                          {hasValidRequestId && (
+                          {hasValidTicketId && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Request #{reqId}
+                              Ticket #{ticketId}
                             </span>
                           )}
                           <span

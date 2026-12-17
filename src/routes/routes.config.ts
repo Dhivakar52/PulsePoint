@@ -25,7 +25,6 @@ export const getRoutes = (): AppRouteConfig[] => {
     { path: "/survey-configuration", name: "Survey Configuration", protected: true },
     { path: "/home", name: "Home", protected: true },
     { path: "/notifications", name: "Notifications", protected: true },
-    { path: "/create-request", name: "Create Request", protected: true },
     { path: "/my-request", name: "My Request", protected: true },
     { path: "/profile-card", name: "Profile Card", protected: true },
   ];

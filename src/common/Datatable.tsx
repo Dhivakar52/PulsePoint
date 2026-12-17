@@ -21,6 +21,46 @@ export interface StickyColumnsConfig {
   actionWidth?: number;
 }
 
+type ColumnAlign = "left" | "center" | "right";
+
+const CENTERED_NUMERIC_COLUMN_IDS = new Set([
+  "sno",
+  "userid",
+  "ticketno",
+  "uhidno",
+  "globaluhidno",
+  "inviteid",
+  "surveysparrowid",
+  "npsrating",
+  "csataverage",
+  "age",
+  "uniquepatient",
+  "surveycompleted",
+  "surveypartial",
+  "totalsurveys",
+  "nps",
+  "actioncreated",
+  "actionclosed",
+  "actionongoing",
+  "actiondelayed",
+]);
+
+const resolveColumnAlign = (
+  columnDef: unknown,
+  columnId: string,
+  isActionsCol: boolean
+): ColumnAlign => {
+  const def = columnDef as
+    | { accessorKey?: string; meta?: { align?: ColumnAlign } }
+    | undefined;
+  if (def?.meta?.align) return def.meta.align;
+  if (isActionsCol) return "center";
+  const key = String(def?.accessorKey ?? columnId ?? "")
+    .trim()
+    .toLowerCase();
+  return CENTERED_NUMERIC_COLUMN_IDS.has(key) ? "center" : "left";
+};
+
 export interface DataTableProps<TData, TValue = unknown> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
@@ -243,6 +283,11 @@ export function DataTable<TData, TValue>({
                 const sortDirection = header.column.getIsSorted();
                 const isActionsCol =
                   header.column.id === "actions" || header.column.id === "action";
+                const align = resolveColumnAlign(
+                  header.column.columnDef,
+                  header.column.id,
+                  isActionsCol
+                );
                 const stickyInfo = stickyMap.get(header.column.id);
                 const isSticky = !!stickyInfo?.isSticky;
 
@@ -268,9 +313,13 @@ export function DataTable<TData, TValue>({
                     style={stickyStyle}
                     className={cn(
                       "px-4 py-3.5 text-xs font-semibold text-white tracking-normal select-none whitespace-nowrap border-b border-slate-700/60",
-                      isActionsCol
-                        ? "text-center !w-24 !min-w-[96px] !max-w-[96px] actions-col"
-                        : "text-left",
+                      align === "center"
+                        ? "text-center"
+                        : align === "right"
+                          ? "text-right"
+                          : "text-left",
+                      isActionsCol &&
+                        "!w-24 !min-w-[96px] !max-w-[96px] actions-col",
                       isSticky ? "bg-[#0B132B]" : "",
                       stickyInfo?.isLastLeftSticky && "border-r border-slate-700/80 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.35)]",
                       stickyInfo?.isFirstRightSticky && "border-l border-slate-700/80 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.35)]",
@@ -282,7 +331,8 @@ export function DataTable<TData, TValue>({
                       <div
                         className={cn(
                           "flex items-center gap-1.5",
-                          isActionsCol && "justify-center w-full",
+                          align === "center" && "justify-center w-full",
+                          align === "right" && "justify-end w-full",
                           isSortable && "cursor-pointer select-none hover:text-white"
                         )}
                         onClick={
@@ -335,6 +385,11 @@ export function DataTable<TData, TValue>({
                   {row.getVisibleCells().map((cell) => {
                     const isActionsCol =
                       cell.column.id === "actions" || cell.column.id === "action";
+                    const align = resolveColumnAlign(
+                      cell.column.columnDef,
+                      cell.column.id,
+                      isActionsCol
+                    );
                     const stickyInfo = stickyMap.get(cell.column.id);
                     const isSticky = !!stickyInfo?.isSticky;
 
@@ -359,10 +414,11 @@ export function DataTable<TData, TValue>({
                         key={cell.id}
                         style={stickyStyle}
                         className={cn(
-                          "px-4 py-3 text-xs text-slate-800 font-medium whitespace-nowrap border-b border-slate-100",
-                          isActionsCol
-                            ? "text-center align-middle !w-24 !min-w-[96px] !max-w-[96px] actions-col"
-                            : "align-middle",
+                          "px-4 py-3 text-xs text-slate-800 font-medium whitespace-nowrap border-b border-slate-100 align-middle",
+                          align === "center" && "text-center",
+                          align === "right" && "text-right",
+                          isActionsCol &&
+                            "!w-24 !min-w-[96px] !max-w-[96px] actions-col",
                           isSticky ? "bg-white group-hover:bg-slate-50 transition-colors" : "",
                           stickyInfo?.isLastLeftSticky && "border-r border-slate-200/90 shadow-[4px_0_8px_-2px_rgba(0,0,0,0.08)]",
                           stickyInfo?.isFirstRightSticky && "border-l border-slate-200/90 shadow-[-4px_0_8px_-2px_rgba(0,0,0,0.08)]",

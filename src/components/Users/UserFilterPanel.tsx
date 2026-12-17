@@ -1,16 +1,18 @@
 import React, { useEffect } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { FilterGrid } from "@/common/FilterGrid";
-import {
-  EMPTY_USER_FILTERS,
-  USER_ROLE_OPTIONS,
-  type UserFilterValues,
-} from "@/mocks/users.mock";
+import { EMPTY_USER_FILTERS, type UserFilterValues } from "@/mocks/users.mock";
 import "./UserFilterPanel.css";
+
+export interface UserFilterRoleOption {
+  id: string;
+  name: string;
+}
 
 export interface UserFilterPanelProps {
   isOpen: boolean;
   filters: UserFilterValues;
+  roleOptions: UserFilterRoleOption[];
   onFiltersChange: (next: UserFilterValues) => void;
   onSearch: () => void;
   onClose: () => void;
@@ -19,6 +21,7 @@ export interface UserFilterPanelProps {
 export const UserFilterPanel: React.FC<UserFilterPanelProps> = ({
   isOpen,
   filters,
+  roleOptions,
   onFiltersChange,
   onSearch,
   onClose,
@@ -176,9 +179,9 @@ export const UserFilterPanel: React.FC<UserFilterPanelProps> = ({
                     className="w-full h-9 pl-3 pr-8 text-xs sm:text-sm text-slate-800 bg-white border border-slate-300 rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-600/20 focus:border-[#7c3aed] transition-all"
                   >
                     <option value="">Select Role</option>
-                    {USER_ROLE_OPTIONS.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
+                    {roleOptions.map((role) => (
+                      <option key={role.id} value={role.id}>
+                        {role.name}
                       </option>
                     ))}
                   </select>

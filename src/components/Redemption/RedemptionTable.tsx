@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Barcode } from "lucide-react";
+import { AlertCircle, Barcode, Loader2, QrCode } from "lucide-react";
 import { ActionMenu } from "@/common/ActionMenu";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
@@ -11,24 +12,119 @@ import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelC
 import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
 import { fetchRedemptionRecordById } from "@/lib/recordDetailHelpers";
-import { exportToCsv } from "@/lib/utils";
+import { formatIsoToApiDDMMYYYY } from "@/lib/surveyResponseHelpers";
+import { exportToCsv, formatDateDDMMYYYY } from "@/lib/utils";
 import {
   EMPTY_REDEMPTION_FILTERS,
-  REDEMPTION_RECORDS,
-  REDEMPTION_SURVEY_OPTIONS,
-  filterRedemptionRecords,
   normalizeRedemptionDayTime,
   validateRedemptionDateRange,
   type RedemptionFilterValues,
   type RedemptionRecord,
 } from "@/mocks/redemption.mock";
+import {
+  extractApiTotalCount,
+  fetchCanteenList,
+  fetchRedemptionMaster,
+  savePatientCanteen,
+  type CanteenApiRecord,
+} from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const REDEMPTION_PAGE_SIZES = [5, 10, 20, 30];
 
+interface RedemptionSurveyOption {
+  value: string;
+  label: string;
+}
+
+const cleanDisplayText = (value: unknown, fallback = "-"): string => {
+  if (value === null || value === undefined) return fallback;
+  const text = String(value).trim();
+  if (!text || text === "null") return fallback;
+  return text;
+};
+
+const formatRedemptionDate = (value?: string | null): string => {
+  if (!value) return "-";
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed === "null" ||
+    trimmed.startsWith("1900-01-01") ||
+    trimmed.startsWith("01-01-1900") ||
+    trimmed.startsWith("0001-01-01")
+  ) {
+    return "-";
+  }
+  if (/^\d{2}-\d{2}-\d{4}/.test(trimmed)) {
+    return trimmed;
+  }
+  const formatted = formatDateDDMMYYYY(trimmed);
+  return formatted || trimmed;
+};
+
+const isRedeemedStatus = (status: string): boolean =>
+  status.trim().toLowerCase().includes("redeem");
+
+const mapCanteenApiRecord = (
+  dto: CanteenApiRecord,
+  index: number,
+  pageNo: number,
+  pageSize: number
+): RedemptionRecord => ({
+  sNo: (pageNo - 1) * pageSize + index + 1,
+  uhidNo:
+    dto.UHID !== null &&
+    dto.UHID !== undefined &&
+    String(dto.UHID).trim() !== "" &&
+    String(dto.UHID).trim() !== "0"
+      ? String(dto.UHID).trim()
+      : "-",
+  billNo: cleanDisplayText(dto.BillNo),
+  patientName: cleanDisplayText(dto.PatientName),
+  surveyName: cleanDisplayText(dto.SurveyName),
+  redemption: cleanDisplayText(dto.Redemption || dto.RedemptionStatus, "Pending"),
+  redemptionDate: formatRedemptionDate(dto.ReedemedAt ?? dto.RedeemedAt),
+  redemptionBy: cleanDisplayText(dto.RedemptionBy),
+  patientRedemptionId: dto.PatientRedemptionID ?? undefined,
+  patientQrCodeId: dto.PatientQRcodeID ?? undefined,
+  couponCode: dto.CouponCode ? String(dto.CouponCode).trim() : undefined,
+  redeemAmount: dto.AmountRedeemed ?? dto.RedeemAmount ?? undefined,
+});
+
 const RedemptionTable: React.FC = () => {
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const authUserId = useAuthStore((state) => state.userId);
+  const roleId = useAuthStore((state) => state.roleId);
+  const roleName = useAuthStore((state) => state.roleName);
+
+  const tenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+
+  const isCanteenStaff =
+    roleId === 4 || (roleName?.toLowerCase().includes("canteen") ?? false);
+
+  const [records, setRecords] = useState<RedemptionRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [surveyOptions, setSurveyOptions] = useState<RedemptionSurveyOption[]>(
+    []
+  );
+
+  const [isCouponModalOpen, setIsCouponModalOpen] = useState(false);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponError, setCouponError] = useState("");
+  const [isSubmittingCoupon, setIsSubmittingCoupon] = useState(false);
+
+  const listAbortRef = useRef<AbortController | null>(null);
+
   const [search, setSearch] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<RedemptionFilterValues>(
     EMPTY_REDEMPTION_FILTERS
@@ -43,19 +139,143 @@ const RedemptionTable: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+
+  const loadDetailById = useCallback(
+    (recordKey: string) => fetchRedemptionRecordById(recordKey, records),
+    [records]
+  );
+
   const detailLoader = useRecordDetailLoader<RedemptionRecord, string>(
-    fetchRedemptionRecordById
+    loadDetailById
   );
 
   const handleViewRedemption = useCallback(
     (record: RedemptionRecord) => {
-      detailLoader.openById(record.uhidNo);
+      const lookupKey =
+        record.patientRedemptionId !== undefined
+          ? String(record.patientRedemptionId)
+          : String(record.sNo);
+      detailLoader.openById(lookupKey);
     },
     [detailLoader]
   );
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
-  const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 300);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMaster = async () => {
+      try {
+        const master = await fetchRedemptionMaster(tenantId, controller.signal);
+        const mapped = (master.PatientDepartment ?? [])
+          .filter(
+            (item) =>
+              item?.Id &&
+              item.Id !== "0" &&
+              item?.Value &&
+              item.Value.trim() !== ""
+          )
+          .map((item) => ({
+            value: String(item.Id).trim(),
+            label: String(item.Value).trim(),
+          }));
+
+        setSurveyOptions(mapped);
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+      }
+    };
+
+    void loadMaster();
+
+    return () => {
+      controller.abort();
+    };
+  }, [tenantId]);
+
+  const loadRedemptions = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const uhidDigits = appliedFilters.uhidNo.replace(/\D/g, "");
+      const parsedUhid = uhidDigits ? Number(uhidDigits) : undefined;
+      const parsedSurveyId = appliedFilters.surveyName
+        ? Number(appliedFilters.surveyName)
+        : undefined;
+
+      const apiRows = await fetchCanteenList(
+        {
+          tenantId,
+          searchText: debouncedSearch.trim() || undefined,
+          uhid:
+            parsedUhid && Number.isFinite(parsedUhid) && parsedUhid > 0
+              ? parsedUhid
+              : undefined,
+          billNo: appliedFilters.billNo.trim() || undefined,
+          patientName: appliedFilters.patientName.trim() || undefined,
+          surveyId:
+            parsedSurveyId &&
+            Number.isFinite(parsedSurveyId) &&
+            parsedSurveyId > 0
+              ? parsedSurveyId
+              : undefined,
+          startDate:
+            formatIsoToApiDDMMYYYY(appliedFilters.startDate) || undefined,
+          endDate: formatIsoToApiDDMMYYYY(appliedFilters.endDate) || undefined,
+          pageNo: currentPage,
+          recordCount: pageSize,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      const mapped = apiRows.map((row, idx) =>
+        mapCanteenApiRecord(row, idx, currentPage, pageSize)
+      );
+      const total = extractApiTotalCount(apiRows, mapped.length);
+
+      setRecords(mapped);
+      setTotalRecords(total);
+    } catch (err) {
+      if (axios.isCancel(err) || controller.signal.aborted) return;
+
+      let msg = "Unable to load redemption records.";
+      if (axios.isAxiosError(err)) {
+        const serverMsg =
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.Message ||
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.message;
+        if (serverMsg && typeof serverMsg === "string") {
+          msg = serverMsg;
+        }
+      } else if (err instanceof Error && err.message.trim()) {
+        msg = err.message;
+      }
+
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      if (listAbortRef.current === controller) {
+        setIsLoading(false);
+      }
+    }
+  }, [tenantId, debouncedSearch, appliedFilters, currentPage, pageSize]);
+
+  useEffect(() => {
+    void loadRedemptions();
+    return () => {
+      listAbortRef.current?.abort();
+    };
+  }, [loadRedemptions]);
 
   const activeFilterCount =
     (appliedFilters.uhidNo.trim() ? 1 : 0) +
@@ -90,7 +310,7 @@ const RedemptionTable: React.FC = () => {
     }
 
     setAppliedFilters({
-      uhidNo: draftFilters.uhidNo.trim(),
+      uhidNo: draftFilters.uhidNo.replace(/\D/g, ""),
       billNo: draftFilters.billNo.trim(),
       patientName: draftFilters.patientName.trim(),
       surveyName: draftFilters.surveyName,
@@ -111,27 +331,11 @@ const RedemptionTable: React.FC = () => {
     toast.info("Filters cleared.");
   };
 
-  const filteredRecords = useMemo(
-    () =>
-      filterRedemptionRecords(
-        REDEMPTION_RECORDS,
-        debouncedSearch,
-        appliedFilters
-      ),
-    [debouncedSearch, appliedFilters]
-  );
-
-  const totalRecords = filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return filteredRecords.slice(startIndex, startIndex + pageSize);
-  }, [filteredRecords, safeCurrentPage, pageSize]);
-
   const handleExport = () => {
-    const exportData = filteredRecords.map((r) => ({
+    const exportData = records.map((r) => ({
       "S.No": r.sNo,
       "UHID No": r.uhidNo,
       "Bill No": r.billNo,
@@ -143,6 +347,55 @@ const RedemptionTable: React.FC = () => {
     }));
     exportToCsv(exportData, "redemptions.csv");
     toast.success("Redemptions exported to CSV successfully.");
+  };
+
+  const handleCouponSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmedCode = couponCode.trim();
+    if (!trimmedCode) {
+      setCouponError("Coupon Code is required.");
+      return;
+    }
+    if (trimmedCode.length > 10) {
+      setCouponError("Coupon Code cannot exceed 10 characters.");
+      return;
+    }
+
+    setCouponError("");
+    setIsSubmittingCoupon(true);
+
+    try {
+      const msg = await savePatientCanteen({
+        CouponCode: trimmedCode,
+        RedeemedBy: authUserId ?? 0,
+        TenantID: tenantId,
+      });
+
+      const isSuccess = msg.toLowerCase().includes("validated successfully");
+      if (isSuccess) {
+        toast.success(msg || "Coupon code validated successfully.");
+        setCouponCode("");
+        setIsCouponModalOpen(false);
+        void loadRedemptions();
+      } else {
+        toast.error(msg || "Unable to validate coupon code.");
+        setCouponError(msg || "Unable to validate coupon code.");
+      }
+    } catch (err) {
+      let msg = "Unable to redeem coupon code.";
+      if (axios.isAxiosError(err)) {
+        const serverMsg =
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.Message ||
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.message;
+        if (serverMsg && typeof serverMsg === "string") msg = serverMsg;
+      }
+      toast.error(msg);
+      setCouponError(msg);
+    } finally {
+      setIsSubmittingCoupon(false);
+    }
   };
 
   const columns = useMemo<ColumnDef<RedemptionRecord>[]>(
@@ -198,7 +451,7 @@ const RedemptionTable: React.FC = () => {
         cell: ({ row }) => (
           <Badge
             variant={
-              row.original.redemption === "Redeemed" ? "success" : "warning"
+              isRedeemedStatus(row.original.redemption) ? "success" : "warning"
             }
           >
             {row.original.redemption}
@@ -255,9 +508,13 @@ const RedemptionTable: React.FC = () => {
         <input
           id="redemption-filter-uhid"
           type="text"
+          inputMode="numeric"
           value={draftFilters.uhidNo}
           onChange={(e) =>
-            setDraftFilters((prev) => ({ ...prev, uhidNo: e.target.value }))
+            setDraftFilters((prev) => ({
+              ...prev,
+              uhidNo: e.target.value.replace(/\D/g, ""),
+            }))
           }
           placeholder="Enter UHID No"
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
@@ -321,9 +578,9 @@ const RedemptionTable: React.FC = () => {
           }
         >
           <option value="">Select</option>
-          {REDEMPTION_SURVEY_OPTIONS.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {surveyOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -395,41 +652,80 @@ const RedemptionTable: React.FC = () => {
             </div>
           </div>
 
-          {/* Right: Show/Hide Columns, Search & Action Toolbar */}
-          <TableToolbarActions
-            columns={columns}
-            columnVisibility={columnVisibility}
-            onColumnVisibilityChange={setColumnVisibility}
-            searchValue={search}
-            onSearchChange={setSearch}
-            searchDelay={0}
-            searchPlaceholder="Search UHID / Bill No / Patient / Survey / Status / By"
-            searchAllowClear
-            isFilterOpen={isFilterPanelOpen}
-            onOpenFilter={handleOpenFilterPanel}
-            onCloseFilter={handleCloseFilterPanel}
-            onApplyFilters={handleApplyFilters}
-            onClearFilters={handleResetFilters}
-            filterPanelTitle="Filter Redemptions"
-            filterPanelContent={filterPanelContent}
-            hasActiveFilters={hasActiveFilters}
-            activeFilterCount={activeFilterCount}
-            onExport={handleExport}
-            exportTitle="Export Redemptions CSV"
-            onPrint={() => window.print()}
-            showFilterAction={true}
-          />
+          {/* Right: Coupon Code (CanteenStaff) + Show/Hide Columns, Search & Action Toolbar */}
+          <div className="flex flex-wrap items-center gap-2.5 w-full min-w-0 xl:w-auto xl:justify-end">
+            {isCanteenStaff && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCouponCode("");
+                  setCouponError("");
+                  setIsCouponModalOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-lg bg-[#047457] hover:bg-[#036048] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>Coupon Code</span>
+              </button>
+            )}
+            <TableToolbarActions
+              columns={columns}
+              columnVisibility={columnVisibility}
+              onColumnVisibilityChange={setColumnVisibility}
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchDelay={0}
+              searchPlaceholder="Search UHID / Bill No / Patient / Survey / Status / By"
+              searchAllowClear
+              isFilterOpen={isFilterPanelOpen}
+              onOpenFilter={handleOpenFilterPanel}
+              onCloseFilter={handleCloseFilterPanel}
+              onApplyFilters={handleApplyFilters}
+              onClearFilters={handleResetFilters}
+              filterPanelTitle="Filter Redemptions"
+              filterPanelContent={filterPanelContent}
+              hasActiveFilters={hasActiveFilters}
+              activeFilterCount={activeFilterCount}
+              onExport={handleExport}
+              exportTitle="Export Redemptions CSV"
+              onPrint={() => window.print()}
+              showFilterAction={true}
+            />
+          </div>
         </div>
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-xl border border-red-200 bg-red-50/90 text-red-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadRedemptions()}
+              disabled={isLoading}
+              className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-700 cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Reused DataTable Component */}
         <DataTable
           columns={columns}
-          data={paginatedRecords}
+          data={records}
+          isLoading={isLoading}
           columnVisibility={columnVisibility}
           onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
           emptyMessage={
-            debouncedSearch || hasActiveFilters
+            isLoading
+              ? "Loading redemption records..."
+              : debouncedSearch || hasActiveFilters
               ? "No redemptions match your search or filter criteria."
               : "No redemption records found."
           }
@@ -509,7 +805,7 @@ const RedemptionTable: React.FC = () => {
                   label: "Redemption",
                   value: detailLoader.data.redemption,
                   badgeVariant:
-                    detailLoader.data.redemption === "Redeemed"
+                    isRedeemedStatus(detailLoader.data.redemption)
                       ? "success"
                       : "warning",
                 },
@@ -526,6 +822,69 @@ const RedemptionTable: React.FC = () => {
               : []
           }
         />
+      </CustomPanel>
+
+      <CustomPanel
+        isOpen={isCouponModalOpen}
+        onClose={() => {
+          if (!isSubmittingCoupon) setIsCouponModalOpen(false);
+        }}
+        title="Patient Redemption"
+        width="440px"
+      >
+        <form onSubmit={handleCouponSubmit} noValidate className="space-y-4">
+          <div>
+            <label
+              htmlFor="redemption-coupon-code"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              Coupon Code <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="redemption-coupon-code"
+              type="text"
+              maxLength={10}
+              value={couponCode}
+              onChange={(e) => {
+                setCouponCode(e.target.value);
+                if (couponError) setCouponError("");
+              }}
+              placeholder="Enter Coupon Code"
+              autoComplete="off"
+              className={`w-full h-9 px-3 text-xs sm:text-sm text-slate-800 bg-white border rounded-lg focus:outline-none focus:ring-1 transition ${
+                couponError
+                  ? "border-red-500 focus:ring-red-500 focus:border-red-500"
+                  : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
+              }`}
+            />
+            {couponError && (
+              <p className="text-[11px] text-rose-600 mt-1 font-medium">
+                {couponError}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={isSubmittingCoupon}
+              onClick={() => setIsCouponModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingCoupon}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#047457] hover:bg-[#036048] disabled:opacity-60 rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              {isSubmittingCoupon && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              <span>{isSubmittingCoupon ? "Submitting..." : "Submit"}</span>
+            </button>
+          </div>
+        </form>
       </CustomPanel>
     </>
   );

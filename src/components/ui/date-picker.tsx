@@ -110,6 +110,17 @@ export function DatePicker({
   };
 
   const formattedDisplay = parsedDate ? formatDateDDMMYYYY(parsedDate) : null;
+  const isTodayDisabled = React.useMemo(
+    () => isDateDisabled(new Date()),
+    [isDateDisabled]
+  );
+
+  const handleSelectToday = () => {
+    const today = new Date();
+    if (isDateDisabled(today)) return;
+    onChange?.(formatToISO(today));
+    setOpen(false);
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -135,7 +146,15 @@ export function DatePicker({
             <span
               role="button"
               tabIndex={0}
+              aria-label="Clear date"
               onClick={handleClear}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChange?.("");
+                }
+              }}
               className="p-0.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors ml-1"
             >
               <X className="h-3 w-3" />
@@ -145,7 +164,7 @@ export function DatePicker({
       </PopoverTrigger>
       <PopoverContent
         ref={contentRef}
-        className="z-[60] w-auto p-2"
+        className="z-[70] w-auto p-2.5 rounded-xl border border-slate-200 bg-white shadow-xl"
         align="start"
       >
         <Calendar
@@ -155,12 +174,34 @@ export function DatePicker({
           onMonthChange={setDisplayMonth}
           onSelect={handleSelect}
           disabled={isDateDisabled}
-          captionLayout={captionLayout}
+          captionLayout={captionLayout ?? "dropdown"}
           startMonth={startMonth}
           endMonth={endMonth}
           classNames={calendarClassNames}
           autoFocus
         />
+        <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 px-1">
+          <button
+            type="button"
+            disabled={isTodayDisabled}
+            onClick={handleSelectToday}
+            className="px-2.5 py-1 text-[11px] font-semibold text-[#047457] hover:bg-emerald-50 rounded-md transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Today
+          </button>
+          {allowClear && parsedDate && (
+            <button
+              type="button"
+              onClick={() => {
+                onChange?.("");
+                setOpen(false);
+              }}
+              className="px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md transition cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   );

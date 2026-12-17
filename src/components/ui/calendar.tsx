@@ -20,28 +20,30 @@ function CalendarDayButton({
     }
   }, [modifiers.focused]);
 
-  const isActiveSelected = Boolean(modifiers.selected) && !modifiers.disabled;
+  const isSelected = Boolean(modifiers.selected) && !modifiers.disabled;
+  const isRangeStart = Boolean(modifiers.range_start) && !modifiers.disabled;
+  const isRangeEnd = Boolean(modifiers.range_end) && !modifiers.disabled;
+  const isRangeMiddle = Boolean(modifiers.range_middle) && !modifiers.disabled;
+  const isSingleSelected = isSelected && !isRangeStart && !isRangeEnd && !isRangeMiddle;
 
   return (
     <button
       ref={ref}
-      data-selected-single={
-        isActiveSelected &&
-        !modifiers.range_start &&
-        !modifiers.range_end &&
-        !modifiers.range_middle
-      }
+      type="button"
+      data-selected-single={isSingleSelected}
       className={cn(
-        "h-8 w-8 p-0 font-normal rounded-lg transition-colors flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-700/30",
+        "h-8 w-8 p-0 text-xs font-normal transition-all flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-[#047457]/30",
         modifiers.disabled
-          ? "text-slate-300 opacity-35 cursor-not-allowed hover:bg-transparent"
-          : isActiveSelected
-            ? "bg-emerald-700 text-white font-semibold shadow-xs hover:bg-emerald-800 hover:text-white cursor-pointer"
-            : modifiers.today
-              ? "font-bold text-emerald-700 border border-emerald-700/40 hover:bg-slate-100 cursor-pointer"
-              : modifiers.outside
-                ? "text-slate-300 opacity-40 hover:text-slate-400 hover:bg-transparent cursor-pointer"
-                : "text-slate-700 hover:bg-slate-100 cursor-pointer",
+          ? "text-slate-300 opacity-40 cursor-not-allowed hover:bg-transparent rounded-lg"
+          : isSingleSelected || isRangeStart || isRangeEnd
+            ? "bg-[#047457] text-white font-semibold shadow-xs hover:bg-[#036048] hover:text-white cursor-pointer rounded-lg"
+            : isRangeMiddle
+              ? "bg-emerald-50 text-emerald-900 font-medium hover:bg-emerald-100 cursor-pointer rounded-none"
+              : modifiers.today
+                ? "font-bold text-[#047457] bg-emerald-50/70 border border-[#047457]/40 hover:bg-emerald-100/70 cursor-pointer rounded-lg"
+                : modifiers.outside
+                  ? "text-slate-300 opacity-50 hover:text-slate-500 hover:bg-slate-50 cursor-pointer rounded-lg"
+                  : "text-slate-700 hover:bg-slate-100 hover:text-slate-900 cursor-pointer rounded-lg",
         className
       )}
       {...props}
@@ -53,52 +55,63 @@ function Calendar({
   className,
   classNames,
   showOutsideDays = true,
-  captionLayout = "label",
+  captionLayout = "dropdown",
+  startMonth,
+  endMonth,
   ...props
 }: CalendarProps) {
   const defaultClassNames = getDefaultClassNames();
+  const currentYear = new Date().getFullYear();
+  const resolvedStartMonth = startMonth ?? new Date(currentYear - 10, 0, 1);
+  const resolvedEndMonth = endMonth ?? new Date(currentYear + 5, 11, 31);
 
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
       captionLayout={captionLayout}
-      className={cn("p-2 font-sans select-none", className)}
+      startMonth={resolvedStartMonth}
+      endMonth={resolvedEndMonth}
+      className={cn("p-1.5 font-sans select-none", className)}
       classNames={{
-        root: `${defaultClassNames.root} relative`,
-        months: "flex flex-col sm:flex-row gap-4",
-        month: "space-y-3",
+        root: `${defaultClassNames.root} relative w-fit`,
+        months: "flex flex-col sm:flex-row gap-4 relative",
+        month: "space-y-3 w-[252px]",
         month_caption: "flex justify-center items-center h-8 relative px-9",
         caption_label: cn(
           "select-none",
           captionLayout === "label"
             ? "text-sm font-semibold text-slate-800 tracking-tight"
-            : "font-medium text-xs text-slate-800 rounded-md pl-2 pr-1.5 flex items-center gap-1 h-7 whitespace-nowrap [&>svg]:text-slate-500 [&>svg]:size-3.5"
+            : "font-semibold text-xs text-slate-700 rounded-md pl-2 pr-1.5 flex items-center gap-1 h-7 whitespace-nowrap [&>svg]:text-slate-400 [&>svg]:size-3.5"
         ),
         dropdowns: "flex items-center justify-center gap-1.5 h-8",
         dropdown_root:
-          "relative inline-flex items-center rounded-md border border-slate-200 bg-white shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/20",
+          "relative inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-white hover:border-slate-300 transition-colors cursor-pointer focus-within:border-[#047457] focus-within:ring-2 focus-within:ring-[#047457]/20",
         dropdown:
           "absolute inset-0 opacity-0 appearance-none w-full h-full cursor-pointer z-10",
-        nav: "flex items-center gap-1",
+        months_dropdown: "cursor-pointer",
+        years_dropdown: "cursor-pointer",
+        nav: "flex items-center justify-between absolute inset-x-0 top-0 h-8 pointer-events-none z-10",
         button_previous: cn(
-          "absolute left-0 top-0 z-10 h-8 w-8 bg-transparent p-0 flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer aria-[disabled=true]:opacity-35 aria-[disabled=true]:pointer-events-none"
+          "pointer-events-auto h-7 w-7 bg-white border border-slate-200/80 p-0 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors cursor-pointer aria-[disabled=true]:opacity-35 aria-[disabled=true]:pointer-events-none"
         ),
         button_next: cn(
-          "absolute right-0 top-0 z-10 h-8 w-8 bg-transparent p-0 flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer aria-[disabled=true]:opacity-35 aria-[disabled=true]:pointer-events-none"
+          "pointer-events-auto h-7 w-7 bg-white border border-slate-200/80 p-0 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg shadow-2xs transition-colors cursor-pointer aria-[disabled=true]:opacity-35 aria-[disabled=true]:pointer-events-none"
         ),
-        month_grid: `${defaultClassNames.month_grid} w-full border-collapse space-y-1`,
-        weekdays: "flex justify-between w-full mb-1 border-b border-slate-100 pb-1.5",
-        weekday: "text-slate-400 font-medium text-[11px] uppercase tracking-wider text-center w-8",
-        week: "flex justify-between w-full mt-1",
-        day: "h-8 w-8 text-center text-xs p-0 relative flex items-center justify-center font-normal",
+        month_grid: `${defaultClassNames.month_grid} w-full border-collapse`,
+        weekdays: "grid grid-cols-7 border-b border-slate-100 pb-1.5 mb-1",
+        weekday:
+          "text-slate-400 font-semibold text-[11px] uppercase tracking-wider text-center h-6 flex items-center justify-center bg-transparent",
+        weeks: "block space-y-0.5",
+        week: "grid grid-cols-7 gap-y-0.5",
+        day: "h-8 w-9 text-center text-xs p-0 relative flex items-center justify-center font-normal",
         day_button: "",
         selected: "",
         today: "",
         outside: "",
         disabled: "",
-        range_start: "rounded-l-lg bg-emerald-700 text-white",
-        range_end: "rounded-r-lg bg-emerald-700 text-white",
-        range_middle: "bg-emerald-50 text-emerald-900 rounded-none",
+        range_start: "bg-emerald-50/80 rounded-l-lg",
+        range_end: "bg-emerald-50/80 rounded-r-lg",
+        range_middle: "bg-emerald-50/80",
         hidden: "invisible",
         ...classNames,
       }}

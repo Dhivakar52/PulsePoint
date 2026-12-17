@@ -6,7 +6,8 @@ import {
 } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
-import { getFilteredMenu, isMenuItemActive } from '../config/menu.config';
+import { buildMenuFromModules, isMenuItemActive } from '../config/menu.config';
+import { getNameInitials } from '../lib/utils';
 import {
   fetchUsers,
   parseApiResponse,
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const userRole = useAuthStore((state) => state.userRole);
+  const modules = useAuthStore((state) => state.modules);
   const storeRoleName = useAuthStore((state) => state.roleName);
   const userEmail =
     useAuthStore((state) => state.userEmail) ||
@@ -46,7 +48,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const userName = useAuthStore((state) => state.userName);
   const logout = useAuthStore((state) => state.logout);
 
-  const menuSections = useMemo(() => getFilteredMenu(userRole), [userRole]);
+  const menuSections = useMemo(
+    () => buildMenuFromModules(modules, userRole),
+    [modules, userRole]
+  );
 
   const [fetchedRoleName, setFetchedRoleName] = useState('');
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -54,7 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     Settings: true,
   });
 
-  // Ensure the section containing the active route stays expanded on refresh & back/forward navigation
+  // Ensure new module sections default to open and active route sections stay expanded
   useEffect(() => {
     setOpenSections((prev) => {
       let changed = false;
@@ -63,7 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         const hasActiveChild = section.items.some((item) =>
           isMenuItemActive(location.pathname, item.url)
         );
-        if (hasActiveChild && !next[section.title]) {
+        if ((next[section.title] === undefined || hasActiveChild) && !next[section.title]) {
           next[section.title] = true;
           changed = true;
         }
@@ -117,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleLogout = () => {
     logout();
-    navigate('/');
+    navigate('/', { replace: true, state: null });
   };
 
   // Preserve established active-menu theme gradient
@@ -135,11 +140,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return 'Demo User';
   };
 
-  const getUserInitials = () => {
-    if (userRole === 'admin') return 'DA';
-    if (userRole === 'approver') return 'AP';
-    return 'DU';
-  };
+  const getUserInitials = () =>
+    getNameInitials(userName, userEmail?.charAt(0).toUpperCase() || 'U');
 
   const getUserDisplayRoleName = () => {
     const dynamicRole = (storeRoleName || fetchedRoleName || '').trim();

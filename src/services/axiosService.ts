@@ -19,6 +19,7 @@ export function initializeApiConfig(apiUrl: string): void {
 }
 
 const excludedApis: string[] = [
+    '/Token',
     '/api/login',
     '/api/generateotp',
     '/api/validateotp',
@@ -99,11 +100,14 @@ axiosInstance.interceptors.request.use(
         if (isExcludedUrl(config.url)) {
             removeAuthHeader(config);
         } else {
-
-            // Protected APIs
+            // Protected APIs: preserve an explicit per-request Authorization header
+            // (e.g., during login before the token is committed to the store).
+            const hasExplicitAuth = Boolean(config.headers?.get('Authorization'));
             const token = getAuthToken();
 
-            if (token) {
+            if (hasExplicitAuth) {
+                // Keep caller-provided Authorization header
+            } else if (token) {
                 config.headers.set(
                     'Authorization',
                     `Bearer ${token}`

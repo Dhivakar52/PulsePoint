@@ -1,5 +1,9 @@
 import React, { type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import {
+  getDefaultRouteForSession,
+  isRouteAllowedForSession,
+} from '../config/menu.config';
 import type { UserRole } from '../dataTypes/roles';
 import { useAuthStore } from '../store/useAuthStore';
 import FullPageLoader from './FullPageLoader';
@@ -22,6 +26,9 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const location = useLocation();
   const storeUserRole = useAuthStore((state) => state.userRole);
   const storeRoleId = useAuthStore((state) => state.roleId);
+  const tenantId = useAuthStore((state) => state.tenantId);
+  const modules = useAuthStore((state) => state.modules);
+  const skipReturnTo = useAuthStore((state) => state.skipReturnTo);
   const hasHydrated = useAuthStore((state) => state.hasHydrated);
   const isAuthLoading = useAuthStore((state) => state.isLoading);
   const userRole = propUserRole !== undefined ? propUserRole : storeUserRole;
@@ -33,21 +40,39 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   // Unauthenticated user redirection
   if (!userRole && roleId == null) {
-    // Preserve intended destination path so login can return user directly to request
-    return <Navigate to="/" state={{ from: location }} replace />;
+    // Preserve intended destination only for deep-links, never after an explicit logout
+    return (
+      <Navigate
+        to="/"
+        state={skipReturnTo ? undefined : { from: location }}
+        replace
+      />
+    );
   }
 
-  // RoleID-based restriction check (e.g., Settings strictly requires roleId === 1)
+  const fallbackRoute = getDefaultRouteForSession(
+    roleId,
+    tenantId,
+    modules,
+    userRole
+  );
+
+  // Module/Screen permission check from backend loginDto.Module
+  if (!isRouteAllowedForSession(location.pathname, modules, userRole)) {
+    return <Navigate to={fallbackRoute} replace />;
+  }
+
+  // RoleID-based restriction check (when explicitly configured on a route)
   if (allowedRoleIds && allowedRoleIds.length > 0) {
     if (roleId == null || !allowedRoleIds.map(Number).includes(Number(roleId))) {
-      return <Navigate to="/home" replace />;
+      return <Navigate to={fallbackRoute} replace />;
     }
   }
 
   // UserRole-based restriction check
   if (allowedRoles && allowedRoles.length > 0) {
     if (!userRole || !allowedRoles.includes(userRole)) {
-      return <Navigate to="/home" replace />;
+      return <Navigate to={fallbackRoute} replace />;
     }
   }
 

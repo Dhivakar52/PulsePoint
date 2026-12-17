@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Users } from "lucide-react";
+import { AlertCircle, Users } from "lucide-react";
 import { ActionMenu } from "@/common/ActionMenu";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
@@ -10,24 +11,107 @@ import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelContent";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/components/ui/sonner";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
 import { fetchInviteRecordById } from "@/lib/recordDetailHelpers";
-import { exportToCsv } from "@/lib/utils";
+import { formatIsoToApiDDMMYYYY } from "@/lib/surveyResponseHelpers";
+import { exportToCsv, formatDateDDMMYYYY } from "@/lib/utils";
 import {
   EMPTY_INVITE_FILTERS,
-  INVITE_RECORDS,
-  SURVEY_NAME_OPTIONS,
-  filterInviteRecords,
   normalizeInviteDayTime,
   validateInviteDateRange,
   type InviteFilterValues,
   type InviteRecord,
 } from "@/mocks/invite.mock";
+import {
+  extractApiTotalCount,
+  fetchInviteList,
+  fetchInviteMaster,
+  type AdminInviteApiRecord,
+} from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const INVITE_PAGE_SIZES = [5, 10, 20, 30];
 
+interface InviteSurveyOption {
+  value: string;
+  label: string;
+}
+
+const cleanDisplayText = (value: unknown, fallback = "-"): string => {
+  if (value === null || value === undefined) return fallback;
+  const text = String(value).trim();
+  if (!text || text === "null") return fallback;
+  return text;
+};
+
+const formatInviteDateValue = (value?: string | null): string => {
+  if (!value) return "-";
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed === "null" ||
+    trimmed.startsWith("1900-01-01") ||
+    trimmed.startsWith("01-01-1900") ||
+    trimmed.startsWith("0001-01-01")
+  ) {
+    return "-";
+  }
+  if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const formatted = formatDateDDMMYYYY(trimmed);
+  return formatted || trimmed;
+};
+
+const mapInviteApiRecord = (
+  dto: AdminInviteApiRecord,
+  index: number,
+  pageNo: number,
+  pageSize: number
+): InviteRecord => ({
+  sNo: (pageNo - 1) * pageSize + index + 1,
+  inviteId:
+    dto.PatientInviteID !== null &&
+    dto.PatientInviteID !== undefined &&
+    dto.PatientInviteID > 0
+      ? String(dto.PatientInviteID)
+      : "-",
+  uhidNo:
+    dto.UHID !== null &&
+    dto.UHID !== undefined &&
+    String(dto.UHID).trim() !== "" &&
+    String(dto.UHID).trim() !== "0"
+      ? String(dto.UHID).trim()
+      : "-",
+  patientName: cleanDisplayText(dto.PatientName),
+  billNo: cleanDisplayText(dto.BillNo),
+  surveyName: cleanDisplayText(dto.SurveyName),
+  firstInviteSentOn: formatInviteDateValue(dto.InviteSentAt),
+  secondInviteSentOn: formatInviteDateValue(dto.RemainderSentAt),
+  thirdInviteSentOn: "-",
+  departmentName: cleanDisplayText(dto.DepartmentName),
+  status: cleanDisplayText(dto.Status),
+  inviteCreatedAt: formatInviteDateValue(dto.InviteCreatedAt),
+  isResponded: Boolean(dto.IsResponsed),
+});
+
 const InviteTable: React.FC = () => {
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const tenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+
+  const [records, setRecords] = useState<InviteRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [surveyOptions, setSurveyOptions] = useState<InviteSurveyOption[]>([]);
+
+  const listAbortRef = useRef<AbortController | null>(null);
+
   const [search, setSearch] = useState("");
   const [appliedFilters, setAppliedFilters] = useState<InviteFilterValues>(
     EMPTY_INVITE_FILTERS
@@ -42,8 +126,14 @@ const InviteTable: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+
+  const loadDetailById = useCallback(
+    (inviteId: string) => fetchInviteRecordById(inviteId, records),
+    [records]
+  );
+
   const detailLoader = useRecordDetailLoader<InviteRecord, string>(
-    fetchInviteRecordById
+    loadDetailById
   );
 
   const handleViewInvite = useCallback(
@@ -54,7 +144,121 @@ const InviteTable: React.FC = () => {
   );
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
-  const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 300);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMaster = async () => {
+      try {
+        const master = await fetchInviteMaster(tenantId, controller.signal);
+        const mapped = (master.PatientDepartment ?? [])
+          .filter(
+            (item) =>
+              item?.Id &&
+              item.Id !== "0" &&
+              item?.Value &&
+              item.Value.trim() !== ""
+          )
+          .map((item) => ({
+            value: String(item.Id).trim(),
+            label: String(item.Value).trim(),
+          }));
+
+        setSurveyOptions(mapped);
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+      }
+    };
+
+    void loadMaster();
+
+    return () => {
+      controller.abort();
+    };
+  }, [tenantId]);
+
+  const loadInvites = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const uhidDigits = appliedFilters.uhidNo.replace(/\D/g, "");
+      const parsedUhid = uhidDigits ? Number(uhidDigits) : undefined;
+      const parsedSurveyId = appliedFilters.surveyName
+        ? Number(appliedFilters.surveyName)
+        : undefined;
+
+      const apiRows = await fetchInviteList(
+        {
+          tenantId,
+          searchText: debouncedSearch.trim() || undefined,
+          uhid:
+            parsedUhid && Number.isFinite(parsedUhid) && parsedUhid > 0
+              ? parsedUhid
+              : undefined,
+          billNo: appliedFilters.billNo.trim() || undefined,
+          patientName: appliedFilters.patientName.trim() || undefined,
+          surveyId:
+            parsedSurveyId &&
+            Number.isFinite(parsedSurveyId) &&
+            parsedSurveyId > 0
+              ? parsedSurveyId
+              : undefined,
+          startDate:
+            formatIsoToApiDDMMYYYY(appliedFilters.startDate) || undefined,
+          endDate: formatIsoToApiDDMMYYYY(appliedFilters.endDate) || undefined,
+          pageNo: currentPage,
+          recordCount: pageSize,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      const mapped = apiRows.map((row, idx) =>
+        mapInviteApiRecord(row, idx, currentPage, pageSize)
+      );
+      const total = extractApiTotalCount(apiRows, mapped.length);
+
+      setRecords(mapped);
+      setTotalRecords(total);
+    } catch (err) {
+      if (axios.isCancel(err) || controller.signal.aborted) return;
+
+      let msg = "Unable to load invite records.";
+      if (axios.isAxiosError(err)) {
+        const serverMsg =
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.Message ||
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.message;
+        if (serverMsg && typeof serverMsg === "string") {
+          msg = serverMsg;
+        }
+      } else if (err instanceof Error && err.message.trim()) {
+        msg = err.message;
+      }
+
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      if (listAbortRef.current === controller) {
+        setIsLoading(false);
+      }
+    }
+  }, [tenantId, debouncedSearch, appliedFilters, currentPage, pageSize]);
+
+  useEffect(() => {
+    void loadInvites();
+    return () => {
+      listAbortRef.current?.abort();
+    };
+  }, [loadInvites]);
 
   const activeFilterCount =
     (appliedFilters.uhidNo.trim() ? 1 : 0) +
@@ -89,7 +293,7 @@ const InviteTable: React.FC = () => {
     }
 
     setAppliedFilters({
-      uhidNo: draftFilters.uhidNo.trim(),
+      uhidNo: draftFilters.uhidNo.replace(/\D/g, ""),
       billNo: draftFilters.billNo.trim(),
       patientName: draftFilters.patientName.trim(),
       surveyName: draftFilters.surveyName,
@@ -110,22 +314,11 @@ const InviteTable: React.FC = () => {
     toast.info("Filters cleared.");
   };
 
-  const filteredRecords = useMemo(
-    () => filterInviteRecords(INVITE_RECORDS, debouncedSearch, appliedFilters),
-    [debouncedSearch, appliedFilters]
-  );
-
-  const totalRecords = filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return filteredRecords.slice(startIndex, startIndex + pageSize);
-  }, [filteredRecords, safeCurrentPage, pageSize]);
-
   const handleExport = () => {
-    const exportData = filteredRecords.map((r) => ({
+    const exportData = records.map((r) => ({
       "S No": r.sNo,
       "Invite ID": r.inviteId,
       "UHID No": r.uhidNo,
@@ -253,9 +446,13 @@ const InviteTable: React.FC = () => {
         <input
           id="invite-filter-uhid"
           type="text"
+          inputMode="numeric"
           value={draftFilters.uhidNo}
           onChange={(e) =>
-            setDraftFilters((prev) => ({ ...prev, uhidNo: e.target.value }))
+            setDraftFilters((prev) => ({
+              ...prev,
+              uhidNo: e.target.value.replace(/\D/g, ""),
+            }))
           }
           placeholder="Enter UHID No"
           className="w-full text-xs py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-[#08805e] focus:ring-2 focus:ring-[#08805e]/20 transition"
@@ -319,9 +516,9 @@ const InviteTable: React.FC = () => {
           }
         >
           <option value="">Select</option>
-          {SURVEY_NAME_OPTIONS.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {surveyOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -415,15 +612,39 @@ const InviteTable: React.FC = () => {
           />
         </div>
 
+        {/* Error Alert Banner */}
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-xl border border-red-200 bg-red-50/90 text-red-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadInvites()}
+              disabled={isLoading}
+              className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-700 cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Reused DataTable Component */}
         <DataTable
           columns={columns}
-          data={paginatedRecords}
+          data={records}
+          isLoading={isLoading}
           columnVisibility={columnVisibility}
           onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
           emptyMessage={
-            debouncedSearch || hasActiveFilters
+            isLoading
+              ? "Loading invite records..."
+              : debouncedSearch || hasActiveFilters
               ? "No invites match your search or filter criteria."
               : "No invite records found."
           }
@@ -504,6 +725,23 @@ const InviteTable: React.FC = () => {
                   label: "Survey Name",
                   value: detailLoader.data.surveyName,
                 },
+                ...(detailLoader.data.departmentName &&
+                detailLoader.data.departmentName !== "-"
+                  ? [
+                      {
+                        label: "Department Name",
+                        value: detailLoader.data.departmentName,
+                      },
+                    ]
+                  : []),
+                ...(detailLoader.data.status && detailLoader.data.status !== "-"
+                  ? [
+                      {
+                        label: "Status",
+                        value: detailLoader.data.status,
+                      },
+                    ]
+                  : []),
                 {
                   label: "First Invite sent on",
                   value: detailLoader.data.firstInviteSentOn,

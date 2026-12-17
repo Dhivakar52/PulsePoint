@@ -1,17 +1,22 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import type { DateRange } from "react-day-picker";
-import { format } from "date-fns";
+import { format, subDays, subMonths } from "date-fns";
 import {
+  AlertCircle,
   BarChart3,
   Calendar as CalendarIcon,
   CheckCircle2,
   Clock3,
   Gauge,
+  Loader2,
   Percent,
+  RefreshCw,
   Search,
   Ticket as TicketIcon,
 } from "lucide-react";
+import { isCancel } from "axios";
+import { toast } from "sonner";
 import { ShowHideColumns } from "@/common/Column";
 import { DataTable } from "@/common/Datatable";
 import { FilterGrid } from "@/common/FilterGrid";
@@ -31,18 +36,47 @@ import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-selec
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  computeDashboardMetrics,
-  DASHBOARD_SURVEY_OPTIONS,
+  EMPTY_DASHBOARD_METRICS,
+  mapDashboardDtoToMetrics,
   SURVEY_SERIES_COLORS,
   type DashboardDateRange,
   type SurveySummaryRow,
 } from "@/components/Dashboard/dashboardMetrics";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
+import { PULSEPOINT_ROLE_IDS } from "@/dataTypes/roles";
 import { cn } from "@/lib/utils";
+import {
+  fetchDashboardMaster,
+  fetchPulsePointDashboard,
+  fetchSurveyNames,
+  type PulsePointDashboardDto,
+  type PulsePointDropDownDto,
+} from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
-const getInitialDateRange = (): DashboardDateRange => ({
-  from: new Date(2026, 8, 10), // 10-09-2026
-  to: new Date(2026, 11, 10), // 10-12-2026
-});
+const getInitialDateRange = (): DashboardDateRange => {
+  const to = new Date();
+  return {
+    from: subMonths(to, 3),
+    to,
+  };
+};
+
+const mapSurveyDropdownOptions = (
+  items: PulsePointDropDownDto[] | null | undefined
+): MultiSelectOption[] =>
+  (items ?? [])
+    .filter(
+      (item) =>
+        item &&
+        typeof item.Id === "string" &&
+        item.Id.trim() !== "" &&
+        item.Id.trim() !== "0"
+    )
+    .map((item) => ({
+      value: item.Id.trim(),
+      label: String(item.Value ?? item.Id).trim(),
+    }));
 
 const NPS_CHART_CONFIG: ChartConfig = {
   promoters: { label: "Promoters", color: "#08805e" },
@@ -58,10 +92,29 @@ const TICKET_COMPARE_CONFIG: ChartConfig = {
 const TICKET_STATUS_CONFIG: ChartConfig = {
   closed: { label: "Closed", color: "#08805e" },
   inProgress: { label: "In Progress", color: "#047457" },
-  open: { label: "Open", color: "#f59e0b" },
+  completed: { label: "Completed", color: "#0ea5e9" },
+  reAssigned: { label: "ReAssigned", color: "#8b5cf6" },
+  reOpened: { label: "ReOpened", color: "#f59e0b" },
+  delayed: { label: "Delayed", color: "#ef4444" },
+  open: { label: "Completed / Reopened", color: "#f59e0b" },
 };
 
 export const DashboardView: React.FC = () => {
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const roleId = useAuthStore((state) => state.roleId);
+  const isGroupAdmin = roleId === PULSEPOINT_ROLE_IDS.GROUP_ADMIN;
+  const defaultTenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+
+  const [tenantOptions, setTenantOptions] = useState<
+    { id: string; name: string }[]
+  >([]);
+  const [draftTenantId, setDraftTenantId] = useState<number>(defaultTenantId);
+  const [appliedTenantId, setAppliedTenantId] = useState<number>(defaultTenantId);
+  const [isLoadingSurveys, setIsLoadingSurveys] = useState(false);
+
   const [draftRange, setDraftRange] = useState<DashboardDateRange>(
     getInitialDateRange
   );
@@ -69,45 +122,230 @@ export const DashboardView: React.FC = () => {
     getInitialDateRange
   );
 
-  const [draftSurveys, setDraftSurveys] = useState<string[]>(
-    DASHBOARD_SURVEY_OPTIONS
-  );
-  const [appliedSurveys, setAppliedSurveys] = useState<string[]>(
-    DASHBOARD_SURVEY_OPTIONS
-  );
+  const [surveyOptions, setSurveyOptions] = useState<MultiSelectOption[]>([]);
+  const [draftSurveys, setDraftSurveys] = useState<string[]>([]);
+  const [appliedSurveys, setAppliedSurveys] = useState<string[]>([]);
+
+  const [dashboardDto, setDashboardDto] =
+    useState<PulsePointDashboardDto | null>(null);
+  const [isLoadingMaster, setIsLoadingMaster] = useState(true);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [isDateOpen, setIsDateOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("summary");
   const [summaryColumnVisibility, setSummaryColumnVisibility] =
     useState<VisibilityState>({});
 
-  const surveyOptions: MultiSelectOption[] = useMemo(
-    () =>
-      DASHBOARD_SURVEY_OPTIONS.map((name) => ({
-        value: name,
-        label: name,
-      })),
+  const dashboardAbortRef = useRef<AbortController | null>(null);
+  const surveyAbortRef = useRef<AbortController | null>(null);
+
+  const loadDashboardData = useCallback(
+    async (
+      range: DashboardDateRange,
+      selectedSurveyIds: string[],
+      allOptionIds: string[],
+      targetTenantId: number
+    ) => {
+      if (allOptionIds.length > 0 && selectedSurveyIds.length === 0) {
+        dashboardAbortRef.current?.abort();
+        setDashboardDto(null);
+        setErrorMessage(null);
+        setIsLoadingDashboard(false);
+        return;
+      }
+
+      dashboardAbortRef.current?.abort();
+      const controller = new AbortController();
+      dashboardAbortRef.current = controller;
+
+      setIsLoadingDashboard(true);
+      setErrorMessage(null);
+
+      // MVC Dashboard sends all selected survey IDs comma-joined (`$("#SurveyID").val().join(',')`)
+      const effectiveIds =
+        selectedSurveyIds.length > 0 ? selectedSurveyIds : allOptionIds;
+      const surveyIdParam = effectiveIds.join(",");
+
+      try {
+        const data = await fetchPulsePointDashboard(
+          {
+            tenantId: targetTenantId,
+            startDate: format(range.from, "yyyy-MM-dd"),
+            endDate: format(range.to, "yyyy-MM-dd"),
+            surveyId: surveyIdParam,
+          },
+          controller.signal
+        );
+
+        if (controller.signal.aborted) return;
+        setDashboardDto(data);
+      } catch (error) {
+        if (isCancel(error) || controller.signal.aborted) return;
+        const msg =
+          error instanceof Error && error.message.trim()
+            ? error.message
+            : "Unable to load dashboard analytics.";
+        setErrorMessage(msg);
+        toast.error(msg);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingDashboard(false);
+        }
+      }
+    },
     []
   );
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoadingMaster(true);
+    setDraftTenantId(defaultTenantId);
+    setAppliedTenantId(defaultTenantId);
+
+    const initDashboard = async () => {
+      let optionIds: string[] = [];
+      let resolvedTenantId = defaultTenantId;
+      try {
+        const master = await fetchDashboardMaster(
+          defaultTenantId,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        const tenants = (master?.LoadTenant ?? [])
+          .filter(
+            (item) =>
+              item &&
+              typeof item.Id === "string" &&
+              item.Id.trim() !== "" &&
+              item.Id.trim() !== "0"
+          )
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: String(item.Value ?? item.Id).trim(),
+          }));
+        setTenantOptions(tenants);
+
+        if (
+          tenants.length > 0 &&
+          !tenants.some((t) => Number(t.id) === resolvedTenantId)
+        ) {
+          const firstTenant = Number(tenants[0].id);
+          if (Number.isInteger(firstTenant) && firstTenant > 0) {
+            resolvedTenantId = firstTenant;
+            setDraftTenantId(firstTenant);
+            setAppliedTenantId(firstTenant);
+          }
+        }
+
+        const options = mapSurveyDropdownOptions(master?.PatientDepartment);
+        optionIds = options.map((o) => o.value);
+        setSurveyOptions(options);
+        setDraftSurveys(optionIds);
+        setAppliedSurveys(optionIds);
+      } catch (error) {
+        if (isCancel(error) || controller.signal.aborted) return;
+        console.error("Failed to load dashboard master:", error);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingMaster(false);
+        }
+      }
+
+      if (!controller.signal.aborted) {
+        await loadDashboardData(
+          appliedRange,
+          optionIds,
+          optionIds,
+          resolvedTenantId
+        );
+      }
+    };
+
+    void initDashboard();
+
+    return () => {
+      controller.abort();
+      surveyAbortRef.current?.abort();
+      dashboardAbortRef.current?.abort();
+    };
+    // Run on mount or store tenant change only; subsequent searches use handleApplySearch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultTenantId]);
+
   const metrics = useMemo(
-    () => computeDashboardMetrics(appliedRange, appliedSurveys),
-    [appliedRange, appliedSurveys]
+    () =>
+      dashboardDto ? mapDashboardDtoToMetrics(dashboardDto) : EMPTY_DASHBOARD_METRICS,
+    [dashboardDto]
   );
+
+  const allSurveyIds = useMemo(
+    () => surveyOptions.map((o) => o.value),
+    [surveyOptions]
+  );
+
+  const handleTenantChange = async (nextTenantStr: string) => {
+    const nextTenantId = Number(nextTenantStr);
+    if (!Number.isInteger(nextTenantId) || nextTenantId <= 0) return;
+
+    setDraftTenantId(nextTenantId);
+    surveyAbortRef.current?.abort();
+    const controller = new AbortController();
+    surveyAbortRef.current = controller;
+    setIsLoadingSurveys(true);
+
+    try {
+      const rows = await fetchSurveyNames(nextTenantId, controller.signal);
+      if (controller.signal.aborted) return;
+      const nextOptions = mapSurveyDropdownOptions(rows);
+      const nextIds = nextOptions.map((o) => o.value);
+      setSurveyOptions(nextOptions);
+      setDraftSurveys(nextIds);
+    } catch (error) {
+      if (isCancel(error) || controller.signal.aborted) return;
+      console.error("Failed to fetch tenant surveys:", error);
+      toast.error("Unable to load surveys for selected tenant.");
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoadingSurveys(false);
+      }
+    }
+  };
 
   const handleApplySearch = () => {
     setAppliedRange(draftRange);
     setAppliedSurveys(draftSurveys);
+    setAppliedTenantId(draftTenantId);
+    if (allSurveyIds.length > 0 && draftSurveys.length === 0) {
+      toast.info("Select at least one survey to view analytics.");
+    }
+    void loadDashboardData(
+      draftRange,
+      draftSurveys,
+      allSurveyIds,
+      draftTenantId
+    );
   };
 
   const applyPresetRange = (days: number) => {
-    const to = new Date(2026, 11, 10);
-    const from = new Date(to);
-    from.setDate(to.getDate() - days);
-    setDraftRange({ from, to });
-    setAppliedRange({ from, to });
+    const to = new Date();
+    const from = subDays(to, days);
+    const nextRange = { from, to };
+    setDraftRange(nextRange);
+    setAppliedRange(nextRange);
+    setAppliedSurveys(draftSurveys);
+    setAppliedTenantId(draftTenantId);
     setIsDateOpen(false);
+    void loadDashboardData(
+      nextRange,
+      draftSurveys,
+      allSurveyIds,
+      draftTenantId
+    );
   };
+
+  const isLoading = isLoadingMaster || isLoadingDashboard;
 
   const rangeDisplayText = `${format(draftRange.from, "dd/MM/yyyy")} - ${format(
     draftRange.to,
@@ -244,7 +482,7 @@ export const DashboardView: React.FC = () => {
   const npsBarData: BarChartDatum[] = useMemo(
     () =>
       metrics.surveyNpsList.map((item) => ({
-        category: item.surveyName,
+        category: item.shortName,
         values: { nps: item.nps ?? 0 },
       })),
     [metrics.surveyNpsList]
@@ -253,14 +491,12 @@ export const DashboardView: React.FC = () => {
   // Tab 2 Charts Data
   const activeSurveySeries: BarChartSeries[] = useMemo(
     () =>
-      DASHBOARD_SURVEY_OPTIONS.filter((s) => appliedSurveys.includes(s)).map(
-        (surveyName, idx) => ({
-          key: surveyName,
-          label: surveyName,
-          color: SURVEY_SERIES_COLORS[idx % SURVEY_SERIES_COLORS.length],
-        })
-      ),
-    [appliedSurveys]
+      metrics.monthlySurveySeries.map((survey, idx) => ({
+        key: survey.key,
+        label: survey.label,
+        color: SURVEY_SERIES_COLORS[idx % SURVEY_SERIES_COLORS.length],
+      })),
+    [metrics.monthlySurveySeries]
   );
 
   const monthlyBarData: BarChartDatum[] = useMemo(
@@ -330,9 +566,16 @@ export const DashboardView: React.FC = () => {
             </div>
           </div>
 
-          {/* Filter Controls: 2-Column Filter Grid + Aligned Search */}
+          {/* Filter Controls: Date, optional Tenant (GroupAdmin), Survey Name + Aligned Search */}
           <div className="flex flex-col sm:flex-row sm:items-end gap-3 w-full xl:w-auto min-w-0">
-            <FilterGrid className="gap-3 w-full xl:w-[500px] 2xl:w-[540px] flex-1 min-w-0">
+            <FilterGrid
+              className={cn(
+                "gap-3 w-full flex-1 min-w-0",
+                isGroupAdmin && tenantOptions.length > 0
+                  ? "sm:grid-cols-3 xl:w-[680px] 2xl:w-[740px]"
+                  : "xl:w-[500px] 2xl:w-[540px]"
+              )}
+            >
               {/* Date Range */}
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -396,6 +639,31 @@ export const DashboardView: React.FC = () => {
               </Popover>
             </div>
 
+            {/* Tenant Selector (GroupAdmin RoleID === 1 only, matching MVC Dashboard.cshtml) */}
+            {isGroupAdmin && tenantOptions.length > 0 && (
+              <div>
+                <label
+                  htmlFor="dashboard-tenant-select"
+                  className="block text-[11px] font-semibold text-slate-600 mb-1"
+                >
+                  Tenant
+                </label>
+                <select
+                  id="dashboard-tenant-select"
+                  value={String(draftTenantId)}
+                  disabled={isLoadingMaster || isLoadingSurveys}
+                  onChange={(e) => void handleTenantChange(e.target.value)}
+                  className="w-full h-[38px] px-3 text-xs rounded-lg border border-slate-300 bg-white text-slate-800 hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#08805e]/20 focus:border-[#08805e] transition cursor-pointer disabled:opacity-60"
+                >
+                  {tenantOptions.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Survey Name MultiSelect */}
             <div>
               <label
@@ -409,7 +677,12 @@ export const DashboardView: React.FC = () => {
                 options={surveyOptions}
                 value={draftSurveys}
                 onChange={setDraftSurveys}
-                placeholder="Select surveys"
+                disabled={isLoadingMaster || isLoadingSurveys}
+                placeholder={
+                  isLoadingMaster || isLoadingSurveys
+                    ? "Loading surveys..."
+                    : "Select surveys"
+                }
                 searchPlaceholder="Search surveys"
                 selectAllLabel="Select all"
               />
@@ -420,17 +693,53 @@ export const DashboardView: React.FC = () => {
             <button
               type="button"
               onClick={handleApplySearch}
-              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#37a589] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
+              disabled={isLoading || isLoadingSurveys}
+              className="h-[38px] px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#37a589] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Search className="h-3.5 w-3.5" />
-              <span>Search</span>
+              {isLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Search className="h-3.5 w-3.5" />
+              )}
+              <span>{isLoading ? "Loading..." : "Search"}</span>
             </button>
           </div>
         </div>
       </section>
 
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center justify-between gap-3"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              void loadDashboardData(
+                appliedRange,
+                appliedSurveys,
+                allSurveyIds,
+                appliedTenantId
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition shrink-0"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
       {/* Shadcn Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className={cn("w-full transition-opacity", isLoading && "opacity-70")}
+      >
         <TabsList>
           <TabsTrigger value="summary">Survey Summary</TabsTrigger>
           <TabsTrigger value="response">Survey Response</TabsTrigger>
@@ -846,7 +1155,7 @@ export const DashboardView: React.FC = () => {
                 series={[
                   { key: "closed", label: "Closed", color: "#08805e" },
                   { key: "inProgress", label: "In Progress", color: "#047457" },
-                  { key: "open", label: "Open", color: "#f59e0b" },
+                  { key: "open", label: "Completed / Reopened", color: "#f59e0b" },
                 ]}
                 mode="stacked"
                 svgWidth={980}
@@ -859,7 +1168,7 @@ export const DashboardView: React.FC = () => {
                 items={[
                   { key: "closed", label: "Closed", color: "#08805e" },
                   { key: "inProgress", label: "In Progress", color: "#047457" },
-                  { key: "open", label: "Open", color: "#f59e0b" },
+                  { key: "open", label: "Completed / Reopened", color: "#f59e0b" },
                 ]}
               />
             </ChartContainer>

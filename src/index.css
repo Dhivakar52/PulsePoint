@@ -44,7 +44,7 @@ table:not(.rdp-month_grid) td {
   padding: 5px 10px !important;
 }
 
-table th {
+table:not(.rdp-month_grid) th {
   color: #ffff !important;
   background-color: #047457 !important;
 }

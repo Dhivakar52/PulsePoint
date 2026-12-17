@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -7,18 +8,19 @@ import {
   type MultiSelectOption,
 } from "@/components/ui/multi-select";
 import { toast } from "@/components/ui/sonner";
-import { MOCK_ENTITIES_DEPARTMENTS } from "@/mocks/adminMaster.mock";
 import type { SurveyResponseRecord } from "@/mocks/surveyResponse.mock";
 import {
-  DEFAULT_TICKET_ASSIGNEES,
   DEFAULT_TICKET_PRIORITY,
-  TICKET_CATEGORY_MASTER,
   TICKET_PRIORITY_OPTIONS,
   type TicketCategoryConfig,
   type TicketPriority,
 } from "@/mocks/ticket.mock";
 import { formatToISO, parseDate, parseDayTimestamp } from "@/lib/utils";
-import { fetchTenants, fetchUsers, parseApiResponse } from "@/services/servicesApi";
+import {
+  fetchPatientStatusMaster,
+  fetchUserEmailById,
+  savePatientTicket,
+} from "@/services/servicesApi";
 import { useAuthStore } from "@/store/useAuthStore";
 
 export interface TenantOption {
@@ -32,10 +34,15 @@ export interface AssigneeOption {
   email?: string;
 }
 
+export interface PriorityOption {
+  id: string;
+  name: string;
+}
+
 export interface CategoryTicketFormValues {
   assignedTo: string;
   email: string;
-  priority: TicketPriority;
+  priority: string;
   deadLine: string;
   ticketDescription: string;
 }
@@ -56,6 +63,7 @@ export interface TopLevelTicketErrors {
 }
 
 export interface SubmittedCategoryTicketItem {
+  ticketId: number;
   categoryId: string;
   categoryName: string;
   assignedToId: string;
@@ -74,6 +82,7 @@ export interface CreateTicketSubmitPayload {
   surveyResponseInviteId?: string;
   patientName?: string;
   surveyName?: string;
+  createdTicketIds: number[];
   selectedCategoryIds: string[];
   categories: SubmittedCategoryTicketItem[];
 }
@@ -94,41 +103,29 @@ const getDefaultDeadlineISO = (daysAhead = 2): string => {
 };
 
 const createInitialCategoryForm = (
-  defaultDeadline: string
+  defaultDeadline: string,
+  defaultPriority = "9"
 ): CategoryTicketFormValues => ({
   assignedTo: "",
   email: "",
-  priority: DEFAULT_TICKET_PRIORITY,
+  priority: defaultPriority,
   deadLine: defaultDeadline,
   ticketDescription: "",
 });
 
-const getFallbackTenants = (): TenantOption[] => {
-  const baseTenants: TenantOption[] = [
-    { id: "srm-president-office", name: "SRM President Office" },
-    { id: "srm-gh", name: "SRM GH" },
-    { id: "srm-global-hospital", name: "SRM Global Hospital" },
-    { id: "srm-ap", name: "SRM AP" },
-    { id: "slice-of-life", name: "Slice of Life" },
-  ];
-  const seen = new Set(baseTenants.map((t) => t.name.toLowerCase()));
+const DEFAULT_FALLBACK_TENANTS: TenantOption[] = [
+  { id: "1", name: "SRM President Office" },
+  { id: "2", name: "SRM GH" },
+  { id: "3", name: "SRM Global Hospital" },
+  { id: "4", name: "SRM AP" },
+  { id: "5", name: "Slice of Life" },
+];
 
-  MOCK_ENTITIES_DEPARTMENTS.forEach((item) => {
-    const name = item.entity.trim();
-    if (name && !seen.has(name.toLowerCase())) {
-      seen.add(name.toLowerCase());
-      baseTenants.push({ id: item.id, name });
-    }
-  });
-
-  return baseTenants;
-};
-
-const getFallbackAssignees = (): AssigneeOption[] =>
-  DEFAULT_TICKET_ASSIGNEES.map((name) => ({
-    id: name,
-    name,
-  }));
+const DEFAULT_FALLBACK_PRIORITIES: PriorityOption[] = [
+  { id: "9", name: "Medium" },
+  { id: "10", name: "High" },
+  { id: "11", name: "Low" },
+];
 
 export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
   isOpen,
@@ -140,14 +137,18 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
   const authToken = useAuthStore((state) => state.authToken);
   const authUserId = useAuthStore((state) => state.userId);
 
-  const [tenants, setTenants] = useState<TenantOption[]>(() =>
-    getFallbackTenants()
-  );
+  const [tenants, setTenants] = useState<TenantOption[]>(DEFAULT_FALLBACK_TENANTS);
   const tenantsRef = useRef<TenantOption[]>(tenants);
   tenantsRef.current = tenants;
-  const [assignees, setAssignees] = useState<AssigneeOption[]>(() =>
-    getFallbackAssignees()
+  const [assignees, setAssignees] = useState<AssigneeOption[]>([]);
+  const [priorities, setPriorities] = useState<PriorityOption[]>(
+    DEFAULT_FALLBACK_PRIORITIES
   );
+  const [categoryMaster, setCategoryMaster] = useState<TicketCategoryConfig[]>(
+    []
+  );
+  const [isLoadingMaster, setIsLoadingMaster] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [uhid, setUhid] = useState("");
   const [billNo, setBillNo] = useState("");
@@ -181,22 +182,31 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     };
   }, [todayISO]);
 
+  const isUhidRequired = Boolean(surveyResponse?.uhidNo?.trim());
   const isBillNoRequired = Boolean(surveyResponse?.billNo?.trim());
+  const defaultPriorityId = useMemo(
+    () =>
+      priorities.find((p) => p.name.toLowerCase() === "medium")?.id ??
+      priorities[0]?.id ??
+      "9",
+    [priorities]
+  );
 
   const resetFormState = useCallback(
     (response: SurveyResponseRecord | null, availableTenants: TenantOption[]) => {
       setUhid(response?.uhidNo?.trim() ?? "");
       setBillNo(response?.billNo?.trim() ?? "");
 
-      const matchedAuthTenant =
-        authTenantId != null
-          ? availableTenants.find((t) => Number(t.id) === Number(authTenantId))
+      const targetTenantId = response?.tenantId ?? authTenantId;
+      const matchedTenant =
+        targetTenantId != null
+          ? availableTenants.find((t) => Number(t.id) === Number(targetTenantId))
           : undefined;
       const defaultGhTenant = availableTenants.find(
         (t) => t.name.toLowerCase() === "srm gh"
       );
       setTenantId(
-        matchedAuthTenant?.id ?? defaultGhTenant?.id ?? availableTenants[0]?.id ?? ""
+        matchedTenant?.id ?? defaultGhTenant?.id ?? availableTenants[0]?.id ?? ""
       );
 
       setSelectedCategoryIds([]);
@@ -220,84 +230,88 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     resetFormState(surveyResponse, tenantsRef.current);
   }, [isOpen, surveyResponse, resetFormState]);
 
-  // Load Tenant and User master data from existing services when using an active API session
+  // Load Tenant, Category, Priority, and Assignee master data from /Survey/PatientStatus
   useEffect(() => {
-    if (!isOpen) return;
-    if (!authToken || authToken === "temp-dev-admin-token" || authUserId == null) {
+    if (!isOpen || !authToken || authToken === "temp-dev-admin-token") {
       return;
     }
-    let cancelled = false;
+    const effectiveTenantId =
+      Number(tenantId) > 0
+        ? Number(tenantId)
+        : (surveyResponse?.tenantId ?? authTenantId ?? 1);
+    const controller = new AbortController();
+    setIsLoadingMaster(true);
 
     const loadMasterData = async () => {
-      const [tenantsRes, usersRes] = await Promise.allSettled([
-        fetchTenants({ pageNo: 1, recordCount: 100 }),
-        fetchUsers({ userActive: true, pageNo: 1, recordCount: 100 }),
-      ]);
-      if (cancelled) return;
+      try {
+        const master = await fetchPatientStatusMaster(
+          {
+            tenantId: effectiveTenantId,
+            userflag: 1,
+            ticketCatId: 0,
+            recordType: 1,
+            referenceId: 0,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
 
-      if (tenantsRes.status === "fulfilled") {
-        const parsedTenants = parseApiResponse<Record<string, unknown>>(
-          tenantsRes.value
-        )
-          .map((item) => {
-            const idVal =
-              item.TenantID ?? item.tenantID ?? item.tenantId ?? item.id ?? item.ID;
-            const nameVal = String(
-              item.TenantName ?? item.tenantName ?? item.name ?? item.Name ?? ""
-            ).trim();
-            return {
-              id: idVal != null ? String(idVal) : "",
-              name: nameVal,
-            };
-          })
-          .filter((item) => item.id !== "" && item.name !== "");
-
+        const parsedTenants = (master.LoadTenants ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: item.Value.trim(),
+          }));
         if (parsedTenants.length > 0) {
           setTenants(parsedTenants);
-          setTenantId((prev) => {
-            if (prev && parsedTenants.some((t) => t.id === prev)) return prev;
-            const matchedAuth =
-              authTenantId != null
-                ? parsedTenants.find((t) => Number(t.id) === Number(authTenantId))
-                : undefined;
-            const defaultGh = parsedTenants.find(
-              (t) => t.name.toLowerCase() === "srm gh"
-            );
-            return matchedAuth?.id ?? defaultGh?.id ?? parsedTenants[0].id;
-          });
         }
-      }
 
-      if (usersRes.status === "fulfilled") {
-        const parsedUsers = parseApiResponse<Record<string, unknown>>(usersRes.value)
-          .map((item) => {
-            const idVal = item.UserID ?? item.userID ?? item.userId ?? item.id;
-            const fullName = `${String(item.FirstName ?? "").trim()} ${String(
-              item.LastName ?? ""
-            ).trim()}`.trim();
-            const userName = String(
-              item.UserName ?? item.userName ?? item.FullName ?? fullName ?? ""
-            ).trim();
-            const email = String(item.Email ?? item.email ?? "").trim();
-            return {
-              id: idVal != null ? String(idVal) : userName,
-              name: userName,
-              email,
-            };
-          })
-          .filter((item) => item.id !== "" && item.name !== "");
+        const parsedUsers = (master.Users ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: item.Value.trim(),
+          }));
+        setAssignees(parsedUsers);
 
-        if (parsedUsers.length > 0) {
-          setAssignees(parsedUsers);
+        const parsedPriorities = (master.PatientPriority ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: item.Value.trim(),
+          }));
+        if (parsedPriorities.length > 0) {
+          setPriorities(parsedPriorities);
+        }
+
+        const parsedCategories: TicketCategoryConfig[] = (
+          master.TicketCategory ?? []
+        )
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: item.Value.trim(),
+            showEmail: true,
+            emailRequired: false,
+          }));
+        if (parsedCategories.length > 0) {
+          setCategoryMaster(parsedCategories);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error("Failed to load ticket master data:", error);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingMaster(false);
         }
       }
     };
 
     void loadMasterData();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [isOpen, authTenantId, authToken, authUserId]);
+  }, [isOpen, tenantId, surveyResponse?.tenantId, authTenantId, authToken]);
 
   const tenantOptions: MultiSelectOption[] = useMemo(
     () =>
@@ -310,18 +324,18 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
 
   const categoryOptions: MultiSelectOption[] = useMemo(
     () =>
-      TICKET_CATEGORY_MASTER.map((cat) => ({
+      categoryMaster.map((cat) => ({
         value: cat.id,
         label: cat.name,
       })),
-    []
+    [categoryMaster]
   );
 
   // Preserve master configuration order regardless of selection order
   const selectedCategories: TicketCategoryConfig[] = useMemo(() => {
     const selectedSet = new Set(selectedCategoryIds);
-    return TICKET_CATEGORY_MASTER.filter((cat) => selectedSet.has(cat.id));
-  }, [selectedCategoryIds]);
+    return categoryMaster.filter((cat) => selectedSet.has(cat.id));
+  }, [selectedCategoryIds, categoryMaster]);
 
   const handleCategoriesChange = (nextIds: string[]) => {
     const deduped = Array.from(new Set(nextIds));
@@ -333,7 +347,10 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
       let changed = false;
       deduped.forEach((catId) => {
         if (!next[catId]) {
-          next[catId] = createInitialCategoryForm(defaultDeadlineISO);
+          next[catId] = createInitialCategoryForm(
+            defaultDeadlineISO,
+            defaultPriorityId
+          );
           changed = true;
         }
       });
@@ -358,7 +375,8 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
   };
 
   const getCategoryForm = (catId: string): CategoryTicketFormValues =>
-    categoryForms[catId] ?? createInitialCategoryForm(defaultDeadlineISO);
+    categoryForms[catId] ??
+    createInitialCategoryForm(defaultDeadlineISO, defaultPriorityId);
 
   const updateCategoryField = <K extends keyof CategoryTicketFormValues>(
     catId: string,
@@ -368,7 +386,8 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     setCategoryForms((prev) => ({
       ...prev,
       [catId]: {
-        ...(prev[catId] ?? createInitialCategoryForm(defaultDeadlineISO)),
+        ...(prev[catId] ??
+          createInitialCategoryForm(defaultDeadlineISO, defaultPriorityId)),
         [field]: value,
       },
     }));
@@ -385,13 +404,33 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     });
   };
 
+  const handleAssigneeChange = async (catId: string, assignedUserId: string) => {
+    updateCategoryField(catId, "assignedTo", assignedUserId);
+    const numericId = Number(assignedUserId);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      updateCategoryField(catId, "email", "");
+      return;
+    }
+
+    try {
+      const resolvedEmail = await fetchUserEmailById(numericId);
+      if (resolvedEmail) {
+        updateCategoryField(catId, "email", resolvedEmail);
+      }
+    } catch (error) {
+      console.warn("Unable to load assignee email:", error);
+    }
+  };
+
   const handleClosePanel = () => {
+    if (isSubmitting) return;
     resetFormState(surveyResponse, tenants);
     onClose();
   };
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (isSubmitting) return;
 
     const nextTopErrors: TopLevelTicketErrors = {};
     const nextCategoryErrors: Record<string, CategoryTicketFieldErrors> = {};
@@ -403,7 +442,7 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
       }
     };
 
-    if (!uhid.trim()) {
+    if (isUhidRequired && !uhid.trim()) {
       nextTopErrors.uhid = "UHID is required.";
       recordInvalid("uhid");
     }
@@ -491,38 +530,118 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
     }
 
     const selectedTenant = tenants.find((t) => t.id === tenantId);
+    const parsedUhid = Number(uhid.trim());
+    const parsedInviteId = Number(surveyResponse?.inviteId);
+    const numericTenantId = Number(tenantId);
 
-    const payload: CreateTicketSubmitPayload = {
-      uhid: uhid.trim(),
-      billNo: billNo.trim(),
-      tenantId,
-      tenantName: selectedTenant?.name ?? tenantId,
-      surveyResponseInviteId: surveyResponse?.inviteId,
-      patientName: surveyResponse?.patientName,
-      surveyName: surveyResponse?.surveyName,
-      selectedCategoryIds: selectedCategories.map((c) => c.id),
-      categories: selectedCategories.map((cat) => {
+    setIsSubmitting(true);
+    try {
+      const createdTicketsByCategory = new Map<string, number>();
+      const createdTicketIds: number[] = [];
+
+      for (const cat of selectedCategories) {
         const form = getCategoryForm(cat.id);
-        const assignee = assignees.find((a) => a.id === form.assignedTo);
-        return {
-          categoryId: cat.id,
-          categoryName: cat.name,
-          assignedToId: form.assignedTo,
-          assignedToName: assignee?.name ?? form.assignedTo,
-          ...(cat.showEmail ? { email: form.email.trim() } : {}),
-          priority: form.priority,
-          deadLine: form.deadLine,
-          ticketDescription: form.ticketDescription.trim(),
-        };
-      }),
-    };
+        const ticketId = await savePatientTicket({
+          PatientInviteID: Number.isFinite(parsedInviteId)
+            ? parsedInviteId
+            : -1,
+          SurveyResponseID: surveyResponse?.surveyResponseDataId,
+          PatientSurveyID: surveyResponse?.patientSurveyId,
+          SurveyID: surveyResponse?.surveySparrowId,
+          UHID: Number.isFinite(parsedUhid) && parsedUhid > 0 ? parsedUhid : null,
+          BillNo: billNo.trim() || null,
+          TenantID:
+            Number.isInteger(numericTenantId) && numericTenantId > 0
+              ? numericTenantId
+              : (surveyResponse?.tenantId ?? authTenantId ?? 1),
+          TicketCategoryID: Number(cat.id),
+          AssignedTo: Number(form.assignedTo),
+          EmailID: form.email.trim(),
+          PriorityID: Number(form.priority),
+          DeadlineDate: form.deadLine,
+          TicketDesc: form.ticketDescription.trim(),
+          StatusID: 1,
+          RecordType: 1,
+          CreatedBy: authUserId ?? undefined,
+          AssignedBy: authUserId ?? undefined,
+        });
 
-    onSubmitted?.(payload);
-    toast.success(
-      `Created ${payload.categories.length} ticket${payload.categories.length > 1 ? "s" : ""} for ${surveyResponse?.patientName || payload.uhid}.`
-    );
-    resetFormState(surveyResponse, tenants);
-    onClose();
+        if (ticketId === -4) {
+          throw new Error(`Deadline exceeds the maximum allowed date for ${cat.name}.`);
+        }
+        if (ticketId === -2) {
+          throw new Error("Tickets can be reassigned a maximum of two times.");
+        }
+        if (ticketId === -3) {
+          throw new Error("A ticket cannot be reassigned to the same user.");
+        }
+        if (ticketId === -5) {
+          throw new Error("A ticket cannot be reopened to the different user.");
+        }
+        if (ticketId <= 0) {
+          throw new Error(`Failed to save ticket for ${cat.name}.`);
+        }
+
+        createdTicketsByCategory.set(cat.id, ticketId);
+        createdTicketIds.push(ticketId);
+      }
+
+      const payload: CreateTicketSubmitPayload = {
+        uhid: uhid.trim(),
+        billNo: billNo.trim(),
+        tenantId,
+        tenantName: selectedTenant?.name ?? tenantId,
+        surveyResponseInviteId: surveyResponse?.inviteId,
+        patientName: surveyResponse?.patientName,
+        surveyName: surveyResponse?.surveyName,
+        createdTicketIds,
+        selectedCategoryIds: selectedCategories.map((c) => c.id),
+        categories: selectedCategories.map((cat) => {
+          const form = getCategoryForm(cat.id);
+          const assignee = assignees.find((a) => a.id === form.assignedTo);
+          const priorityObj = priorities.find((p) => p.id === form.priority);
+          const priorityLabel = (priorityObj?.name ??
+            DEFAULT_TICKET_PRIORITY) as TicketPriority;
+          return {
+            ticketId: createdTicketsByCategory.get(cat.id) ?? 0,
+            categoryId: cat.id,
+            categoryName: cat.name,
+            assignedToId: form.assignedTo,
+            assignedToName: assignee?.name ?? form.assignedTo,
+            ...(cat.showEmail ? { email: form.email.trim() } : {}),
+            priority: TICKET_PRIORITY_OPTIONS.includes(priorityLabel)
+              ? priorityLabel
+              : DEFAULT_TICKET_PRIORITY,
+            deadLine: form.deadLine,
+            ticketDescription: form.ticketDescription.trim(),
+          };
+        }),
+      };
+
+      const targetLabel =
+        surveyResponse?.patientName && surveyResponse.patientName !== "-"
+          ? surveyResponse.patientName
+          : payload.uhid || "survey response";
+      const ticketSummary =
+        createdTicketIds.length === 1
+          ? `Ticket #${createdTicketIds[0]}`
+          : `${payload.categories.length} tickets (${createdTicketIds.map((id) => `#${id}`).join(", ")})`;
+
+      onSubmitted?.(payload);
+      toast.success(`${ticketSummary} created successfully for ${targetLabel}.`, {
+        duration: 4500,
+      });
+      resetFormState(surveyResponse, tenants);
+      onClose();
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Ticket submission failed. Please try again.";
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -538,16 +657,19 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
           <button
             type="button"
             onClick={handleClosePanel}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition cursor-pointer"
+            disabled={isSubmitting}
+            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition cursor-pointer disabled:opacity-60"
           >
             Close
           </button>
           <button
             type="button"
-            onClick={() => handleSubmit()}
-            className="px-4 py-2 text-xs font-semibold text-white rounded-md bg-[#047457] hover:bg-[#364fc7] transition cursor-pointer shadow-xs"
+            onClick={() => void handleSubmit()}
+            disabled={isSubmitting || isLoadingMaster}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-md bg-[#047457] hover:bg-[#364fc7] transition cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Submit
+            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{isSubmitting ? "Submitting..." : "Submit"}</span>
           </button>
         </div>
       }
@@ -701,7 +823,7 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                         id={`ticket-${category.id}-assigned-to`}
                         value={formValues.assignedTo}
                         onChange={(e) =>
-                          updateCategoryField(category.id, "assignedTo", e.target.value)
+                          void handleAssigneeChange(category.id, e.target.value)
                         }
                         className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${errs.assignedTo
                           ? "border-rose-500 focus:border-rose-500 focus:ring-rose-500/20"
@@ -773,7 +895,7 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                         updateCategoryField(
                           category.id,
                           "priority",
-                          e.target.value as TicketPriority
+                          e.target.value
                         )
                       }
                       className={`w-full text-xs py-2 px-3 rounded-lg border bg-white text-slate-800 focus:outline-none focus:ring-2 transition ${errs.priority
@@ -781,9 +903,9 @@ export const CreateTicketPanel: React.FC<CreateTicketPanelProps> = ({
                         : "border-slate-300 focus:border-[#047457] focus:ring-[#047457]/20"
                         }`}
                     >
-                      {TICKET_PRIORITY_OPTIONS.map((priority) => (
-                        <option key={priority} value={priority}>
-                          {priority}
+                      {priorities.map((priority) => (
+                        <option key={priority.id} value={priority.id}>
+                          {priority.name}
                         </option>
                       ))}
                     </select>

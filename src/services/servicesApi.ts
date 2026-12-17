@@ -323,6 +323,1348 @@ export interface ValidateOtpResponse extends LoginResponse {
 
 export type OtpLoginResponse = ValidateOtpResponse;
 
+export interface PulsePointTokenRequest {
+    username: string;
+    password: string;
+    isEncrypted?: boolean;
+}
+
+export interface PulsePointTokenResponse {
+    access_token?: string;
+    token_type?: string;
+    expires_in?: number;
+    refresh_token?: string;
+    ExpiredDateTime?: string;
+    error?: string;
+    error_description?: string;
+    [key: string]: unknown;
+}
+
+export interface PulsePointScreenDto {
+    ScreenID?: number;
+    ScreenName?: string;
+    ScreenPath?: string;
+    ScreenShortName?: string;
+    ScreenIcon?: string;
+}
+
+export interface PulsePointModuleDto {
+    ModuleID?: number;
+    ModuleName?: string;
+    ModuleLogo?: string;
+    Screens?: PulsePointScreenDto[];
+}
+
+export interface PulsePointLoginDto {
+    FirstName?: string | null;
+    LastName?: string | null;
+    UserID?: number | null;
+    RoleID?: number | null;
+    IsValid?: number | null;
+    Email?: string | null;
+    RecordType?: number;
+    TenantID?: number | null;
+    TenantPath?: string | null;
+    TenantName?: string | null;
+    RoleName?: string | null;
+    Module?: PulsePointModuleDto[] | null;
+    [key: string]: unknown;
+}
+
+export interface PulsePointLoginResult {
+    tokenResponse: PulsePointTokenResponse;
+    user: PulsePointLoginDto;
+}
+
+export const fetchPulsePointToken = async (
+    email: string,
+    password: string
+): Promise<PulsePointTokenResponse> => {
+    const payload: PulsePointTokenRequest = {
+        username: email.trim(),
+        password,
+        isEncrypted: false,
+    };
+
+    const response = await axiosInstance.post<PulsePointTokenResponse>(
+        '/Token',
+        payload
+    );
+
+    return response.data;
+};
+
+export const fetchPulsePointRoleInfo = async (
+    email: string,
+    password: string,
+    accessToken?: string
+): Promise<PulsePointLoginDto[]> => {
+    const response = await axiosInstance.get<PulsePointLoginDto[] | string>(
+        '/User/FetchRoleInfo',
+        {
+            params: {
+                email: email.trim(),
+                password,
+            },
+            headers: accessToken
+                ? { Authorization: `Bearer ${accessToken.trim()}` }
+                : undefined,
+        }
+    );
+
+    return parseApiResponse<PulsePointLoginDto>(response.data);
+};
+
+export const checkTokenValidity = async (): Promise<boolean> => {
+    const response = await axiosInstance.get<string>('/IsValidToken');
+    return String(response.data ?? '').trim().toLowerCase() === 'valid token';
+};
+
+export interface PulsePointDropDownDto {
+    Id: string;
+    Value: string;
+}
+
+export interface DashboardCardDto {
+    Status: string;
+    NoOfTickets: string;
+}
+
+export interface DashboardCategoryWiseTicketDto {
+    TicketCategoryID?: string | null;
+    LookupValue?: string | null;
+    ActionCreated?: string | null;
+    ActionClosed?: string | null;
+    ActionInProgress?: string | null;
+    ActionCompleted?: string | null;
+    ActionReAssigned?: string | null;
+    ActionReOpened?: string | null;
+    ActionDelayed?: string | null;
+}
+
+export interface DashboardNpsHistoryDto {
+    SurveySparrowID?: string | null;
+    SurveyName?: string | null;
+    TimePeriod?: string | null;
+    NPS?: number | null;
+}
+
+export interface DashboardSurveyWiseTicketDto {
+    SurveyName?: string | null;
+    SurveyShortName?: string | null;
+    ActionGenerated?: string | null;
+    ActionClosed?: string | null;
+}
+
+export interface DashboardTimeFrameDto {
+    TimePeriod?: string | null;
+    TotalInvoice?: string | null;
+    SurveyCompleted?: string | null;
+    SurveyPartial?: string | null;
+    TotalSurveys?: string | null;
+    TotalSurveysWithoutStarted?: string | null;
+    ActionCreated?: string | null;
+    ActionClosed?: string | null;
+    ActionInProgress?: string | null;
+    ActionDelayed?: string | null;
+    NPS_Score?: string | null;
+}
+
+export interface DashboardSurveyWiseNpsRatingDto {
+    SurveySparrowID?: string | null;
+    SurveyName?: string | null;
+    NPS_Score?: string | null;
+    SurveyShortName?: string | null;
+}
+
+export interface DashboardMonthWiseResponseDto {
+    MonthYear?: string | null;
+    NoOfResponse?: string | null;
+    SurveyName?: string | null;
+    SurveySparrowID?: string | null;
+}
+
+export interface DashboardNpsRatingDto {
+    Promoters?: string | null;
+    Detractors?: string | null;
+    Passives?: string | null;
+    PromotersPercentage?: string | null;
+    DetractorsPercentage?: string | null;
+    PassivesPercentage?: string | null;
+}
+
+export interface PulsePointDashboardDto extends DashboardNpsRatingDto {
+    ActionGenerated?: string | null;
+    ActionClosed?: string | null;
+    ActionInProgress?: string | null;
+    ActionCompleted?: string | null;
+    ActionReAssigned?: string | null;
+    ActionReOpened?: string | null;
+    ActionDelayed?: string | null;
+    Cards?: DashboardCardDto[] | null;
+    SurveyCompleted?: string | null;
+    SurveyPartial?: string | null;
+    SurveyStarted?: string | null;
+    SurveyCompletionRate?: string | null;
+    SurveyWiseTicket?: DashboardSurveyWiseTicketDto[] | null;
+    TimeFrames?: DashboardTimeFrameDto[] | null;
+    MonthWiseResponse?: DashboardMonthWiseResponseDto[] | null;
+    NPSHistoryScore?: DashboardNpsHistoryDto[] | null;
+    NSPRating?: DashboardNpsRatingDto[] | null;
+    SurveyID?: string | null;
+    TenantID?: number;
+    PatientDepartment?: PulsePointDropDownDto[] | null;
+    LoadTenant?: PulsePointDropDownDto[] | null;
+    SurveyWiseNPSRating?: DashboardSurveyWiseNpsRatingDto[] | null;
+    CategoryWiseTicket?: DashboardCategoryWiseTicketDto[] | null;
+}
+
+export interface FetchPulsePointDashboardParams {
+    tenantId: number;
+    startDate: string;
+    endDate: string;
+    surveyId?: string;
+}
+
+export interface SurveyResponseApiRecord {
+    TotalRowCount?: number;
+    PatientInviteID?: number | null;
+    SurveyResponseDataID?: number | null;
+    SurveySparrowID?: number | null;
+    SurveyName?: string | null;
+    PatientSurveyID?: number | null;
+    NSPRating?: string | number | null;
+    CompletedTime?: string | null;
+    State?: string | null;
+    StateID?: number | null;
+    StartTime?: string | null;
+    SubmittedTime?: string | null;
+    SurveyStartedTime?: string | null;
+    BillNo?: string | number | null;
+    PatientName?: string | null;
+    UHID?: string | number | null;
+    Email?: string | null;
+    PhoneNumber?: string | null;
+    GlobalUHID?: string | number | null;
+    IPNo?: string | number | null;
+    PatientTicketID?: number | null;
+    StatusID?: number | null;
+    DepartmentName?: string | null;
+    AgeGender?: string | null;
+    InvoiceDate?: string | null;
+    DoctorName?: string | null;
+    InvoiceType?: string | null;
+    VisitType?: string | null;
+    TicketStatus?: string | null;
+    Active?: boolean;
+    Status?: string | null;
+    IsReviewed?: boolean;
+    Reviewed?: string | null;
+    LocID?: string | null;
+    QRLocation?: string | null;
+    Caution?: string | null;
+    SurveyShortName?: string | null;
+    IsIgnoreTicket?: boolean;
+    IgnoreTicket?: string | null;
+    IsTicketCreation?: boolean;
+    TicketCreation?: string | null;
+    TenantID?: number | null;
+    CSATAverage?: string | number | null;
+    L1Reason?: string | null;
+    L2Reason?: string | null;
+    Verbatim?: string | null;
+    [key: string]: unknown;
+}
+
+export interface FetchSurveyResponseListParams {
+    tenantId: number;
+    searchText?: string;
+    surveyResponseID?: number;
+    patientInviteID?: number;
+    patientTicketID?: number;
+    patientName?: string;
+    uhid?: number;
+    billNo?: string;
+    surveyId?: string;
+    startDate?: string;
+    endDate?: string;
+    statusId?: string;
+    surveyStatus?: string;
+    reviewStatus?: boolean;
+    locId?: string;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface SurveyQuestionAnswerDto {
+    question?: string | null;
+    answer?: unknown;
+    question_id?: string | null;
+    skipped?: string | boolean | null;
+    step?: string | null;
+    detailed_answer?: unknown;
+    rating_scale?: string | null;
+    yes?: string | null;
+    no?: string | null;
+    [key: string]: unknown;
+}
+
+export interface FetchSurveyResponseDataResponse {
+    data?: {
+        state?: string | null;
+        answers?: SurveyQuestionAnswerDto[] | null;
+    } | null;
+}
+
+export interface PatientStatusMasterDto {
+    PatientStatus?: PulsePointDropDownDto[] | null;
+    Users?: PulsePointDropDownDto[] | null;
+    PatientPriority?: PulsePointDropDownDto[] | null;
+    PatientDepartment?: PulsePointDropDownDto[] | null;
+    TicketCategory?: PulsePointDropDownDto[] | null;
+    QRLocation?: PulsePointDropDownDto[] | null;
+    LoadTenants?: PulsePointDropDownDto[] | null;
+    [key: string]: unknown;
+}
+
+export interface SavePatientTicketPayload {
+    PatientTicketID?: number;
+    PatientInviteID?: number;
+    SurveyResponseID?: number;
+    PatientSurveyID?: number;
+    SurveyID?: number;
+    UHID?: number | null;
+    BillNo?: string | null;
+    TenantID?: number;
+    TicketCategoryID: number;
+    AssignedTo: number;
+    EmailID?: string;
+    PriorityID: number;
+    DeadlineDate: string;
+    TicketDesc: string;
+    Comments?: string;
+    StatusID?: number;
+    RecordType: number;
+    CreatedBy?: number;
+    AssignedBy?: number;
+    UpdatedBy?: number;
+}
+
+export interface TicketApiRecord {
+    TotalRowCount?: number;
+    PatientTicketID?: number | null;
+    PatientInviteID?: number | null;
+    PatientSurveyID?: number | null;
+    BillNo?: string | null;
+    UHID?: number | string | null;
+    GlobalUHID?: number | string | null;
+    PatientName?: string | null;
+    Email?: string | null;
+    EmailID?: string | null;
+    PhoneNumber?: string | null;
+    PhoneNo?: string | null;
+    VisitNo?: number | string | null;
+    TicketCreatedAt?: string | null;
+    RaisedOn?: string | null;
+    Deadline?: string | null;
+    AssignedDeadline?: string | null;
+    MaxDeadline?: string | null;
+    AssignedTo?: number | null;
+    AssignedName?: string | null;
+    StatusID?: number | null;
+    TicketStatus?: string | null;
+    PriorityID?: number | null;
+    Priority?: string | null;
+    TicketCategoryID?: number | null;
+    TicketCategory?: string | null;
+    SurveySparrowID?: number | null;
+    SurveyName?: string | null;
+    TicketDesc?: string | null;
+    Comments?: string | null;
+    Active?: boolean;
+    Status?: string | null;
+    NPSRating?: string | number | null;
+    IsDelayed?: number | boolean | null;
+    IsIgnoreTicket?: boolean;
+    IgnoreTicket?: string | null;
+    TenantID?: number | null;
+    IsAdminUser?: number | null;
+    [key: string]: unknown;
+}
+
+export interface FetchTicketListParams {
+    tenantId: number;
+    searchText?: string;
+    patientTicketID?: number;
+    patientName?: string;
+    uhid?: number;
+    billNo?: string;
+    surveyId?: number;
+    assignedTo?: number;
+    startDate?: string;
+    endDate?: string;
+    statusId?: string;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface FetchOthersTicketsParams {
+    userId: number;
+    searchText?: string;
+    patientTicketID?: number;
+    patientName?: string;
+    uhid?: number;
+    billNo?: string;
+    surveyId?: number;
+    assignedTo?: string;
+    startDate?: string;
+    endDate?: string;
+    statusId?: string;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface TicketStatusHistoryApiRecord {
+    TotalRowCount?: number;
+    PatientTicketID?: number | null;
+    PatientInviteID?: number | null;
+    StatusUpdatedAt?: string | null;
+    TicketCreatedAt?: string | null;
+    UpdatedAt?: string | null;
+    Deadline?: string | null;
+    AssignedTo?: number | null;
+    AssignedName?: string | null;
+    UpdatedByID?: number | null;
+    UpdatedBy?: string | null;
+    StatusID?: number | null;
+    PatientStatus?: string | null;
+    Comments?: string | null;
+    Active?: boolean;
+    [key: string]: unknown;
+}
+
+export interface SurveyConfigApiRecord {
+    TotalRowCount?: number;
+    SurveyID?: number | null;
+    SurveySparrowID?: number | string | null;
+    TenantID?: number | null;
+    TenantName?: string | null;
+    SurveyName?: string | null;
+    SurveyShortName?: string | null;
+    SurveyURL?: string | null;
+    IsResponse?: boolean | null;
+    IsResponses?: string | null;
+    IsTicketCreation?: boolean | null;
+    IsCreateTicket?: string | null;
+    Active?: boolean | null;
+    NPSIndex?: number | null;
+    Status?: string | null;
+    [key: string]: unknown;
+}
+
+export interface FetchSurveyConfigListParams {
+    tenantId: number;
+    searchText?: string;
+    surveyID?: number;
+    sparrowID?: number;
+    statusId?: boolean;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface UpdateSurveyConfigPayload {
+    SurveyID?: number;
+    SurveySparrowID: string;
+    SurveyName: string;
+    SurveyShortName: string;
+    TenantID: number;
+    SurveyURL: string;
+    Active: boolean;
+    IsResponse: boolean;
+    IsTicketCreation: boolean;
+    UpdatedBy?: number;
+}
+
+export interface PulsePointUserTicketCatDto {
+    TicketCatID: number;
+    TicketCat?: string;
+    ActionType?: number;
+    UserID?: number;
+}
+
+export interface PulsePointUserApiRecord {
+    TotalRowCount?: number;
+    UserID?: number;
+    FIrstName?: string | null;
+    FirstName?: string | null;
+    LastName?: string | null;
+    RoleID?: number | null;
+    RoleName?: string | null;
+    UserTicketCat?: PulsePointUserTicketCatDto[] | null;
+    Email?: string | null;
+    PhoneNo?: string | null;
+    WhatsappNo?: string | null;
+    Active?: boolean | null;
+    TenantID?: number | null;
+    TenantName?: string | null;
+    Status?: string | null;
+    [key: string]: unknown;
+}
+
+export interface FetchPulsePointUsersParams {
+    searchText?: string;
+    tenantId?: number;
+    userID?: number;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    roleId?: number;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface PulsePointRoleMasterDto {
+    Roles?: PulsePointDropDownDto[] | null;
+    TicketCategory?: PulsePointDropDownDto[] | null;
+    UserTenant?: PulsePointDropDownDto[] | null;
+    [key: string]: unknown;
+}
+
+export interface SavePulsePointUserPayload {
+    UserID?: number;
+    FIrstName?: string;
+    LastName?: string;
+    Password?: string;
+    HashedPassword?: string;
+    Email?: string;
+    PhoneNo?: string;
+    WhatsappNo?: string;
+    RecordType: 1 | 2 | 3;
+    RoleID?: number;
+    TenantID?: number;
+    Active?: boolean;
+    CreatedBy?: number;
+    UpdatedBy?: number;
+    UserTicketCat?: PulsePointUserTicketCatDto[];
+}
+
+export interface SearchPatientMasterDto {
+    Patientsearch?: PulsePointDropDownDto[] | null;
+    SearchValue?: string | null;
+    RecordType?: number;
+}
+
+export interface SearchPatientApiRecord {
+    UHID_No?: number | string | null;
+    PATIENT_NAME?: string | null;
+    FH_Name?: string | null;
+    CONTACT_NO?: string | null;
+    CONTACT_NO2?: string | null;
+    EMAIL_ID?: string | null;
+    AGE?: string | number | null;
+    LATEST_REGISTRATION?: string | null;
+    BILL_NO?: string | null;
+    BILL_DATE?: string | null;
+}
+
+export interface FetchSearchPatientParams {
+    recordType: number;
+    searchValue: string;
+}
+
+export interface InviteMasterDto {
+    PatientDepartment?: PulsePointDropDownDto[] | null;
+}
+
+export interface AdminInviteApiRecord {
+    TotalRowCount?: number | null;
+    PatientInviteID?: number | null;
+    PatientVisitID?: number | null;
+    PatientName?: string | null;
+    BillNo?: string | null;
+    UHID?: number | string | null;
+    RemainderSentAt?: string | null;
+    InviteTypeID?: number | null;
+    DepartmentID?: number | null;
+    DepartmentName?: string | null;
+    SurveyID?: number | null;
+    SurveyName?: string | null;
+    SurveySparrowID?: number | null;
+    InviteCreatedAt?: string | null;
+    InviteSentAt?: string | null;
+    IsResponsed?: boolean | null;
+    Active?: boolean | null;
+    Status?: string | null;
+}
+
+export interface FetchInviteListParams {
+    tenantId: number;
+    searchText?: string;
+    patientInviteID?: number;
+    patientName?: string;
+    uhid?: number;
+    billNo?: string;
+    surveyId?: number;
+    startDate?: string;
+    endDate?: string;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface PulsePointNotificationApiRecord {
+    TotalRowCount?: number | null;
+    NotificationID?: number | null;
+    FromUserID?: number | null;
+    ToUserID?: number | null;
+    Title?: string | null;
+    NotificationContent?: string | null;
+    IsRead?: boolean | null;
+    ReadAt?: string | null;
+    NotificationAt?: string | null;
+    PatientTicketID?: number | null;
+    PatientSurveyID?: number | null;
+}
+
+export interface FetchPulsePointNotificationsParams {
+    userId: number;
+    searchText?: string;
+    isRead?: boolean;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface UpdateNotificationReadParams {
+    channelId?: number;
+    referenceLogId: number;
+    updatedBy: number;
+}
+
+export interface RedemptionMasterDto {
+    PatientDepartment?: PulsePointDropDownDto[] | null;
+}
+
+export interface CanteenApiRecord {
+    TotalRowCount?: number | null;
+    PatientRedemptionID?: number | null;
+    PatientQRcodeID?: number | null;
+    UHID?: number | string | null;
+    BillNo?: string | null;
+    PatientName?: string | null;
+    SurveyID?: number | null;
+    SurveyName?: string | null;
+    Redemption?: string | null;
+    RedemptionStatus?: string | null;
+    ReedemedAt?: string | null;
+    RedeemedAt?: string | null;
+    RedemptionBy?: string | null;
+    CouponCode?: string | null;
+    AmountRedeemed?: number | null;
+    RedeemAmount?: number | null;
+}
+
+export interface FetchCanteenListParams {
+    tenantId: number;
+    searchText?: string;
+    patientRedemptionID?: number;
+    uhid?: number;
+    surveyId?: number;
+    patientName?: string;
+    billNo?: string;
+    startDate?: string;
+    endDate?: string;
+    pageNo?: number;
+    recordCount?: number;
+}
+
+export interface SaveCanteenPayload {
+    CouponCode: string;
+    RedeemedBy: number;
+    RecordType?: number;
+    PatientQRcodeID?: number;
+    PatientRedemptionID?: number;
+    TenantID?: number;
+}
+
+export const fetchDashboardMaster = async (
+    tenantId: number,
+    signal?: AbortSignal
+): Promise<PulsePointDashboardDto> => {
+    const response = await axiosInstance.get<PulsePointDashboardDto>(
+        '/Survey/DashboardMaster',
+        {
+            params: { tenantId },
+            signal,
+        }
+    );
+
+    return response.data;
+};
+
+export const fetchSurveyNames = async (
+    tenantId: number,
+    signal?: AbortSignal
+): Promise<PulsePointDropDownDto[]> => {
+    const response = await axiosInstance.get<
+        PulsePointDropDownDto[] | { value?: PulsePointDropDownDto[] }
+    >('/Survey/FetchSurveyNames', {
+        params: { tenantId },
+        signal,
+    });
+
+    const data = response.data;
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.value)) return data.value;
+    return [];
+};
+
+export const fetchPulsePointDashboard = async (
+    params: FetchPulsePointDashboardParams,
+    signal?: AbortSignal
+): Promise<PulsePointDashboardDto> => {
+    const response = await axiosInstance.get<PulsePointDashboardDto>(
+        '/Survey/Dashboard',
+        {
+            params: {
+                tenantId: params.tenantId,
+                startDate: params.startDate,
+                endDate: params.endDate,
+                surveyId: params.surveyId ?? '',
+            },
+            signal,
+        }
+    );
+
+    return response.data;
+};
+
+export const fetchSurveyResponseList = async (
+    params: FetchSurveyResponseListParams,
+    signal?: AbortSignal
+): Promise<SurveyResponseApiRecord[]> => {
+    const queryParams: Record<string, string | number | boolean> = {
+        tenantId: params.tenantId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.surveyResponseID !== undefined) queryParams.surveyResponseID = params.surveyResponseID;
+    if (params.patientInviteID !== undefined) queryParams.patientInviteID = params.patientInviteID;
+    if (params.patientTicketID !== undefined) queryParams.patientTicketID = params.patientTicketID;
+    if (params.patientName?.trim()) queryParams.patientName = params.patientName.trim();
+    if (params.uhid !== undefined && Number.isFinite(params.uhid)) queryParams.uhid = params.uhid;
+    if (params.billNo?.trim()) queryParams.billNo = params.billNo.trim();
+    if (params.surveyId?.trim()) queryParams.surveyId = params.surveyId.trim();
+    if (params.startDate?.trim()) queryParams.startDate = params.startDate.trim();
+    if (params.endDate?.trim()) queryParams.endDate = params.endDate.trim();
+    if (params.statusId?.trim()) queryParams.statusId = params.statusId.trim();
+    if (params.surveyStatus?.trim()) queryParams.surveyStatus = params.surveyStatus.trim();
+    if (typeof params.reviewStatus === 'boolean') queryParams.reviewStatus = params.reviewStatus;
+    if (params.locId?.trim()) queryParams.locId = params.locId.trim();
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<SurveyResponseApiRecord[] | string | null>(
+        '/Survey/SurveyResponseList',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<SurveyResponseApiRecord>(response.data);
+};
+
+export const exportSurveyResponse = async (
+    params: {
+        surveyId: number;
+        startDate: string;
+        endDate: string;
+    },
+    signal?: AbortSignal
+): Promise<Record<string, unknown>[]> => {
+    const response = await axiosInstance.get<Record<string, unknown>[] | string | null>(
+        '/Survey/ExportSurveyResponse',
+        {
+            params: {
+                surveyId: params.surveyId,
+                startDate: params.startDate,
+                endDate: params.endDate,
+            },
+            signal,
+        }
+    );
+
+    return parseApiResponse<Record<string, unknown>>(response.data);
+};
+
+export const fetchSurveyResponseData = async (
+    patientSurveyId: number,
+    signal?: AbortSignal
+): Promise<SurveyQuestionAnswerDto[]> => {
+    const response = await axiosInstance.get<FetchSurveyResponseDataResponse>(
+        '/Survey/FetchSurveyResponseData',
+        {
+            params: { pInviteId: patientSurveyId },
+            signal,
+        }
+    );
+
+    const answers = response.data?.data?.answers;
+    return Array.isArray(answers) ? answers : [];
+};
+
+export const updateSurveyResponseView = async (
+    patientSurveyID: number,
+    recordType: 1 | 2 | 3,
+    updatedBy?: number | null
+): Promise<number> => {
+    const response = await axiosInstance.get<number | string>(
+        '/Survey/UpdateSurveyResponeView',
+        {
+            params: {
+                patientSurveyID,
+                recordType,
+                ...(updatedBy != null ? { updatedBy } : {}),
+            },
+        }
+    );
+
+    const parsed = Number(response.data);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export const fetchPatientStatusMaster = async (
+    params: {
+        tenantId: number;
+        userflag?: number;
+        ticketCatId?: number;
+        recordType?: number;
+        referenceId?: number;
+    },
+    signal?: AbortSignal
+): Promise<PatientStatusMasterDto> => {
+    const response = await axiosInstance.get<PatientStatusMasterDto>(
+        '/Survey/PatientStatus',
+        {
+            params: {
+                tenantId: params.tenantId,
+                userflag: params.userflag ?? 1,
+                ticketCatId: params.ticketCatId ?? 0,
+                recordType: params.recordType ?? 1,
+                referenceId: params.referenceId ?? 0,
+            },
+            signal,
+        }
+    );
+
+    return response.data;
+};
+
+export const fetchUsersByTicketCategory = async (
+    params: {
+        tenantId: number;
+        userflag?: number;
+        ticketCatId?: number;
+    },
+    signal?: AbortSignal
+): Promise<PulsePointDropDownDto[]> => {
+    const response = await axiosInstance.get<PulsePointDropDownDto[]>(
+        '/Survey/FetchUsers',
+        {
+            params: {
+                userflag: params.userflag ?? 1,
+                tenantId: params.tenantId,
+                ticketCatId: params.ticketCatId ?? 0,
+            },
+            signal,
+        }
+    );
+
+    return Array.isArray(response.data) ? response.data : [];
+};
+
+export const fetchUserEmailById = async (
+    userId: number,
+    signal?: AbortSignal
+): Promise<string> => {
+    const response = await axiosInstance.get<string>(
+        '/Survey/LoadUserEmail',
+        {
+            params: { userId },
+            signal,
+        }
+    );
+
+    return String(response.data ?? '').trim();
+};
+
+export const savePatientTicket = async (
+    payload: SavePatientTicketPayload
+): Promise<number> => {
+    const response = await axiosInstance.post<number | string>(
+        '/Survey/SaveTicket',
+        payload
+    );
+
+    const parsed = Number(response.data);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export const fetchTicketsList = async (
+    params: FetchTicketListParams,
+    signal?: AbortSignal
+): Promise<TicketApiRecord[]> => {
+    const queryParams: Record<string, string | number> = {
+        tenantId: params.tenantId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.patientTicketID !== undefined) queryParams.patientTicketID = params.patientTicketID;
+    if (params.patientName?.trim()) queryParams.patientName = params.patientName.trim();
+    if (params.uhid !== undefined && Number.isFinite(params.uhid)) queryParams.uhid = params.uhid;
+    if (params.billNo?.trim()) queryParams.billNo = params.billNo.trim();
+    if (params.surveyId !== undefined && Number.isFinite(params.surveyId)) queryParams.surveyId = params.surveyId;
+    if (params.assignedTo !== undefined && Number.isFinite(params.assignedTo)) queryParams.assignedTo = params.assignedTo;
+    if (params.startDate?.trim()) queryParams.startDate = params.startDate.trim();
+    if (params.endDate?.trim()) queryParams.endDate = params.endDate.trim();
+    if (params.statusId?.trim()) queryParams.statusId = params.statusId.trim();
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<TicketApiRecord[] | string | null>(
+        '/Survey/Ticket',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<TicketApiRecord>(response.data);
+};
+
+export const fetchOthersTickets = async (
+    params: FetchOthersTicketsParams,
+    signal?: AbortSignal
+): Promise<TicketApiRecord[]> => {
+    const queryParams: Record<string, string | number> = {
+        userId: params.userId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.patientTicketID !== undefined) queryParams.patientTicketID = params.patientTicketID;
+    if (params.patientName?.trim()) queryParams.patientName = params.patientName.trim();
+    if (params.uhid !== undefined && Number.isFinite(params.uhid)) queryParams.uhid = params.uhid;
+    if (params.billNo?.trim()) queryParams.billNo = params.billNo.trim();
+    if (params.surveyId !== undefined && Number.isFinite(params.surveyId)) queryParams.surveyId = params.surveyId;
+    if (params.assignedTo?.trim()) queryParams.assignedTo = params.assignedTo.trim();
+    if (params.startDate?.trim()) queryParams.startDate = params.startDate.trim();
+    if (params.endDate?.trim()) queryParams.endDate = params.endDate.trim();
+    if (params.statusId?.trim()) queryParams.statusId = params.statusId.trim();
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<TicketApiRecord[] | string | null>(
+        '/Survey/OthersTickets',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<TicketApiRecord>(response.data);
+};
+
+export const fetchEditTicket = async (
+    params: {
+        patientTicketID: number;
+        userId: number;
+        updatedBy: number;
+        ticketType: 1 | 2;
+    },
+    signal?: AbortSignal
+): Promise<TicketApiRecord | null> => {
+    const response = await axiosInstance.get<TicketApiRecord | TicketApiRecord[] | string | null>(
+        '/Survey/EditTicket',
+        {
+            params,
+            signal,
+        }
+    );
+
+    const data = response.data;
+    if (!data) return null;
+    if (Array.isArray(data)) return data[0] ?? null;
+    if (typeof data === 'object') return data;
+    const parsed = parseApiResponse<TicketApiRecord>(data);
+    return parsed[0] ?? null;
+};
+
+export const fetchTicketStatusHistory = async (
+    params: {
+        patientTicketID: number;
+        pageNo?: number;
+        recordCount?: number;
+    },
+    signal?: AbortSignal
+): Promise<TicketStatusHistoryApiRecord[]> => {
+    const response = await axiosInstance.get<TicketStatusHistoryApiRecord[] | string | null>(
+        '/Survey/StatusHistory',
+        {
+            params: {
+                patientTicketID: params.patientTicketID,
+                pageNo: params.pageNo ?? 1,
+                recordCount: params.recordCount ?? 50,
+            },
+            signal,
+        }
+    );
+
+    return parseApiResponse<TicketStatusHistoryApiRecord>(response.data);
+};
+
+export const fetchSurveyConfigList = async (
+    params: FetchSurveyConfigListParams,
+    signal?: AbortSignal
+): Promise<SurveyConfigApiRecord[]> => {
+    const queryParams: Record<string, string | number | boolean> = {
+        tenantId: params.tenantId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.surveyID !== undefined) queryParams.surveyID = params.surveyID;
+    if (params.sparrowID !== undefined) queryParams.sparrowID = params.sparrowID;
+    if (typeof params.statusId === 'boolean') queryParams.statusId = params.statusId;
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<SurveyConfigApiRecord[] | string | null>(
+        '/Survey/Survey',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<SurveyConfigApiRecord>(response.data);
+};
+
+export const updateSurveyConfig = async (
+    items: UpdateSurveyConfigPayload[]
+): Promise<number> => {
+    const response = await axiosInstance.post<number | string>(
+        '/Survey/UpdateSurvey',
+        items
+    );
+
+    const parsed = Number(response.data);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export const encryptPulsePointPassword = async (
+    password: string
+): Promise<string> => {
+    if (!password) return '';
+    if (typeof window === 'undefined' || !window.crypto?.subtle) {
+        return password;
+    }
+
+    const encoder = new TextEncoder();
+    const key = await window.crypto.subtle.importKey(
+        'raw',
+        encoder.encode('Survey'),
+        { name: 'HMAC', hash: 'SHA-512' },
+        false,
+        ['sign']
+    );
+    const signature = await window.crypto.subtle.sign(
+        'HMAC',
+        key,
+        encoder.encode(password)
+    );
+    return Array.from(new Uint8Array(signature))
+        .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+        .join('');
+};
+
+export const fetchPulsePointUsers = async (
+    params?: FetchPulsePointUsersParams,
+    signal?: AbortSignal
+): Promise<PulsePointUserApiRecord[]> => {
+    const queryParams: Record<string, string | number> = {};
+
+    if (params?.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params?.tenantId !== undefined) queryParams.tenantId = params.tenantId;
+    if (params?.userID !== undefined) queryParams.userID = params.userID;
+    if (params?.firstName?.trim()) queryParams.firstName = params.firstName.trim();
+    if (params?.lastName?.trim()) queryParams.lastName = params.lastName.trim();
+    if (params?.email?.trim()) queryParams.email = params.email.trim();
+    if (params?.roleId !== undefined && params.roleId > 0) queryParams.roleId = params.roleId;
+    if (params?.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params?.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<PulsePointUserApiRecord[] | string | null>(
+        '/User/FetchUser',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<PulsePointUserApiRecord>(response.data);
+};
+
+export const fetchUserRoleMaster = async (
+    params: {
+        tenantId: number;
+        recordType?: number;
+        referenceId?: number;
+    },
+    signal?: AbortSignal
+): Promise<PulsePointRoleMasterDto> => {
+    const response = await axiosInstance.get<PulsePointRoleMasterDto>(
+        '/User/FetchRole',
+        {
+            params: {
+                tenantId: params.tenantId,
+                recordType: params.recordType ?? 1,
+                referenceId: params.referenceId ?? 0,
+            },
+            signal,
+        }
+    );
+
+    return response.data;
+};
+
+export const savePulsePointUser = async (
+    payload: SavePulsePointUserPayload
+): Promise<number> => {
+    const response = await axiosInstance.post<number | string>(
+        '/User/SaveUser',
+        payload
+    );
+
+    const parsed = Number(response.data);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export const fetchSearchPatientMaster = async (
+    signal?: AbortSignal
+): Promise<SearchPatientMasterDto> => {
+    const response = await axiosInstance.get<SearchPatientMasterDto>(
+        '/Survey/PatientSearch',
+        { signal }
+    );
+    return response.data ?? {};
+};
+
+export const fetchSearchPatient = async (
+    params: FetchSearchPatientParams,
+    signal?: AbortSignal
+): Promise<SearchPatientApiRecord[]> => {
+    const response = await axiosInstance.get<SearchPatientApiRecord[] | string | null>(
+        '/Survey/SearchPatient',
+        {
+            params: {
+                recordType: params.recordType,
+                searchValue: params.searchValue.trim(),
+            },
+            signal,
+        }
+    );
+
+    return parseApiResponse<SearchPatientApiRecord>(response.data);
+};
+
+export const fetchInviteMaster = async (
+    tenantId: number,
+    signal?: AbortSignal
+): Promise<InviteMasterDto> => {
+    const response = await axiosInstance.get<InviteMasterDto>(
+        '/Survey/InviteMaster',
+        {
+            params: { tenantId },
+            signal,
+        }
+    );
+    return response.data ?? {};
+};
+
+export const fetchInviteList = async (
+    params: FetchInviteListParams,
+    signal?: AbortSignal
+): Promise<AdminInviteApiRecord[]> => {
+    const queryParams: Record<string, string | number> = {
+        tenantId: params.tenantId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.patientInviteID !== undefined && params.patientInviteID > 0) {
+        queryParams.patientInviteID = params.patientInviteID;
+    }
+    if (params.patientName?.trim()) queryParams.patientName = params.patientName.trim();
+    if (params.uhid !== undefined && params.uhid > 0) queryParams.uhid = params.uhid;
+    if (params.billNo?.trim()) queryParams.billNo = params.billNo.trim();
+    if (params.surveyId !== undefined && params.surveyId > 0) queryParams.surveyId = params.surveyId;
+    if (params.startDate?.trim()) queryParams.startDate = params.startDate.trim();
+    if (params.endDate?.trim()) queryParams.endDate = params.endDate.trim();
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<AdminInviteApiRecord[] | string | null>(
+        '/Survey/AdminInvite',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<AdminInviteApiRecord>(response.data);
+};
+
+export const fetchPulsePointNotifications = async (
+    params: FetchPulsePointNotificationsParams,
+    signal?: AbortSignal
+): Promise<PulsePointNotificationApiRecord[]> => {
+    const queryParams: Record<string, string | number | boolean> = {
+        userId: params.userId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (typeof params.isRead === 'boolean') queryParams.isRead = params.isRead;
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<PulsePointNotificationApiRecord[] | string | null>(
+        '/Survey/FetchNotification',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<PulsePointNotificationApiRecord>(response.data);
+};
+
+export const updatePulsePointNotificationRead = async (
+    params: UpdateNotificationReadParams
+): Promise<number> => {
+    const response = await axiosInstance.get<number | string>(
+        '/Survey/UpdateNotificationRead',
+        {
+            params: {
+                channelId: params.channelId ?? 2,
+                referenceLogId: params.referenceLogId,
+                updatedBy: params.updatedBy,
+            },
+        }
+    );
+
+    const parsed = Number(response.data);
+    return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export const fetchRedemptionMaster = async (
+    tenantId: number,
+    signal?: AbortSignal
+): Promise<RedemptionMasterDto> => {
+    const response = await axiosInstance.get<RedemptionMasterDto>(
+        '/Survey/RedemptionMaster',
+        {
+            params: { tenantId },
+            signal,
+        }
+    );
+    return response.data ?? {};
+};
+
+export const fetchCanteenList = async (
+    params: FetchCanteenListParams,
+    signal?: AbortSignal
+): Promise<CanteenApiRecord[]> => {
+    const queryParams: Record<string, string | number> = {
+        tenantId: params.tenantId,
+    };
+
+    if (params.searchText?.trim()) queryParams.searchText = params.searchText.trim();
+    if (params.patientRedemptionID !== undefined && params.patientRedemptionID > 0) {
+        queryParams.patientRedemptionID = params.patientRedemptionID;
+    }
+    if (params.uhid !== undefined && params.uhid > 0) queryParams.uhid = params.uhid;
+    if (params.surveyId !== undefined && params.surveyId > 0) queryParams.surveyId = params.surveyId;
+    if (params.patientName?.trim()) queryParams.patientName = params.patientName.trim();
+    if (params.billNo?.trim()) queryParams.billNo = params.billNo.trim();
+    if (params.startDate?.trim()) queryParams.startDate = params.startDate.trim();
+    if (params.endDate?.trim()) queryParams.endDate = params.endDate.trim();
+    if (params.pageNo !== undefined) queryParams.pageNo = params.pageNo;
+    if (params.recordCount !== undefined) queryParams.recordCount = params.recordCount;
+
+    const response = await axiosInstance.get<CanteenApiRecord[] | string | null>(
+        '/Survey/Canteen',
+        {
+            params: queryParams,
+            signal,
+        }
+    );
+
+    return parseApiResponse<CanteenApiRecord>(response.data);
+};
+
+export const savePatientCanteen = async (
+    payload: SaveCanteenPayload
+): Promise<string> => {
+    const response = await axiosInstance.post<string>(
+        '/Survey/SaveCanteen',
+        payload
+    );
+
+    const raw = typeof response.data === 'string' ? response.data.trim() : String(response.data ?? '').trim();
+    if (raw.startsWith('"') && raw.endsWith('"')) {
+        return raw.slice(1, -1).trim();
+    }
+    return raw;
+};
+
+export const loginPulsePoint = async (
+    email: string,
+    password: string
+): Promise<PulsePointLoginResult> => {
+    const tokenResponse = await fetchPulsePointToken(email, password);
+    const accessToken =
+        typeof tokenResponse?.access_token === 'string'
+            ? tokenResponse.access_token.trim()
+            : '';
+
+    if (!accessToken) {
+        const message =
+            typeof tokenResponse?.error_description === 'string' &&
+            tokenResponse.error_description.trim()
+                ? tokenResponse.error_description.trim()
+                : 'Invalid email or password.';
+        throw new Error(message);
+    }
+
+    const roleRecords = await fetchPulsePointRoleInfo(
+        email,
+        password,
+        accessToken
+    );
+    const user = roleRecords[0];
+
+    if (
+        !user ||
+        user.UserID == null ||
+        user.RoleID == null ||
+        user.IsValid === 0
+    ) {
+        throw new Error('Unable to retrieve valid user role information.');
+    }
+
+    return {
+        tokenResponse,
+        user,
+    };
+};
+
 export const login = async (
     email: string,
     password: string
@@ -2022,6 +3364,10 @@ export const logout = (): void => {
 const servicesApi = {
     login,
     loginUser,
+    fetchPulsePointToken,
+    fetchPulsePointRoleInfo,
+    checkTokenValidity,
+    loginPulsePoint,
     generateOtp,
     validateOtp,
     logout,
@@ -2063,6 +3409,36 @@ const servicesApi = {
     updateRequestAction,
 
     fetchDashboard,
+    fetchDashboardMaster,
+    fetchSurveyNames,
+    fetchPulsePointDashboard,
+    fetchSurveyResponseList,
+    exportSurveyResponse,
+    fetchSurveyResponseData,
+    updateSurveyResponseView,
+    fetchPatientStatusMaster,
+    fetchUsersByTicketCategory,
+    fetchUserEmailById,
+    savePatientTicket,
+    fetchTicketsList,
+    fetchOthersTickets,
+    fetchEditTicket,
+    fetchTicketStatusHistory,
+    fetchSurveyConfigList,
+    updateSurveyConfig,
+    encryptPulsePointPassword,
+    fetchPulsePointUsers,
+    fetchUserRoleMaster,
+    savePulsePointUser,
+    fetchSearchPatientMaster,
+    fetchSearchPatient,
+    fetchInviteMaster,
+    fetchInviteList,
+    fetchPulsePointNotifications,
+    updatePulsePointNotificationRead,
+    fetchRedemptionMaster,
+    fetchCanteenList,
+    savePatientCanteen,
 
     fetchNotificationLog,
     saveNotificationRead,

@@ -1,6 +1,17 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Check, ChevronDown, ListChecks, Pencil, X } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ListChecks,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  Save,
+  X,
+} from "lucide-react";
+import { isCancel } from "axios";
 import { ActionMenu } from "@/common/ActionMenu";
 import { ShowHideColumns } from "@/common/Column";
 import { CustomPanel } from "@/common/CustomPanel";
@@ -8,20 +19,26 @@ import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableSearch } from "@/common/TableSearch";
 import { toast } from "@/components/ui/sonner";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
+import type { SurveyConfigurationRecord } from "@/mocks/surveyConfiguration.mock";
 import {
-  INITIAL_SURVEY_CONFIGURATIONS,
-  SURVEY_DEPARTMENT_OPTIONS,
-  filterSurveyConfigurationRecords,
-  type SurveyConfigurationRecord,
-} from "@/mocks/surveyConfiguration.mock";
-import {
-  applyPersistedSurveyConfigurationStatuses,
-  updateSurveyConfigurationStatus,
+  extractApiTotalCount,
+  fetchPatientStatusMaster,
+  fetchSurveyConfigList,
+  updateSurveyConfig,
+  type SurveyConfigApiRecord,
   type SurveyConfigurationStatusState,
+  type UpdateSurveyConfigPayload,
 } from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const SURVEY_PAGE_SIZES = [5, 10, 20, 30];
+
+interface TenantOption {
+  id: number;
+  name: string;
+}
 
 interface SurveyToggleSwitchProps {
   checked: boolean;
@@ -96,57 +113,165 @@ const CONFIGURATION_STATUS_FIELDS: ReadonlyArray<{
   { key: "isTicket", label: "Is Ticket" },
 ];
 
+const mapSurveyConfigApiRecord = (
+  item: SurveyConfigApiRecord,
+  index: number
+): SurveyConfigurationRecord => ({
+  id: String(item.SurveyID ?? item.SurveySparrowID ?? index),
+  surveyId: item.SurveyID != null ? Number(item.SurveyID) : undefined,
+  tenantId: item.TenantID != null ? Number(item.TenantID) : undefined,
+  surveySparrowId: String(item.SurveySparrowID ?? "").trim(),
+  surveyName: String(item.SurveyName ?? "").trim(),
+  surveyShortName: String(item.SurveyShortName ?? "").trim(),
+  department: String(item.TenantName ?? "").trim(),
+  surveyUrl: String(item.SurveyURL ?? "").trim(),
+  activeStatus: Boolean(item.Active),
+  isResponse: Boolean(item.IsResponse),
+  isTicket: Boolean(item.IsTicketCreation),
+});
+
 const SurveyConfigurationTable: React.FC = () => {
-  const [surveys, setSurveys] = useState<SurveyConfigurationRecord[]>(() =>
-    applyPersistedSurveyConfigurationStatuses(INITIAL_SURVEY_CONFIGURATIONS)
-  );
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const authUserId = useAuthStore((state) => state.userId) ?? 1;
+  const tenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+
+  const [surveys, setSurveys] = useState<SurveyConfigurationRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tenantOptions, setTenantOptions] = useState<TenantOption[]>([]);
+
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+
   const [editingSurvey, setEditingSurvey] =
     useState<SurveyConfigurationRecord | null>(null);
+  const [draftShortName, setDraftShortName] = useState("");
+  const [draftTenantId, setDraftTenantId] = useState<number>(0);
+  const [draftSurveyUrl, setDraftSurveyUrl] = useState("");
   const [draftStatus, setDraftStatus] =
     useState<SurveyConfigurationStatusState>(DEFAULT_DRAFT_STATUS);
   const [isSaving, setIsSaving] = useState(false);
 
+  const listAbortRef = useRef<AbortController | null>(null);
+
   const resetPage = useCallback(() => setCurrentPage(1), []);
-  const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 300);
 
-  const filteredRecords = useMemo(
-    () => filterSurveyConfigurationRecords(surveys, debouncedSearch),
-    [surveys, debouncedSearch]
-  );
+  // Load Tenant dropdown options (mapped to Department column)
+  useEffect(() => {
+    const controller = new AbortController();
 
-  const totalRecords = filteredRecords.length;
+    const loadTenants = async () => {
+      try {
+        const master = await fetchPatientStatusMaster(
+          {
+            tenantId,
+            userflag: 1,
+            ticketCatId: 0,
+            recordType: 1,
+            referenceId: 0,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        const tenants = (master.LoadTenants ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: Number(item.Id),
+            name: item.Value.trim(),
+          }))
+          .filter((item) => Number.isInteger(item.id) && item.id > 0);
+        setTenantOptions(tenants);
+      } catch (error) {
+        if (isCancel(error) || controller.signal.aborted) return;
+        console.error("Failed to load survey configuration tenants:", error);
+      }
+    };
+
+    void loadTenants();
+    return () => controller.abort();
+  }, [tenantId]);
+
+  const loadSurveys = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const apiRows = await fetchSurveyConfigList(
+        {
+          tenantId,
+          searchText: debouncedSearch.trim() || undefined,
+          pageNo: currentPage,
+          recordCount: pageSize,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      const mapped = apiRows.map(mapSurveyConfigApiRecord);
+      const total = extractApiTotalCount(apiRows, mapped.length);
+
+      setSurveys(mapped);
+      setTotalRecords(total);
+    } catch (error) {
+      if (isCancel(error) || controller.signal.aborted) return;
+      const msg =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Unable to load survey configurations.";
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, [tenantId, debouncedSearch, currentPage, pageSize]);
+
+  useEffect(() => {
+    void loadSurveys();
+    return () => {
+      listAbortRef.current?.abort();
+    };
+  }, [loadSurveys]);
+
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return filteredRecords.slice(startIndex, startIndex + pageSize);
-  }, [filteredRecords, safeCurrentPage, pageSize]);
+  const selectedRecords = useMemo(
+    () => surveys.filter((row) => Boolean(selectedIds[row.id])),
+    [surveys, selectedIds]
+  );
 
   const allVisibleSelected = useMemo(
     () =>
-      paginatedRecords.length > 0 &&
-      paginatedRecords.every((row) => Boolean(selectedIds[row.id])),
-    [paginatedRecords, selectedIds]
+      surveys.length > 0 && surveys.every((row) => Boolean(selectedIds[row.id])),
+    [surveys, selectedIds]
   );
 
   const handleToggleSelectAll = useCallback(() => {
     setSelectedIds((prev) => {
       const next = { ...prev };
-      const shouldSelect = !paginatedRecords.every((row) =>
-        Boolean(prev[row.id])
-      );
-      paginatedRecords.forEach((row) => {
+      const shouldSelect = !surveys.every((row) => Boolean(prev[row.id]));
+      surveys.forEach((row) => {
         next[row.id] = shouldSelect;
       });
       return next;
     });
-  }, [paginatedRecords]);
+  }, [surveys]);
 
   const handleToggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => ({
@@ -168,12 +293,33 @@ const SurveyConfigurationTable: React.FC = () => {
     []
   );
 
+  const handleDepartmentChange = useCallback(
+    (id: string, nextTenantId: number) => {
+      const matched = tenantOptions.find((t) => t.id === nextTenantId);
+      setSurveys((prev) =>
+        prev.map((row) =>
+          row.id === id
+            ? {
+                ...row,
+                tenantId: nextTenantId,
+                department: matched?.name ?? row.department,
+              }
+            : row
+        )
+      );
+    },
+    [tenantOptions]
+  );
+
   const handleOpenEdit = useCallback((record: SurveyConfigurationRecord) => {
     setEditingSurvey(record);
+    setDraftShortName(record.surveyShortName);
+    setDraftTenantId(record.tenantId ?? 0);
+    setDraftSurveyUrl(record.surveyUrl);
     setDraftStatus({
       activeStatus: record.activeStatus,
       isResponse: record.isResponse,
-      isTicket: record.isTicket,
+      isTicket: record.isResponse ? record.isTicket : false,
     });
   }, []);
 
@@ -184,12 +330,45 @@ const SurveyConfigurationTable: React.FC = () => {
 
   const handleToggleDraftField = useCallback(
     (field: keyof SurveyConfigurationStatusState) => {
-      setDraftStatus((prev) => ({
-        ...prev,
-        [field]: !prev[field],
-      }));
+      setDraftStatus((prev) => {
+        const nextVal = !prev[field];
+        if (field === "isResponse" && !nextVal) {
+          return {
+            ...prev,
+            isResponse: false,
+            isTicket: false,
+          };
+        }
+        return {
+          ...prev,
+          [field]: nextVal,
+        };
+      });
     },
     []
+  );
+
+  const toUpdatePayload = useCallback(
+    (
+      record: SurveyConfigurationRecord,
+      overrides?: Partial<SurveyConfigurationRecord>
+    ): UpdateSurveyConfigPayload => {
+      const merged = { ...record, ...overrides };
+      const isResponse = Boolean(merged.isResponse);
+      return {
+        SurveyID: merged.surveyId,
+        SurveySparrowID: merged.surveySparrowId,
+        SurveyName: merged.surveyName,
+        SurveyShortName: merged.surveyShortName.trim(),
+        TenantID: merged.tenantId ?? tenantId,
+        SurveyURL: merged.surveyUrl.trim(),
+        Active: Boolean(merged.activeStatus),
+        IsResponse: isResponse,
+        IsTicketCreation: isResponse ? Boolean(merged.isTicket) : false,
+        UpdatedBy: authUserId,
+      };
+    },
+    [authUserId, tenantId]
   );
 
   const handleSaveEdit = useCallback(async () => {
@@ -197,29 +376,25 @@ const SurveyConfigurationTable: React.FC = () => {
 
     setIsSaving(true);
     try {
-      const updated = await updateSurveyConfigurationStatus({
-        id: editingSurvey.id,
+      const payload = toUpdatePayload(editingSurvey, {
+        surveyShortName: draftShortName,
+        tenantId: draftTenantId || editingSurvey.tenantId,
+        surveyUrl: draftSurveyUrl,
         activeStatus: draftStatus.activeStatus,
         isResponse: draftStatus.isResponse,
         isTicket: draftStatus.isTicket,
       });
 
-      setSurveys((prev) =>
-        prev.map((row) =>
-          row.id === updated.id
-            ? {
-                ...row,
-                activeStatus: updated.activeStatus,
-                isResponse: updated.isResponse,
-                isTicket: updated.isTicket,
-              }
-            : row
-        )
-      );
+      const res = await updateSurveyConfig([payload]);
+      if (res <= 0) {
+        throw new Error("Unable to update survey configuration.");
+      }
+
       setEditingSurvey(null);
       toast.success(
         `${editingSurvey.surveyName} configuration updated successfully.`
       );
+      void loadSurveys();
     } catch (error) {
       const message =
         error instanceof Error
@@ -229,7 +404,43 @@ const SurveyConfigurationTable: React.FC = () => {
     } finally {
       setIsSaving(false);
     }
-  }, [draftStatus, editingSurvey, isSaving]);
+  }, [
+    draftShortName,
+    draftTenantId,
+    draftSurveyUrl,
+    draftStatus,
+    editingSurvey,
+    isSaving,
+    loadSurveys,
+    toUpdatePayload,
+  ]);
+
+  const handleSaveSelected = useCallback(async () => {
+    if (selectedRecords.length === 0 || isSaving) return;
+
+    setIsSaving(true);
+    try {
+      const payloads = selectedRecords.map((row) => toUpdatePayload(row));
+      const res = await updateSurveyConfig(payloads);
+      if (res <= 0) {
+        throw new Error("Unable to update selected survey configurations.");
+      }
+
+      setSelectedIds({});
+      toast.success(
+        `Updated ${payloads.length} survey configuration${payloads.length > 1 ? "s" : ""} successfully.`
+      );
+      void loadSurveys();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unable to update survey configurations.";
+      toast.error(message);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [isSaving, loadSurveys, selectedRecords, toUpdatePayload]);
 
   const columns = useMemo<ColumnDef<SurveyConfigurationRecord>[]>(
     () => [
@@ -296,25 +507,39 @@ const SurveyConfigurationTable: React.FC = () => {
       {
         accessorKey: "department",
         header: "Department",
-        cell: ({ row }) => (
-          <div className="relative w-full min-w-[165px]">
-            <select
-              value={row.original.department}
-              onChange={(e) =>
-                handleFieldChange(row.original.id, "department", e.target.value)
-              }
-              aria-label={`Department for ${row.original.surveyName}`}
-              className="h-8 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 text-xs text-slate-800 cursor-pointer focus:border-[#047457] focus:outline-none focus:ring-1 focus:ring-[#047457]"
-            >
-              {SURVEY_DEPARTMENT_OPTIONS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-          </div>
-        ),
+        cell: ({ row }) => {
+          const currentTenantId = row.original.tenantId ?? 0;
+          const hasMatchingOption = tenantOptions.some(
+            (t) => t.id === currentTenantId
+          );
+          return (
+            <div className="relative w-full min-w-[165px]">
+              <select
+                value={currentTenantId || ""}
+                onChange={(e) =>
+                  handleDepartmentChange(
+                    row.original.id,
+                    Number(e.target.value)
+                  )
+                }
+                aria-label={`Department for ${row.original.surveyName}`}
+                className="h-8 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 text-xs text-slate-800 cursor-pointer focus:border-[#047457] focus:outline-none focus:ring-1 focus:ring-[#047457]"
+              >
+                {!hasMatchingOption && row.original.department && (
+                  <option value={currentTenantId || ""}>
+                    {row.original.department}
+                  </option>
+                )}
+                {tenantOptions.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            </div>
+          );
+        },
       },
       {
         accessorKey: "surveyUrl",
@@ -388,39 +613,25 @@ const SurveyConfigurationTable: React.FC = () => {
     ],
     [
       allVisibleSelected,
+      handleDepartmentChange,
       handleFieldChange,
       handleOpenEdit,
       handleToggleSelect,
       handleToggleSelectAll,
       selectedIds,
+      tenantOptions,
     ]
   );
 
   return (
     <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-      {/* Top Header matching Ticket layout */}
+      {/* Top Header */}
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0 xl:shrink-0">
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
             <ListChecks className="w-5 h-5 text-blue-600" />
           </div>
           <div className="min-w-0">
-            {/* <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-1.5 text-xs text-slate-500 mb-0.5"
-            >
-              <Link
-                to="/dashboard"
-                className="inline-flex items-center gap-1 hover:text-slate-800 transition-colors"
-              >
-                <Home className="h-3.5 w-3.5 text-slate-600" />
-                <span>Home</span>
-              </Link>
-              <span className="text-slate-400">/</span>
-              <span className="font-medium text-slate-700">
-                Survey Configuration
-              </span>
-            </nav> */}
             <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
               Survey Configuration
             </h2>
@@ -428,6 +639,22 @@ const SurveyConfigurationTable: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full min-w-0 xl:w-auto xl:justify-end">
+          {selectedRecords.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleSaveSelected()}
+              disabled={isSaving}
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#047457] hover:bg-[#066a4e] text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isSaving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              <span>Save Selected ({selectedRecords.length})</span>
+            </button>
+          )}
+
           <ShowHideColumns
             columns={columns}
             columnVisibility={columnVisibility}
@@ -447,19 +674,46 @@ const SurveyConfigurationTable: React.FC = () => {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={paginatedRecords}
-        columnVisibility={columnVisibility}
-        onColumnVisibilityChange={setColumnVisibility}
-        stickyColumns={false}
-        emptyMessage="No Data Available In Table"
-        tableClassName="tbl"
-        headerClassName="bg-[#0B132B]"
-        headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
-        cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
-        rowClassName="hover:bg-slate-50/80 transition"
-      />
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center justify-between gap-3"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadSurveys()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition shrink-0"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      <div className="relative">
+        <DataTable
+          columns={columns}
+          data={surveys}
+          isLoading={isLoading}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
+          stickyColumns={false}
+          emptyMessage={
+            isLoading
+              ? "Loading survey configurations..."
+              : "No Data Available In Table"
+          }
+          tableClassName="tbl"
+          headerClassName="bg-[#0B132B]"
+          headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
+          cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
+          rowClassName="hover:bg-slate-50/80 transition"
+        />
+      </div>
 
       {totalRecords > 0 && (
         <div className="p-4 border-t border-slate-100">
@@ -501,7 +755,7 @@ const SurveyConfigurationTable: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 text-xs">
+              <div className="space-y-3 text-xs">
                 <div className="flex items-start justify-between gap-4">
                   <span className="font-medium text-slate-500 shrink-0">
                     Survey Name
@@ -510,29 +764,68 @@ const SurveyConfigurationTable: React.FC = () => {
                     {editingSurvey.surveyName}
                   </span>
                 </div>
-                <div className="flex items-start justify-between gap-4">
-                  <span className="font-medium text-slate-500 shrink-0">
+
+                <div>
+                  <label
+                    htmlFor="edit-survey-short-name"
+                    className="block text-[11px] font-medium text-slate-600 mb-1"
+                  >
                     Short Name
-                  </span>
-                  <span className="text-slate-800 text-right">
-                    {editingSurvey.surveyShortName || "-"}
-                  </span>
+                  </label>
+                  <input
+                    id="edit-survey-short-name"
+                    type="text"
+                    value={draftShortName}
+                    disabled={isSaving}
+                    onChange={(e) => setDraftShortName(e.target.value)}
+                    className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 focus:border-[#047457] focus:outline-none focus:ring-1 focus:ring-[#047457]"
+                  />
                 </div>
-                <div className="flex items-start justify-between gap-4">
-                  <span className="font-medium text-slate-500 shrink-0">
+
+                <div>
+                  <label
+                    htmlFor="edit-survey-department"
+                    className="block text-[11px] font-medium text-slate-600 mb-1"
+                  >
                     Department
-                  </span>
-                  <span className="text-slate-800 text-right">
-                    {editingSurvey.department || "-"}
-                  </span>
+                  </label>
+                  <select
+                    id="edit-survey-department"
+                    value={draftTenantId || ""}
+                    disabled={isSaving}
+                    onChange={(e) => setDraftTenantId(Number(e.target.value))}
+                    className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 focus:border-[#047457] focus:outline-none focus:ring-1 focus:ring-[#047457]"
+                  >
+                    {!tenantOptions.some((t) => t.id === draftTenantId) &&
+                      editingSurvey.department && (
+                        <option value={draftTenantId || ""}>
+                          {editingSurvey.department}
+                        </option>
+                      )}
+                    {tenantOptions.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="flex items-start justify-between gap-4">
-                  <span className="font-medium text-slate-500 shrink-0">
+
+                <div>
+                  <label
+                    htmlFor="edit-survey-url"
+                    className="block text-[11px] font-medium text-slate-600 mb-1"
+                  >
                     Survey URL
-                  </span>
-                  <span className="text-slate-700 text-right break-all">
-                    {editingSurvey.surveyUrl || "-"}
-                  </span>
+                  </label>
+                  <input
+                    id="edit-survey-url"
+                    type="text"
+                    value={draftSurveyUrl}
+                    disabled={isSaving}
+                    onChange={(e) => setDraftSurveyUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 focus:border-[#047457] focus:outline-none focus:ring-1 focus:ring-[#047457]"
+                  />
                 </div>
               </div>
             </div>
@@ -544,6 +837,8 @@ const SurveyConfigurationTable: React.FC = () => {
               <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
                 {CONFIGURATION_STATUS_FIELDS.map(({ key, label }) => {
                   const isEnabled = draftStatus[key];
+                  const isTicketDisabled =
+                    key === "isTicket" && !draftStatus.isResponse;
                   return (
                     <div
                       key={key}
@@ -554,14 +849,18 @@ const SurveyConfigurationTable: React.FC = () => {
                           {label}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          {isEnabled ? "Enabled" : "Disabled"}
+                          {isTicketDisabled
+                            ? "Enable Is Response first"
+                            : isEnabled
+                              ? "Enabled"
+                              : "Disabled"}
                         </p>
                       </div>
                       <SurveyToggleSwitch
                         checked={isEnabled}
                         onChange={() => handleToggleDraftField(key)}
                         ariaLabel={`Toggle ${label}`}
-                        disabled={isSaving}
+                        disabled={isSaving || isTicketDisabled}
                       />
                     </div>
                   );

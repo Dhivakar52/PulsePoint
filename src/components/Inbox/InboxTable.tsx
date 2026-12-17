@@ -1,53 +1,244 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Mail } from "lucide-react";
+import { AlertCircle, Mail } from "lucide-react";
 import { ActionMenu } from "@/common/ActionMenu";
 import { CustomPanel } from "@/common/CustomPanel";
 import { DataTable } from "@/common/Datatable";
 import { Pagination } from "@/common/Pagination";
 import { TableToolbarActions } from "@/common/TableToolbarActions";
 import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelContent";
+import { Tooltip } from "@/components/ui/tooltip";
+import {
+  TicketRowDetailPanel,
+  type DropdownIdValueOption,
+} from "@/components/Ticket/TicketRowDetailPanel";
 import { toast } from "@/components/ui/sonner";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
 import { fetchInboxRecordById } from "@/lib/recordDetailHelpers";
+import { buildTicketRecordFromInbox } from "@/lib/ticketHelpers";
 import { exportToCsv } from "@/lib/utils";
+import { type InboxRecord } from "@/mocks/inbox.mock";
+import type { TicketRecord } from "@/mocks/ticket.mock";
 import {
-  INBOX_RECORDS,
-  filterInboxRecords,
-  type InboxRecord,
-} from "@/mocks/inbox.mock";
+  extractApiTotalCount,
+  fetchPatientStatusMaster,
+  fetchPulsePointNotifications,
+  updatePulsePointNotificationRead,
+  type PulsePointNotificationApiRecord,
+} from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 
 const INBOX_PAGE_SIZES = [5, 10, 20, 30];
 
+const cleanDisplayText = (value: unknown, fallback = "-"): string => {
+  if (value === null || value === undefined) return fallback;
+  const text = String(value).trim();
+  if (!text || text === "null") return fallback;
+  return text;
+};
+
+const mapNotificationApiRecord = (
+  dto: PulsePointNotificationApiRecord,
+  index: number,
+  pageNo: number,
+  pageSize: number
+): InboxRecord => ({
+  sNo: (pageNo - 1) * pageSize + index + 1,
+  ticketNo:
+    dto.PatientTicketID !== null &&
+    dto.PatientTicketID !== undefined &&
+    dto.PatientTicketID > 0
+      ? String(dto.PatientTicketID)
+      : "-",
+  message: cleanDisplayText(dto.Title),
+  notificationContent: cleanDisplayText(dto.NotificationContent),
+  notificationId: dto.NotificationID ?? undefined,
+  notificationAt: cleanDisplayText(dto.NotificationAt),
+  isRead: Boolean(dto.IsRead),
+  patientSurveyId: dto.PatientSurveyID ?? undefined,
+  patientTicketId: dto.PatientTicketID ?? undefined,
+});
+
 const InboxTable: React.FC = () => {
+  const authUserId = useAuthStore((state) => state.userId);
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const tenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+  const validUserId =
+    authUserId != null && Number.isInteger(authUserId) && authUserId > 0
+      ? authUserId
+      : null;
+
+  const [records, setRecords] = useState<InboxRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const listAbortRef = useRef<AbortController | null>(null);
+
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
-  const detailLoader = useRecordDetailLoader<InboxRecord, string>(
-    fetchInboxRecordById
+
+  const loadDetailById = useCallback(
+    (recordKey: string) => fetchInboxRecordById(recordKey, records),
+    [records]
   );
+
+  const detailLoader = useRecordDetailLoader<InboxRecord, string>(
+    loadDetailById
+  );
+
+  // Ticket Edit modal state (opened in My Tickets mode when clicking a row)
+  const [selectedRowTicket, setSelectedRowTicket] = useState<TicketRecord | null>(
+    null
+  );
+  const [editStatusOptions, setEditStatusOptions] = useState<
+    DropdownIdValueOption[]
+  >([]);
+  const [priorityOptions, setPriorityOptions] = useState<DropdownIdValueOption[]>(
+    [
+      { id: "9", name: "Medium" },
+      { id: "10", name: "High" },
+      { id: "11", name: "Low" },
+    ]
+  );
+  const [tenantOptions, setTenantOptions] = useState<DropdownIdValueOption[]>([]);
+  const [userOptions, setUserOptions] = useState<DropdownIdValueOption[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMaster = async () => {
+      try {
+        const master = await fetchPatientStatusMaster(
+          {
+            tenantId,
+            userflag: 1,
+            ticketCatId: 0,
+            recordType: 1,
+            referenceId: 0,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        const allStatuses = (master.PatientStatus ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({
+            id: item.Id.trim(),
+            name: item.Value.trim(),
+          }));
+        setEditStatusOptions(allStatuses.filter((s) => s.id !== "10"));
+
+        const priorities = (master.PatientPriority ?? [])
+          .filter((item) => item.Id && item.Id !== "0" && item.Value)
+          .map((item) => ({ id: item.Id.trim(), name: item.Value.trim() }));
+        if (priorities.length > 0) setPriorityOptions(priorities);
+
+        setTenantOptions(
+          (master.LoadTenants ?? [])
+            .filter((item) => item.Id && item.Id !== "0" && item.Value)
+            .map((item) => ({ id: item.Id.trim(), name: item.Value.trim() }))
+        );
+
+        setUserOptions(
+          (master.Users ?? [])
+            .filter((item) => item.Id && item.Id !== "0" && item.Value)
+            .map((item) => ({ id: item.Id.trim(), name: item.Value.trim() }))
+        );
+      } catch (error) {
+        if (axios.isCancel(error) || controller.signal.aborted) return;
+        console.error("Failed to load inbox ticket master dropdowns:", error);
+      }
+    };
+
+    void loadMaster();
+    return () => controller.abort();
+  }, [tenantId]);
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
-  const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 300);
 
-  const filteredRecords = useMemo(
-    () => filterInboxRecords(INBOX_RECORDS, debouncedSearch),
-    [debouncedSearch]
-  );
+  const loadInbox = useCallback(async () => {
+    if (!validUserId) {
+      setRecords([]);
+      setTotalRecords(0);
+      setIsLoading(false);
+      return;
+    }
 
-  const totalRecords = filteredRecords.length;
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const apiRows = await fetchPulsePointNotifications(
+        {
+          userId: validUserId,
+          searchText: debouncedSearch.trim() || undefined,
+          pageNo: currentPage,
+          recordCount: pageSize,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      const mapped = apiRows.map((row, idx) =>
+        mapNotificationApiRecord(row, idx, currentPage, pageSize)
+      );
+      const total = extractApiTotalCount(apiRows, mapped.length);
+
+      setRecords(mapped);
+      setTotalRecords(total);
+    } catch (err) {
+      if (axios.isCancel(err) || controller.signal.aborted) return;
+
+      let msg = "Unable to load inbox notifications.";
+      if (axios.isAxiosError(err)) {
+        const serverMsg =
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.Message ||
+          (err.response?.data as { Message?: string; message?: string } | undefined)
+            ?.message;
+        if (serverMsg && typeof serverMsg === "string") {
+          msg = serverMsg;
+        }
+      } else if (err instanceof Error && err.message.trim()) {
+        msg = err.message;
+      }
+
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      if (listAbortRef.current === controller) {
+        setIsLoading(false);
+      }
+    }
+  }, [validUserId, debouncedSearch, currentPage, pageSize]);
+
+  useEffect(() => {
+    void loadInbox();
+    return () => {
+      listAbortRef.current?.abort();
+    };
+  }, [loadInbox]);
+
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return filteredRecords.slice(startIndex, startIndex + pageSize);
-  }, [filteredRecords, safeCurrentPage, pageSize]);
-
   const handleExport = () => {
-    const exportData = filteredRecords.map((r) => ({
+    const exportData = records.map((r) => ({
       "S.No": r.sNo,
       "Ticket No": r.ticketNo,
       Message: r.message,
@@ -57,11 +248,59 @@ const InboxTable: React.FC = () => {
     toast.success("Inbox records exported to CSV successfully.");
   };
 
+  const markNotificationReadIfNeeded = useCallback(
+    (record: InboxRecord) => {
+      if (
+        !record.isRead &&
+        record.notificationId !== undefined &&
+        record.notificationId > 0 &&
+        validUserId
+      ) {
+        void updatePulsePointNotificationRead({
+          channelId: 2,
+          referenceLogId: record.notificationId,
+          updatedBy: validUserId,
+        })
+          .then(() => {
+            setRecords((prev) =>
+              prev.map((item) =>
+                item.notificationId === record.notificationId
+                  ? { ...item, isRead: true }
+                  : item
+              )
+            );
+            window.dispatchEvent(new Event("pulsepoint_notifications_updated"));
+          })
+          .catch(() => undefined);
+      }
+    },
+    [validUserId]
+  );
+
+  const handleOpenInboxTicket = useCallback(
+    (record: InboxRecord) => {
+      const ticketRecord = buildTicketRecordFromInbox(record, tenantId);
+      if (!ticketRecord) {
+        toast.info("No ticket linked to this notification.");
+        return;
+      }
+
+      setSelectedRowTicket(ticketRecord);
+      markNotificationReadIfNeeded(record);
+    },
+    [tenantId, markNotificationReadIfNeeded]
+  );
+
   const handleViewNotification = useCallback(
     (record: InboxRecord) => {
-      detailLoader.openById(record.ticketNo);
+      const lookupKey =
+        record.notificationId !== undefined
+          ? String(record.notificationId)
+          : String(record.sNo);
+      detailLoader.openById(lookupKey);
+      markNotificationReadIfNeeded(record);
     },
-    [detailLoader]
+    [detailLoader, markNotificationReadIfNeeded]
   );
 
   const columns = useMemo<ColumnDef<InboxRecord>[]>(
@@ -96,14 +335,20 @@ const InboxTable: React.FC = () => {
       {
         accessorKey: "notificationContent",
         header: "Notification Content",
-        cell: ({ row }) => (
-          <span
-            className="text-xs text-slate-600 block max-w-md truncate"
-            title={row.original.notificationContent}
-          >
-            {row.original.notificationContent}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const text = row.original.notificationContent;
+          return (
+            <Tooltip
+              content={text}
+              disabled={!text || text === "-"}
+              triggerClassName="max-w-full align-middle"
+            >
+              <span className="text-xs text-slate-600 block max-w-md truncate">
+                {text}
+              </span>
+            </Tooltip>
+          );
+        },
       },
       {
         id: "action",
@@ -156,18 +401,46 @@ const InboxTable: React.FC = () => {
           />
         </div>
 
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-xl border border-red-200 bg-red-50/90 text-red-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadInbox()}
+              disabled={isLoading}
+              className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-700 cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         <DataTable
           columns={columns}
-          data={paginatedRecords}
+          data={records}
+          isLoading={isLoading}
+          onRowClick={handleOpenInboxTicket}
           columnVisibility={columnVisibility}
           onColumnVisibilityChange={setColumnVisibility}
           stickyColumns={false}
-          emptyMessage="No matching records found"
+          emptyMessage={
+            isLoading
+              ? "Loading inbox notifications..."
+              : debouncedSearch.trim()
+              ? "No matching records found"
+              : "No notifications found"
+          }
           tableClassName="tbl"
           headerClassName="bg-[#0B132B]"
           headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
           cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
-          rowClassName="hover:bg-slate-50/80 transition"
+          rowClassName="hover:bg-slate-50/80 transition cursor-pointer"
         />
 
         {totalRecords > 0 && (
@@ -187,6 +460,7 @@ const InboxTable: React.FC = () => {
         )}
       </section>
 
+      {/* Notification Details Panel (opened via Action -> View) */}
       <CustomPanel
         isOpen={detailLoader.isOpen}
         onClose={detailLoader.close}
@@ -225,6 +499,24 @@ const InboxTable: React.FC = () => {
                     value: detailLoader.data.ticketNo,
                     mono: true,
                   },
+                  ...(detailLoader.data.notificationAt &&
+                  detailLoader.data.notificationAt !== "-"
+                    ? [
+                        {
+                          label: "Notification At",
+                          value: detailLoader.data.notificationAt,
+                          mono: true,
+                        },
+                      ]
+                    : []),
+                  ...(typeof detailLoader.data.isRead === "boolean"
+                    ? [
+                        {
+                          label: "Status",
+                          value: detailLoader.data.isRead ? "Read" : "Unread",
+                        },
+                      ]
+                    : []),
                   {
                     label: "Message",
                     value: detailLoader.data.message,
@@ -240,6 +532,20 @@ const InboxTable: React.FC = () => {
           }
         />
       </CustomPanel>
+
+      {/* Ticket Edit / View Response / Track History Panel (opened via row click) */}
+      <TicketRowDetailPanel
+        ticket={selectedRowTicket}
+        ticketType="My Tickets"
+        priorityOptions={priorityOptions}
+        statusOptions={editStatusOptions}
+        tenantOptions={tenantOptions}
+        userOptions={userOptions}
+        onClose={() => setSelectedRowTicket(null)}
+        onSaveTicket={() => {
+          void loadInbox();
+        }}
+      />
     </>
   );
 };

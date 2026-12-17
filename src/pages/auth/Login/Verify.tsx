@@ -6,6 +6,7 @@ import { REQUEST_ACTION } from "@/constants/requestActionConstants";
 import type { UserRole } from "@/dataTypes/roles";
 import { OtpEmailPreviewModal } from "@/components/auth/OtpEmailPreviewModal";
 import { generateOtp, validateOtp } from "@/services/servicesApi";
+import { getDefaultRouteForSession } from "@/config/menu.config";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   AuthAlert,
@@ -123,7 +124,12 @@ export default function Verify({ setUserRole }: VerifyProps) {
         if (establishAuthSession(response, setAuth, setUserRole)) {
           setOtp("");
           toast.success(extractApiMessage(response) || "Login successful");
-          navigate("/dashboard", { replace: true });
+          const { roleId, tenantId, modules, userRole } =
+            useAuthStore.getState();
+          navigate(
+            getDefaultRouteForSession(roleId, tenantId, modules, userRole),
+            { replace: true }
+          );
           return;
         }
 

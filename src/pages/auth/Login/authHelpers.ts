@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import type React from "react";
 import { USER_ROLE_IDS } from "@/constants/requestActionConstants";
-import { USER_ROLES, normalizeRole, type UserRole } from "@/dataTypes/roles";
+import {
+  getDefaultRouteForSession,
+  isRouteAllowedForSession,
+} from "@/config/menu.config";
+import {
+  PULSEPOINT_ROLE_IDS,
+  USER_ROLES,
+  normalizeRole,
+  type UserRole,
+} from "@/dataTypes/roles";
 import {
   isApiMutationFailure,
   type AuthUser,
   type LoginResponse,
+  type PulsePointLoginDto,
+  type PulsePointTokenResponse,
   type ValidateOtpResponse,
 } from "@/services/servicesApi";
 import type { AuthPayload } from "@/store/useAuthStore";
@@ -20,6 +31,7 @@ const PHONE_10_DIGIT_REGEX = /^\d{10}$/;
 const OTP_CODE_REGEX = /^\d{4,6}$/;
 
 const API_MESSAGE_KEYS = [
+  "error_description",
   "ResultMsg",
   "resultMsg",
   "ForgotPassword",
@@ -425,6 +437,107 @@ export const establishAuthSession = (
   clearAuthFlowStorage();
 
   return true;
+};
+
+/**
+ * Establishes the authenticated session in Zustand store from PulsePoint
+ * `POST /Token` + `GET /User/FetchRoleInfo` responses.
+ */
+export const establishPulsePointSession = (
+  tokenResponse: PulsePointTokenResponse,
+  user: PulsePointLoginDto,
+  setAuth: (payload: AuthPayload) => void,
+  setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>
+): boolean => {
+  const token =
+    typeof tokenResponse.access_token === "string"
+      ? tokenResponse.access_token.trim()
+      : "";
+  if (!token || user.UserID == null || user.RoleID == null) {
+    return false;
+  }
+
+  const roleId = Number(user.RoleID);
+  const roleName = String(user.RoleName ?? "").trim();
+  const role: UserRole =
+    roleId === PULSEPOINT_ROLE_IDS.GROUP_ADMIN ||
+    roleId === PULSEPOINT_ROLE_IDS.BUSINESS_ADMIN ||
+    roleName.toLowerCase().includes("admin")
+      ? USER_ROLES.ADMIN
+      : normalizeRole(roleName);
+
+  const refreshToken =
+    typeof tokenResponse.refresh_token === "string" &&
+    tokenResponse.refresh_token.trim()
+      ? tokenResponse.refresh_token.trim()
+      : null;
+
+  const tenantId =
+    user.TenantID != null && Number.isInteger(Number(user.TenantID)) && Number(user.TenantID) > 0
+      ? Number(user.TenantID)
+      : null;
+
+  const email = String(user.Email ?? "").trim();
+  const fullName =
+    [user.FirstName, user.LastName]
+      .map((part) => (typeof part === "string" ? part.trim() : ""))
+      .filter(Boolean)
+      .join(" ") || email;
+  const modules = Array.isArray(user.Module) ? user.Module : null;
+
+  setAuth({
+    token,
+    refreshToken,
+    role,
+    userId: Number(user.UserID),
+    tenantId,
+    tenantName: user.TenantName?.trim() || null,
+    tenantPath: user.TenantPath?.trim() || null,
+    roleId: Number.isFinite(roleId) ? roleId : null,
+    roleName: roleName || null,
+    email: email || null,
+    name: fullName || null,
+    modules,
+  });
+
+  if (setUserRole) {
+    setUserRole(role);
+  }
+
+  clearAuthFlowStorage();
+
+  return true;
+};
+
+/**
+ * Resolves the post-login landing path, keeping a valid `from` path only if permitted
+ * for the authenticated user's role/modules, otherwise using MVC's role landing route.
+ */
+export const resolvePostLoginTarget = (
+  fromPath: string | undefined,
+  fromSearch: string,
+  authState: {
+    roleId: number | null;
+    tenantId: number | null;
+    modules: PulsePointLoginDto["Module"] | null;
+    userRole: UserRole | null;
+  }
+): string => {
+  if (
+    fromPath &&
+    fromPath !== "/" &&
+    fromPath !== "/login" &&
+    isRouteAllowedForSession(fromPath, authState.modules, authState.userRole)
+  ) {
+    return `${fromPath}${fromSearch}`;
+  }
+
+  return getDefaultRouteForSession(
+    authState.roleId,
+    authState.tenantId,
+    authState.modules,
+    authState.userRole
+  );
 };
 
 /**

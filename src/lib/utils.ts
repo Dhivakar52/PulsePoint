@@ -1,9 +1,51 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import * as XLSX from "xlsx"
 import type Nomination from "@/dataTypes/nomination"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+export interface ExcelSheetInput {
+  name: string;
+  rows: Record<string, unknown>[];
+}
+
+const sanitizeWorksheetName = (rawName: string, usedNames: Set<string>): string => {
+  const cleaned = (rawName || "Sheet")
+    .replace(/[:\\/?*[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || "Sheet";
+
+  let candidate = cleaned.slice(0, 31);
+  let suffix = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    const tag = ` (${suffix})`;
+    candidate = `${cleaned.slice(0, Math.max(1, 31 - tag.length))}${tag}`;
+    suffix += 1;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+};
+
+export function exportWorkbookXlsx(sheets: ExcelSheetInput[], filename = "export.xlsx") {
+  const nonEmptySheets = sheets.filter((sheet) => sheet.rows.length > 0);
+  if (nonEmptySheets.length === 0) return;
+
+  const workbook = XLSX.utils.book_new();
+  const usedNames = new Set<string>();
+
+  for (const sheet of nonEmptySheets) {
+    const worksheet = XLSX.utils.json_to_sheet(sheet.rows);
+    const sheetName = sanitizeWorksheetName(sheet.name, usedNames);
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  }
+
+  const normalizedName = filename.toLowerCase().endsWith(".xlsx")
+    ? filename
+    : `${filename}.xlsx`;
+  XLSX.writeFile(workbook, normalizedName);
 }
 
 export function exportToCsv(data: Record<string, unknown>[], filename = "table-export.csv") {
@@ -151,5 +193,23 @@ export function validateDateRangeOrder(
     return "End Date cannot be earlier than Start Date.";
   }
   return "";
+}
+
+/**
+ * Derives uppercase initials (up to 2 characters) from a user's display name.
+ */
+export function getNameInitials(
+  name?: string | null,
+  fallback = "U"
+): string {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return fallback;
+  const initials = trimmed
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase())
+    .slice(0, 2)
+    .join("");
+  return initials || fallback;
 }
 

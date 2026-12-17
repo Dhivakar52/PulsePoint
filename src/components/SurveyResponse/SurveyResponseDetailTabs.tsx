@@ -1,11 +1,11 @@
 import React from "react";
-import { FileText, Star, User } from "lucide-react";
+import { AlertCircle, FileText, Loader2, RefreshCw, Star, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getNpsBadgeVariant } from "@/lib/badgeUtils";
-import {
-  getSurveyResponseQuestions,
-  type SurveyResponseRecord,
+import type {
+  SurveyQuestionAnswer,
+  SurveyResponseRecord,
 } from "@/mocks/surveyResponse.mock";
 
 export type SurveyResponseDetailTab = "patient-details" | "questions";
@@ -14,6 +14,10 @@ export interface SurveyResponseDetailTabsProps {
   record: SurveyResponseRecord;
   activeTab: SurveyResponseDetailTab;
   onTabChange: (tab: SurveyResponseDetailTab) => void;
+  questions?: SurveyQuestionAnswer[];
+  isLoadingQuestions?: boolean;
+  questionsError?: string | null;
+  onRetryQuestions?: () => void;
 }
 
 /**
@@ -22,7 +26,16 @@ export interface SurveyResponseDetailTabsProps {
  */
 export const SurveyResponseDetailTabs: React.FC<
   SurveyResponseDetailTabsProps
-> = ({ record, activeTab, onTabChange }) => {
+> = ({
+  record,
+  activeTab,
+  onTabChange,
+  questions,
+  isLoadingQuestions = false,
+  questionsError = null,
+  onRetryQuestions,
+}) => {
+  const questionItems = questions ?? record.questions ?? [];
   const patientDetailRows: [string, string][] = [
     ["Patient Name", record.patientName || "-"],
     ["Age/Gender", record.ageGender || "-"],
@@ -118,17 +131,48 @@ export const SurveyResponseDetailTabs: React.FC<
         value="questions"
         className="mt-0 w-full focus-visible:outline-none animate-in fade-in-0 duration-200"
       >
+        {isLoadingQuestions ? (
+          <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-[#08805e]" />
+            <span className="text-xs font-medium">Loading survey questions...</span>
+          </div>
+        ) : questionsError ? (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 flex items-center justify-between gap-3 text-rose-700">
+            <span className="flex items-center gap-2 text-xs">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{questionsError}</span>
+            </span>
+            {onRetryQuestions && (
+              <button
+                type="button"
+                onClick={onRetryQuestions}
+                className="inline-flex items-center gap-1.5 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition shrink-0"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        ) : questionItems.length === 0 ? (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500">
+            No question responses found for this submission.
+          </div>
+        ) : (
         <div className="space-y-3">
-          {getSurveyResponseQuestions(record).map((qa) => {
+          {questionItems.map((qa) => {
             const trimmedAnswer = qa.answer.trim();
             const isNumericRating = /^(10|[0-9])$/.test(trimmedAnswer);
             const numericScore = isNumericRating
               ? Number(trimmedAnswer)
               : null;
+            const isStarScale = qa.ratingScale === "5";
             const isNpsQuestion =
-              qa.number === 2 ||
-              /recommend/i.test(qa.question) ||
-              (numericScore !== null && numericScore > 5);
+              !isStarScale &&
+              (qa.ratingScale === "10" ||
+                qa.number === 1 ||
+                qa.number === 2 ||
+                /recommend/i.test(qa.question) ||
+                (numericScore !== null && numericScore > 5));
 
             return (
               <div
@@ -202,6 +246,7 @@ export const SurveyResponseDetailTabs: React.FC<
             );
           })}
         </div>
+        )}
       </TabsContent>
     </Tabs>
   );

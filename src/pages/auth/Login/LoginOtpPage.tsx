@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { getDefaultRouteForSession } from "@/config/menu.config";
 import { toast } from "sonner";
 import { ArrowLeft, KeyRound, Mail } from "lucide-react";
 import type { UserRole } from "@/dataTypes/roles";
@@ -232,7 +233,12 @@ export default function LoginOtpPage({ setUserRole }: LoginOtpPageProps) {
           toast.success(
             extractApiMessage(response) || "Login successful"
           );
-          navigate("/dashboard", { replace: true });
+          const { roleId, tenantId, modules, userRole } =
+            useAuthStore.getState();
+          navigate(
+            getDefaultRouteForSession(roleId, tenantId, modules, userRole),
+            { replace: true }
+          );
           return;
         }
 

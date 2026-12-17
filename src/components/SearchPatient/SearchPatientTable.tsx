@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { ChevronDown, RotateCcw, Search } from "lucide-react";
+import { AlertCircle, ChevronDown, Loader2, RotateCcw, Search } from "lucide-react";
 import { ActionMenu } from "@/common/ActionMenu";
 import { ShowHideColumns } from "@/common/Column";
 import { CustomPanel } from "@/common/CustomPanel";
@@ -11,9 +12,8 @@ import { RecordDetailPanelContent } from "@/components/shared/RecordDetailPanelC
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { useRecordDetailLoader } from "@/hooks/useRecordDetailLoader";
 import { fetchSearchPatientRecordById } from "@/lib/recordDetailHelpers";
-import { parseDayTimestamp } from "@/lib/utils";
+import { formatDateDDMMYYYY, parseDayTimestamp } from "@/lib/utils";
 import {
-  SEARCH_PATIENT_RECORDS,
   filterSearchPatientRecords,
   type SearchPatientRecord,
 } from "@/mocks/searchPatient.mock";
@@ -22,47 +22,102 @@ import {
   isValidPhoneNumber,
   sanitizePhoneDigits,
 } from "@/pages/auth/Login/authHelpers";
+import {
+  fetchSearchPatient,
+  fetchSearchPatientMaster,
+  type SearchPatientApiRecord,
+} from "@/services/servicesApi";
 
 const SEARCH_PATIENT_PAGE_SIZES = [5, 10, 20, 30];
 
-type SearchTypeKey =
-  | "MobileNo"
-  | "uhidNo"
-  | "billNo"
-  | "patientName"
-  | "fatherName"
-  | "contactNo"
-  | "emailId";
+interface SearchTypeOption {
+  value: string;
+  label: string;
+}
 
-const SEARCH_TYPE_OPTIONS: readonly { value: SearchTypeKey; label: string }[] = [
-  { value: "MobileNo", label: "MobileNo" },
-  { value: "uhidNo", label: "UHID No" },
-  { value: "billNo", label: "Bill No" },
-  { value: "patientName", label: "Patient Name" },
-  { value: "fatherName", label: "Father Name" },
-  { value: "contactNo", label: "Contact No" },
-  { value: "emailId", label: "Email ID" },
+const DEFAULT_SEARCH_TYPE_OPTIONS: SearchTypeOption[] = [
+  { value: "1", label: "MobileNo" },
+  { value: "2", label: "Email" },
+  { value: "3", label: "BillNo" },
 ];
-
-const VALID_SEARCH_TYPES = new Set<string>(
-  SEARCH_TYPE_OPTIONS.map((option) => option.value)
-);
 
 interface SearchFormErrors {
   searchType?: string;
   value?: string;
 }
 
-const isDigitOnlySearchType = (searchType: SearchTypeKey): boolean =>
-  searchType === "MobileNo" || searchType === "contactNo";
+const normalizeDisplayText = (value?: string | number | null): string => {
+  if (value === null || value === undefined) return "-";
+  const text = String(value).trim();
+  return text ? text : "-";
+};
+
+const formatApiDateValue = (value?: string | null): string => {
+  if (!value) return "-";
+  const trimmed = value.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("1900-01-01") ||
+    trimmed.startsWith("01-01-1900")
+  ) {
+    return "-";
+  }
+  const formatted = formatDateDDMMYYYY(trimmed);
+  return formatted || "-";
+};
+
+const mapSearchPatientApiRecord = (
+  dto: SearchPatientApiRecord,
+  index: number
+): SearchPatientRecord => ({
+  sNo: index + 1,
+  uhidNo:
+    dto.UHID_No !== null && dto.UHID_No !== undefined && Number(dto.UHID_No) > 0
+      ? String(dto.UHID_No).trim()
+      : "-",
+  billNo: normalizeDisplayText(dto.BILL_NO),
+  billDate: formatApiDateValue(dto.BILL_DATE),
+  patientName: normalizeDisplayText(dto.PATIENT_NAME),
+  age: normalizeDisplayText(dto.AGE),
+  fatherName: normalizeDisplayText(dto.FH_Name),
+  contactNo: normalizeDisplayText(dto.CONTACT_NO),
+  alternateContact: normalizeDisplayText(dto.CONTACT_NO2),
+  emailId: normalizeDisplayText(dto.EMAIL_ID),
+  recentVisit: formatApiDateValue(dto.LATEST_REGISTRATION),
+});
+
+const getSearchTypeKind = (
+  searchType: string,
+  options: readonly SearchTypeOption[]
+): "mobile" | "email" | "bill" => {
+  const matched = options.find((opt) => opt.value === searchType);
+  const label = matched?.label.toLowerCase() ?? "";
+  if (searchType === "1" || label.includes("mobile")) return "mobile";
+  if (searchType === "2" || label.includes("email")) return "email";
+  return "bill";
+};
+
+const getValuePlaceholder = (kind: "mobile" | "email" | "bill"): string => {
+  if (kind === "mobile") return "Enter Mobile Number";
+  if (kind === "email") return "Enter Email ID";
+  return "Enter Bill Number";
+};
+
+const getValueMaxLength = (kind: "mobile" | "email" | "bill"): number => {
+  if (kind === "mobile") return 10;
+  if (kind === "email") return 50;
+  return 20;
+};
 
 const validateSearchInputs = (
-  searchType: SearchTypeKey,
-  rawValue: string
+  searchType: string,
+  rawValue: string,
+  options: readonly SearchTypeOption[]
 ): SearchFormErrors => {
   const errors: SearchFormErrors = {};
+  const validValues = new Set(options.map((opt) => opt.value));
 
-  if (!searchType || !VALID_SEARCH_TYPES.has(searchType)) {
+  if (!searchType || !validValues.has(searchType)) {
     errors.searchType = "Please select a valid Search Type.";
   }
 
@@ -72,86 +127,93 @@ const validateSearchInputs = (
     return errors;
   }
 
-  switch (searchType) {
-    case "MobileNo":
-      if (!/^\d+$/.test(trimmed)) {
-        errors.value = "MobileNo must contain digits only.";
-      } else if (!isValidPhoneNumber(trimmed)) {
-        errors.value = "Enter a valid 10-digit mobile number.";
-      }
-      break;
-    case "contactNo":
-      if (!/^\d+$/.test(trimmed)) {
-        errors.value = "Contact No must contain digits only.";
-      } else if (!isValidPhoneNumber(trimmed)) {
-        errors.value = "Enter a valid 10-digit contact number.";
-      }
-      break;
-    case "emailId":
-      if (!isValidEmailFormat(trimmed)) {
-        errors.value = "Enter a valid email address.";
-      }
-      break;
-    default:
-      break;
+  const kind = getSearchTypeKind(searchType, options);
+  if (kind === "mobile") {
+    if (!/^\d+$/.test(trimmed)) {
+      errors.value = "MobileNo must contain digits only.";
+    } else if (!isValidPhoneNumber(trimmed)) {
+      errors.value = "Enter a valid 10-digit mobile number.";
+    }
+  } else if (kind === "email") {
+    if (!isValidEmailFormat(trimmed)) {
+      errors.value = "Enter a valid email address.";
+    }
   }
 
   return errors;
 };
 
-const filterBySearchType = (
-  records: readonly SearchPatientRecord[],
-  searchType: SearchTypeKey,
-  value: string
-): SearchPatientRecord[] => {
-  const query = value.trim().toLowerCase();
-  if (!query) return [...records];
-
-  return records.filter((record) => {
-    switch (searchType) {
-      case "MobileNo":
-        return (
-          record.contactNo.toLowerCase().includes(query) ||
-          record.alternateContact.toLowerCase().includes(query)
-        );
-      case "uhidNo":
-        return record.uhidNo.toLowerCase().includes(query);
-      case "billNo":
-        return record.billNo.toLowerCase().includes(query);
-      case "patientName":
-        return record.patientName.toLowerCase().includes(query);
-      case "fatherName":
-        return record.fatherName.toLowerCase().includes(query);
-      case "contactNo":
-        return record.contactNo.toLowerCase().includes(query);
-      case "emailId":
-        return record.emailId.toLowerCase().includes(query);
-      default:
-        return true;
-    }
-  });
-};
-
 const SearchPatientTable: React.FC = () => {
-  const [searchType, setSearchType] = useState<SearchTypeKey>("MobileNo");
+  const [searchTypeOptions, setSearchTypeOptions] = useState<SearchTypeOption[]>(
+    DEFAULT_SEARCH_TYPE_OPTIONS
+  );
+  const [searchType, setSearchType] = useState<string>(
+    DEFAULT_SEARCH_TYPE_OPTIONS[0].value
+  );
   const [searchValue, setSearchValue] = useState("");
   const [errors, setErrors] = useState<SearchFormErrors>({});
-  const [appliedSearch, setAppliedSearch] = useState<{
-    type: SearchTypeKey;
-    value: string;
+  const [records, setRecords] = useState<SearchPatientRecord[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [lastSubmittedSearch, setLastSubmittedSearch] = useState<{
+    recordType: number;
+    searchValue: string;
   } | null>(null);
+
+  const searchAbortRef = useRef<AbortController | null>(null);
 
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
-  const detailLoader = useRecordDetailLoader<SearchPatientRecord, string>(
-    fetchSearchPatientRecordById
+
+  const loadDetailById = useCallback(
+    (recordKey: string) => fetchSearchPatientRecordById(recordKey, records),
+    [records]
   );
+
+  const detailLoader = useRecordDetailLoader<SearchPatientRecord, string>(
+    loadDetailById
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMaster = async () => {
+      try {
+        const master = await fetchSearchPatientMaster(controller.signal);
+        const mappedOptions = (master.Patientsearch ?? [])
+          .filter((item) => item?.Id && item?.Value)
+          .map((item) => ({
+            value: String(item.Id).trim(),
+            label: String(item.Value).trim(),
+          }));
+
+        if (mappedOptions.length > 0) {
+          setSearchTypeOptions(mappedOptions);
+          setSearchType((prev) =>
+            mappedOptions.some((opt) => opt.value === prev)
+              ? prev
+              : mappedOptions[0].value
+          );
+        }
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+      }
+    };
+
+    void loadMaster();
+
+    return () => {
+      controller.abort();
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleViewPatient = useCallback(
     (record: SearchPatientRecord) => {
-      detailLoader.openById(record.uhidNo);
+      detailLoader.openById(String(record.sNo));
     },
     [detailLoader]
   );
@@ -159,15 +221,74 @@ const SearchPatientTable: React.FC = () => {
   const resetPage = useCallback(() => setCurrentPage(1), []);
   const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
 
-  const handleSearchTypeChange = (nextType: SearchTypeKey) => {
+  const activeKind = useMemo(
+    () => getSearchTypeKind(searchType, searchTypeOptions),
+    [searchType, searchTypeOptions]
+  );
+
+  const executePatientSearch = useCallback(
+    async (recordType: number, queryValue: string) => {
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+
+      setIsSearching(true);
+      setApiError(null);
+      setLastSubmittedSearch({ recordType, searchValue: queryValue });
+
+      try {
+        const apiRecords = await fetchSearchPatient(
+          { recordType, searchValue: queryValue },
+          controller.signal
+        );
+
+        const mapped = apiRecords.map((item, idx) =>
+          mapSearchPatientApiRecord(item, idx)
+        );
+        setRecords(mapped);
+        setHasSearched(true);
+        setCurrentPage(1);
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+
+        let message = "Unable to fetch patient records. Please try again.";
+        if (axios.isAxiosError(err)) {
+          const serverMsg =
+            (err.response?.data as { Message?: string; message?: string } | undefined)
+              ?.Message ||
+            (err.response?.data as { Message?: string; message?: string } | undefined)
+              ?.message;
+          if (serverMsg && typeof serverMsg === "string") {
+            message = serverMsg;
+          } else if (err.response?.status === 500) {
+            message =
+              "Patient search failed on the server (HTTP 500). Please verify the search input or try again later.";
+          }
+        }
+        setRecords([]);
+        setHasSearched(true);
+        setApiError(message);
+      } finally {
+        if (searchAbortRef.current === controller) {
+          setIsSearching(false);
+        }
+      }
+    },
+    []
+  );
+
+  const handleSearchTypeChange = (nextType: string) => {
     setSearchType(nextType);
+    setSearchValue("");
     setErrors({});
+    setApiError(null);
   };
 
   const handleValueChange = (nextRawValue: string) => {
-    const nextValue = isDigitOnlySearchType(searchType)
-      ? sanitizePhoneDigits(nextRawValue)
-      : nextRawValue;
+    const nextValue =
+      activeKind === "mobile"
+        ? sanitizePhoneDigits(nextRawValue).slice(0, 10)
+        : nextRawValue;
 
     setSearchValue(nextValue);
     if (errors.value) {
@@ -181,40 +302,46 @@ const SearchPatientTable: React.FC = () => {
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const validationErrors = validateSearchInputs(searchType, searchValue);
+    const validationErrors = validateSearchInputs(
+      searchType,
+      searchValue,
+      searchTypeOptions
+    );
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
     }
 
+    const numericType = Number(searchType);
+    if (!Number.isFinite(numericType) || numericType <= 0) {
+      setErrors({ searchType: "Please select a valid Search Type." });
+      return;
+    }
+
     setErrors({});
-    setAppliedSearch({
-      type: searchType,
-      value: searchValue.trim(),
-    });
-    setCurrentPage(1);
+    void executePatientSearch(numericType, searchValue.trim());
   };
 
   const handleClear = () => {
-    setSearchType("MobileNo");
+    searchAbortRef.current?.abort();
+    setSearchType(searchTypeOptions[0]?.value ?? DEFAULT_SEARCH_TYPE_OPTIONS[0].value);
     setSearchValue("");
     setSearch("");
     setErrors({});
-    setAppliedSearch(null);
+    setApiError(null);
+    setRecords([]);
+    setHasSearched(false);
+    setIsSearching(false);
+    setLastSubmittedSearch(null);
     setCurrentPage(1);
   };
 
   const filteredRecords = useMemo(() => {
-    if (!appliedSearch || !appliedSearch.value.trim()) {
+    if (!hasSearched && records.length === 0) {
       return [];
     }
-    const byType = filterBySearchType(
-      SEARCH_PATIENT_RECORDS,
-      appliedSearch.type,
-      appliedSearch.value
-    );
-    return filterSearchPatientRecords(byType, debouncedSearch);
-  }, [appliedSearch, debouncedSearch]);
+    return filterSearchPatientRecords(records, debouncedSearch);
+  }, [hasSearched, records, debouncedSearch]);
 
   const totalRecords = filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
@@ -404,16 +531,14 @@ const SearchPatientTable: React.FC = () => {
               <select
                 id="search-patient-type"
                 value={searchType}
-                onChange={(e) =>
-                  handleSearchTypeChange(e.target.value as SearchTypeKey)
-                }
+                onChange={(e) => handleSearchTypeChange(e.target.value)}
                 aria-invalid={Boolean(errors.searchType)}
                 className={`w-full h-9 pl-3 pr-8 text-xs sm:text-sm text-slate-800 bg-white border rounded-lg appearance-none cursor-pointer focus:outline-none focus:ring-1 transition-all ${errors.searchType
                   ? "border-red-500 focus:ring-red-500 focus:border-red-500"
                   : "border-slate-300 focus:ring-[#047457] focus:border-[#047457]"
                   }`}
               >
-                {SEARCH_TYPE_OPTIONS.map((option) => (
+                {searchTypeOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -437,12 +562,12 @@ const SearchPatientTable: React.FC = () => {
             </label>
             <input
               id="search-patient-value"
-              type={isDigitOnlySearchType(searchType) ? "tel" : "text"}
-              inputMode={isDigitOnlySearchType(searchType) ? "numeric" : "text"}
-              maxLength={isDigitOnlySearchType(searchType) ? 10 : undefined}
+              type={activeKind === "mobile" ? "tel" : activeKind === "email" ? "email" : "text"}
+              inputMode={activeKind === "mobile" ? "numeric" : "text"}
+              maxLength={getValueMaxLength(activeKind)}
               value={searchValue}
               onChange={(e) => handleValueChange(e.target.value)}
-              placeholder="Enter value"
+              placeholder={getValuePlaceholder(activeKind)}
               aria-invalid={Boolean(errors.value)}
               className={`w-full h-9 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 bg-white border rounded-lg focus:outline-none focus:ring-1 transition-all ${errors.value
                 ? "border-red-500 focus:ring-red-500 focus:border-red-500"
@@ -466,10 +591,15 @@ const SearchPatientTable: React.FC = () => {
             <div className="flex items-center gap-2.5">
               <button
                 type="submit"
-                className="h-9 px-5 rounded-lg border border-[#047457] bg-[#047457] hover:bg-[#036048] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer flex-1 sm:flex-none"
+                disabled={isSearching}
+                className="h-9 px-5 rounded-lg border border-[#047457] bg-[#047457] hover:bg-[#036048] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer flex-1 sm:flex-none"
               >
-                <Search className="w-3.5 h-3.5" />
-                <span>Search</span>
+                {isSearching ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>{isSearching ? "Searching..." : "Search"}</span>
               </button>
               <button
                 type="button"
@@ -484,13 +614,45 @@ const SearchPatientTable: React.FC = () => {
         </form>
       </div>
 
+      {apiError && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-5 mt-4 p-3.5 rounded-xl border border-red-200 bg-red-50/90 text-red-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{apiError}</span>
+          </div>
+          {lastSubmittedSearch && (
+            <button
+              type="button"
+              onClick={() =>
+                void executePatientSearch(
+                  lastSubmittedSearch.recordType,
+                  lastSubmittedSearch.searchValue
+                )
+              }
+              disabled={isSearching}
+              className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-700 cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       <DataTable
         columns={columns}
         data={paginatedRecords}
+        isLoading={isSearching}
         columnVisibility={columnVisibility}
         onColumnVisibilityChange={setColumnVisibility}
         stickyColumns={false}
-        emptyMessage="No Data Available In Table"
+        emptyMessage={
+          isSearching
+            ? "Searching patient records..."
+            : "No Data Available In Table"
+        }
         tableClassName="tbl"
         headerClassName="bg-[#0B132B]"
         headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"

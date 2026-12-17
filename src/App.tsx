@@ -9,7 +9,11 @@ import ProtectedRoute from './components/ProtectedRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 import FullPageLoader from './components/FullPageLoader';
 import { Toaster } from './components/ui/sonner';
-import { getAllowedRoles, menuConfig } from './config/menu.config';
+import {
+  getAllowedRoles,
+  getDefaultRouteForSession,
+  menuConfig,
+} from './config/menu.config';
 import { useAuthStore } from './store/useAuthStore';
 
 // -------------------------
@@ -18,10 +22,8 @@ import { useAuthStore } from './store/useAuthStore';
 const HomePage = lazy(() => import('./pages/HomePage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationPage'));
-const SelfNominationPage = lazy(() => import('./pages/SelfNominationPage'));
 const NominationPage = lazy(() => import('./pages/NominationPage'));
 const ProfileCardPage = lazy(() => import('./pages/ProfileCardPage'));
-const ModifyRequestPage = lazy(() => import('./pages/ModifyRequestPage'));
 const InvitePage = lazy(() => import('./pages/InvitePage'));
 const InboxPage = lazy(() => import('./pages/InboxPage'));
 const TicketPage = lazy(() => import('./pages/TicketPage'));
@@ -38,6 +40,15 @@ const ModulePlaceholderPage = lazy(() => import('./pages/ModulePlaceholderPage')
 const NominationRedirect: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   return <Navigate to={id ? `/my-request/${id}` : '/my-request'} replace />;
+};
+
+const DefaultRouteRedirect: React.FC = () => {
+  const roleId = useAuthStore((state) => state.roleId);
+  const tenantId = useAuthStore((state) => state.tenantId);
+  const modules = useAuthStore((state) => state.modules);
+  const userRole = useAuthStore((state) => state.userRole);
+  const target = getDefaultRouteForSession(roleId, tenantId, modules, userRole);
+  return <Navigate to={target} replace />;
 };
 
 // -------------------------
@@ -238,24 +249,6 @@ const App: React.FC = () => {
               />
             ))}
 
-            {/* Create Request */}
-            <Route
-              path="/create-request"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Create Request')}>
-                  <SelfNominationPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/create"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={getAllowedRoles('Create Request')}>
-                  <SelfNominationPage />
-                </ProtectedRoute>
-              }
-            />
-
             {/* My Request (Preserved) */}
             <Route
               path="/my-request"
@@ -294,18 +287,8 @@ const App: React.FC = () => {
               }
             />
 
-            {/* Modify Request */}
-            <Route
-              path="/modify/:id"
-              element={
-                <ProtectedRoute userRole={userRole} allowedRoles={['user', 'approver', 'admin']}>
-                  <ModifyRequestPage />
-                </ProtectedRoute>
-              }
-            />
-
             {/* Fallback */}
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<DefaultRouteRedirect />} />
           </Route>
         </Routes>
       </Router>

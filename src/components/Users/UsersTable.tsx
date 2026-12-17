@@ -1,6 +1,13 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
-import { Filter, Plus, Users } from "lucide-react";
+import {
+  AlertCircle,
+  Filter,
+  Plus,
+  RefreshCw,
+  Users,
+} from "lucide-react";
+import { isCancel } from "axios";
 import { ActionMenu } from "@/common/ActionMenu";
 import { ShowHideColumns } from "@/common/Column";
 import { DataTable } from "@/common/Datatable";
@@ -9,24 +16,72 @@ import { Pagination } from "@/common/Pagination";
 import { Status } from "@/common/Status";
 import { TableSearch } from "@/common/TableSearch";
 import { toast } from "@/components/ui/sonner";
+import { DEFAULT_TENANT_ID } from "@/constants/requestActionConstants";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import {
   EMPTY_USER_FILTERS,
-  INITIAL_USER_RECORDS,
-  filterUserRecords,
   type UserFilterValues,
   type UserRecord,
 } from "@/mocks/users.mock";
+import {
+  extractApiTotalCount,
+  fetchPulsePointUsers,
+  fetchUserRoleMaster,
+  savePulsePointUser,
+  type PulsePointUserApiRecord,
+} from "@/services/servicesApi";
+import { useAuthStore } from "@/store/useAuthStore";
 import UserFilterPanel from "./UserFilterPanel";
-import UserFormPanel, { type UserFormValues } from "./UserFormPanel";
+import UserFormPanel, { type UserDropdownOption } from "./UserFormPanel";
 
 const USER_PAGE_SIZES = [5, 10, 20, 30];
 
+const mapUserApiRecord = (item: PulsePointUserApiRecord): UserRecord => {
+  const firstName = String(item.FIrstName ?? item.FirstName ?? "").trim();
+  const lastName = String(item.LastName ?? "").trim();
+  const userName = [firstName, lastName].filter(Boolean).join(" ") || "-";
+  const isActive =
+    item.Active === true ||
+    String(item.Status ?? "").trim().toLowerCase() === "active";
+
+  const cats = item.UserTicketCat ?? [];
+  return {
+    userId: Number(item.UserID ?? 0),
+    userName,
+    firstName,
+    lastName,
+    email: String(item.Email ?? "").trim(),
+    department: String(item.TenantName ?? "").trim() || "-",
+    designation: "",
+    phoneNo: String(item.PhoneNo ?? "").trim(),
+    whatsappNo: String(item.WhatsappNo ?? "").trim(),
+    role: String(item.RoleName ?? "").trim() || "-",
+    roleId: item.RoleID != null ? Number(item.RoleID) : undefined,
+    tenantId: item.TenantID != null ? Number(item.TenantID) : undefined,
+    ticketCategoryIds: cats.map((c) => String(c.TicketCatID)),
+    ticketCategoryNames: cats
+      .map((c) => String(c.TicketCat ?? "").trim())
+      .filter(Boolean),
+    status: isActive ? "Active" : "Inactive",
+  };
+};
+
 const UsersTable: React.FC = () => {
-  const [users, setUsers] = useState<UserRecord[]>(INITIAL_USER_RECORDS);
-  const [selectedUserIds, setSelectedUserIds] = useState<
-    Record<number, boolean>
-  >({});
+  const storeTenantId = useAuthStore((state) => state.tenantId);
+  const authUserId = useAuthStore((state) => state.userId) ?? 1;
+  const tenantId =
+    storeTenantId != null && Number.isInteger(storeTenantId) && storeTenantId > 0
+      ? storeTenantId
+      : DEFAULT_TENANT_ID;
+
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [roleOptions, setRoleOptions] = useState<UserDropdownOption[]>([]);
+  const [tenantOptions, setTenantOptions] = useState<UserDropdownOption[]>([]);
+
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -41,9 +96,103 @@ const UsersTable: React.FC = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [deletingUser, setDeletingUser] = useState<UserRecord | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const listAbortRef = useRef<AbortController | null>(null);
 
   const resetPage = useCallback(() => setCurrentPage(1), []);
-  const debouncedSearch = useDebouncedSearch(search, resetPage, 150);
+  const debouncedSearch = useDebouncedSearch(search, resetPage, 300);
+
+  // Load Roles and Tenants master data
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadMaster = async () => {
+      try {
+        const master = await fetchUserRoleMaster(
+          { tenantId, recordType: 1, referenceId: 0 },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        setRoleOptions(
+          (master.Roles ?? [])
+            .filter((item) => item.Id && item.Id !== "0" && item.Value)
+            .map((item) => ({ id: item.Id.trim(), name: item.Value.trim() }))
+        );
+
+        setTenantOptions(
+          (master.UserTenant ?? [])
+            .filter((item) => item.Id && item.Id !== "0" && item.Value)
+            .map((item) => ({ id: item.Id.trim(), name: item.Value.trim() }))
+        );
+      } catch (error) {
+        if (isCancel(error) || controller.signal.aborted) return;
+        console.error("Failed to load user role master:", error);
+      }
+    };
+
+    void loadMaster();
+    return () => controller.abort();
+  }, [tenantId]);
+
+  const loadUsers = useCallback(async () => {
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    const parsedRoleId = Number(appliedFilters.role);
+
+    try {
+      const apiRows = await fetchPulsePointUsers(
+        {
+          // TenantID=1 (Group/Super Admin) sees all users when tenantId is omitted
+          ...(tenantId !== 1 ? { tenantId } : {}),
+          searchText: debouncedSearch.trim() || undefined,
+          firstName: appliedFilters.firstName.trim() || undefined,
+          lastName: appliedFilters.lastName.trim() || undefined,
+          email: appliedFilters.email.trim() || undefined,
+          roleId:
+            appliedFilters.role && Number.isInteger(parsedRoleId) && parsedRoleId > 0
+              ? parsedRoleId
+              : undefined,
+          pageNo: currentPage,
+          recordCount: pageSize,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) return;
+
+      const mapped = apiRows.map(mapUserApiRecord);
+      const total = extractApiTotalCount(apiRows, mapped.length);
+
+      setUsers(mapped);
+      setTotalRecords(total);
+    } catch (error) {
+      if (isCancel(error) || controller.signal.aborted) return;
+      const msg =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Unable to load users.";
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, [tenantId, debouncedSearch, appliedFilters, currentPage, pageSize]);
+
+  useEffect(() => {
+    void loadUsers();
+    return () => {
+      listAbortRef.current?.abort();
+    };
+  }, [loadUsers]);
 
   const activeFilterCount =
     (appliedFilters.firstName.trim() ? 1 : 0) +
@@ -51,46 +200,8 @@ const UsersTable: React.FC = () => {
     (appliedFilters.email.trim() ? 1 : 0) +
     (appliedFilters.role.trim() ? 1 : 0);
 
-  const filteredRecords = useMemo(
-    () => filterUserRecords(users, debouncedSearch, appliedFilters),
-    [users, debouncedSearch, appliedFilters]
-  );
-
-  const totalRecords = filteredRecords.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
-
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (safeCurrentPage - 1) * pageSize;
-    return filteredRecords.slice(startIndex, startIndex + pageSize);
-  }, [filteredRecords, safeCurrentPage, pageSize]);
-
-  const allVisibleSelected = useMemo(
-    () =>
-      paginatedRecords.length > 0 &&
-      paginatedRecords.every((row) => Boolean(selectedUserIds[row.userId])),
-    [paginatedRecords, selectedUserIds]
-  );
-
-  const handleToggleSelectAll = useCallback(() => {
-    setSelectedUserIds((prev) => {
-      const next = { ...prev };
-      const shouldSelect = !paginatedRecords.every((row) =>
-        Boolean(prev[row.userId])
-      );
-      paginatedRecords.forEach((row) => {
-        next[row.userId] = shouldSelect;
-      });
-      return next;
-    });
-  }, [paginatedRecords]);
-
-  const handleToggleSelectUser = useCallback((userId: number) => {
-    setSelectedUserIds((prev) => ({
-      ...prev,
-      [userId]: !prev[userId],
-    }));
-  }, []);
 
   const handleOpenAddUser = () => {
     setEditingUser(null);
@@ -102,65 +213,35 @@ const UsersTable: React.FC = () => {
     setIsFormOpen(true);
   }, []);
 
-  const handleSaveUser = (values: UserFormValues) => {
-    const fullName = `${values.firstName} ${values.lastName}`.trim();
+  const handleConfirmDelete = async () => {
+    if (!deletingUser || isDeleting) return;
 
-    if (editingUser) {
-      setUsers((prev) =>
-        prev.map((item) =>
-          item.userId === editingUser.userId
-            ? {
-              ...item,
-              userName: fullName,
-              firstName: values.firstName,
-              lastName: values.lastName,
-              email: values.email,
-              phoneNo: values.phoneNo,
-              designation: values.designation,
-              department: values.department,
-              role: values.role,
-              status: values.status,
-            }
-            : item
-        )
-      );
-      toast.success("User updated successfully.");
-      return;
+    setIsDeleting(true);
+    try {
+      const res = await savePulsePointUser({
+        UserID: deletingUser.userId,
+        RecordType: 3,
+        Active: false,
+        UpdatedBy: authUserId,
+      });
+
+      if (res <= 0) {
+        toast.error("Unable to delete user. Please try again.");
+        return;
+      }
+
+      toast.success("User deleted successfully.");
+      setDeletingUser(null);
+      void loadUsers();
+    } catch (error) {
+      const msg =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Error occurred while deleting user.";
+      toast.error(msg);
+    } finally {
+      setIsDeleting(false);
     }
-
-    const nextUserId =
-      users.reduce((max, item) => Math.max(max, item.userId), 1000) + 1;
-
-    const newUser: UserRecord = {
-      userId: nextUserId,
-      userName: fullName,
-      firstName: values.firstName,
-      lastName: values.lastName,
-      email: values.email,
-      phoneNo: values.phoneNo,
-      designation: values.designation,
-      department: values.department,
-      role: values.role,
-      status: values.status,
-    };
-
-    setUsers((prev) => [newUser, ...prev]);
-    setCurrentPage(1);
-    toast.success("User added successfully.");
-  };
-
-  const handleConfirmDelete = () => {
-    if (!deletingUser) return;
-    setUsers((prev) =>
-      prev.filter((item) => item.userId !== deletingUser.userId)
-    );
-    setSelectedUserIds((prev) => {
-      const next = { ...prev };
-      delete next[deletingUser.userId];
-      return next;
-    });
-    toast.success("User deleted successfully.");
-    setDeletingUser(null);
   };
 
   const handleOpenFilter = () => {
@@ -181,29 +262,6 @@ const UsersTable: React.FC = () => {
 
   const columns = useMemo<ColumnDef<UserRecord>[]>(
     () => [
-      {
-        id: "select",
-        header: () => (
-          <input
-            type="checkbox"
-            checked={allVisibleSelected}
-            onChange={handleToggleSelectAll}
-            aria-label="Select all visible users"
-            className="h-3.5 w-3.5 rounded border-slate-300 accent-[#08805e] cursor-pointer"
-          />
-        ),
-        enableSorting: false,
-        enableHiding: false,
-        cell: ({ row }) => (
-          <input
-            type="checkbox"
-            checked={Boolean(selectedUserIds[row.original.userId])}
-            onChange={() => handleToggleSelectUser(row.original.userId)}
-            aria-label={`Select ${row.original.userName}`}
-            className="h-3.5 w-3.5 rounded border-slate-300 accent-[#08805e] cursor-pointer"
-          />
-        ),
-      },
       {
         accessorKey: "userId",
         header: "User ID",
@@ -277,39 +335,18 @@ const UsersTable: React.FC = () => {
         ),
       },
     ],
-    [
-      allVisibleSelected,
-      handleEditUser,
-      handleToggleSelectAll,
-      handleToggleSelectUser,
-      selectedUserIds,
-    ]
+    [handleEditUser]
   );
 
   return (
     <section className="card bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-      {/* Top Header matching Ticket layout */}
+      {/* Top Header */}
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0 xl:shrink-0">
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 shadow-xs">
             <Users className="w-5 h-5 text-blue-600" />
           </div>
           <div className="min-w-0">
-            {/* <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-1.5 text-xs text-slate-500 mb-0.5"
-            >
-              <Link
-                to="/dashboard"
-                className="hover:text-slate-800 transition-colors"
-              >
-                Dashboard
-              </Link>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>Settings</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span className="font-medium text-slate-700">User List</span>
-            </nav> */}
             <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
               User List
             </h2>
@@ -321,7 +358,7 @@ const UsersTable: React.FC = () => {
             columns={columns}
             columnVisibility={columnVisibility}
             onColumnVisibilityChange={setColumnVisibility}
-            mandatoryColumns={["select", "actions"]}
+            mandatoryColumns={["actions"]}
           />
 
           <div className="w-full sm:w-60 md:w-64 min-w-0 flex-1 sm:flex-initial">
@@ -337,10 +374,11 @@ const UsersTable: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenFilter}
-            className={`h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium shrink-0 ${activeFilterCount > 0
+            className={`h-9 px-3 flex items-center gap-1.5 border rounded-lg transition-all cursor-pointer shadow-xs text-xs font-medium shrink-0 ${
+              activeFilterCount > 0
                 ? "border-blue-500 bg-blue-50/80 text-blue-700 font-semibold"
                 : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
-              }`}
+            }`}
             title="Filter Users"
             aria-label="Filter Users"
           >
@@ -363,23 +401,48 @@ const UsersTable: React.FC = () => {
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={paginatedRecords}
-        columnVisibility={columnVisibility}
-        onColumnVisibilityChange={setColumnVisibility}
-        stickyColumns={false}
-        emptyMessage={
-          debouncedSearch || activeFilterCount > 0
-            ? "No matching users found."
-            : "No users found."
-        }
-        tableClassName="tbl"
-        headerClassName="bg-[#0B132B]"
-        headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
-        cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
-        rowClassName="hover:bg-slate-50/80 transition"
-      />
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-5 mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center justify-between gap-3"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadUsers()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer transition shrink-0"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      <div className="relative">
+        <DataTable
+          columns={columns}
+          data={users}
+          isLoading={isLoading}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={setColumnVisibility}
+          stickyColumns={false}
+          emptyMessage={
+            isLoading
+              ? "Loading users..."
+              : debouncedSearch || activeFilterCount > 0
+                ? "No matching users found."
+                : "No users found."
+          }
+          tableClassName="tbl"
+          headerClassName="bg-[#0B132B]"
+          headCellClassName="text-xs font-semibold text-white tracking-normal py-3.5 px-4"
+          cellClassName="py-3.5 px-4 text-xs border-b border-slate-100"
+          rowClassName="hover:bg-slate-50/80 transition"
+        />
+      </div>
 
       {totalRecords > 0 && (
         <div className="p-4 border-t border-slate-100">
@@ -401,6 +464,7 @@ const UsersTable: React.FC = () => {
       <UserFilterPanel
         isOpen={isFilterOpen}
         filters={draftFilters}
+        roleOptions={roleOptions}
         onFiltersChange={setDraftFilters}
         onSearch={handleSearchFilters}
         onClose={() => setIsFilterOpen(false)}
@@ -410,20 +474,25 @@ const UsersTable: React.FC = () => {
       <UserFormPanel
         isOpen={isFormOpen}
         editingUser={editingUser}
+        roleOptions={roleOptions}
+        tenantOptions={tenantOptions}
+        defaultTenantId={tenantId}
         onClose={() => {
           setIsFormOpen(false);
           setEditingUser(null);
         }}
-        onSaveUser={handleSaveUser}
+        onSaved={() => {
+          void loadUsers();
+        }}
       />
 
       {/* Delete Confirmation Dialog */}
       <DeleteConfirmationDialog
         isOpen={Boolean(deletingUser)}
         onOpenChange={(open) => {
-          if (!open) setDeletingUser(null);
+          if (!open && !isDeleting) setDeletingUser(null);
         }}
-        onConfirm={handleConfirmDelete}
+        onConfirm={() => void handleConfirmDelete()}
         title="Delete User"
         description="Are you sure you want to delete user"
         itemName={deletingUser?.userName || deletingUser?.email}

@@ -2,25 +2,33 @@ import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Lock, Mail } from "lucide-react";
-import { USER_ROLES, type UserRole } from "@/dataTypes/roles";
-import { USER_ROLE_IDS } from "@/constants/requestActionConstants";
+import type { UserRole } from "@/dataTypes/roles";
 import { useAuthStore } from "@/store/useAuthStore";
 import { CheckboxField } from "@/components/FormPrimitives";
+import { loginPulsePoint } from "@/services/servicesApi";
 import {
+  AuthAlert,
   AuthInputField,
   AuthLayout,
   AuthPasswordField,
   AuthPrimaryButton,
 } from "./AuthComponents";
 import {
-  clearAuthFlowStorage,
+  establishPulsePointSession,
+  extractApiErrorMessage,
   isValidEmailFormat,
+  resolvePostLoginTarget,
 } from "./authHelpers";
 
-// Temporary hardcoded credentials for development/testing purposes only.
-// Do not treat as production authentication.
-const TEMP_ADMIN_EMAIL = "admin@gmail.com";
-const TEMP_ADMIN_PASSWORD = "123";
+const REMEMBERED_EMAIL_STORAGE_KEY = "pulsepoint_remembered_email";
+
+const getRememberedEmail = (): string => {
+  try {
+    return localStorage.getItem(REMEMBERED_EMAIL_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
 
 interface LoginProps {
   setUserRole?: React.Dispatch<React.SetStateAction<UserRole | null | undefined>>;
@@ -29,6 +37,10 @@ interface LoginProps {
 interface LoginLocationState {
   registrationSuccess?: string;
   email?: string;
+  from?: {
+    pathname?: string;
+    search?: string;
+  };
 }
 
 export default function LoginPage({ setUserRole }: LoginProps) {
@@ -37,10 +49,16 @@ export default function LoginPage({ setUserRole }: LoginProps) {
   const location = useLocation();
   const locationState = (location.state as LoginLocationState | null) || null;
 
-  const [email, setEmail] = useState(() => locationState?.email ?? "");
+  const [email, setEmail] = useState(
+    () => locationState?.email ?? getRememberedEmail()
+  );
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(() =>
+    Boolean(getRememberedEmail())
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Clear one-time route state after displaying registration success notice
   useEffect(() => {
@@ -50,52 +68,95 @@ export default function LoginPage({ setUserRole }: LoginProps) {
     }
   }, [location.pathname, locationState?.registrationSuccess, navigate]);
 
-  // Login with Email + Password
-  const handlePasswordLoginSubmit = (e: React.FormEvent) => {
+  const handleEmailChange = (value: string) => {
+    setEmail(value);
+    if (errorMessage) setErrorMessage(null);
+  };
+
+  const handlePasswordChange = (value: string) => {
+    setPassword(value);
+    if (errorMessage) setErrorMessage(null);
+  };
+
+  // Login with Email + Password via POST /Token + GET /User/FetchRoleInfo
+  const handlePasswordLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     const normalizedEmail = email.trim();
     if (!normalizedEmail) {
-      toast.error("Enter your email address.");
+      const msg = "Enter your email address.";
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
     if (!isValidEmailFormat(normalizedEmail)) {
-      toast.error("Enter a valid email address.");
+      const msg = "Enter a valid email address.";
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
     if (!password) {
-      toast.error("Enter your password.");
+      const msg = "Enter your password.";
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
 
-    if (
-      normalizedEmail.toLowerCase() !== TEMP_ADMIN_EMAIL ||
-      password !== TEMP_ADMIN_PASSWORD
-    ) {
-      toast.error("Invalid email or password.");
-      return;
+    setErrorMessage(null);
+    setIsSubmitting(true);
+
+    try {
+      const { tokenResponse, user } = await loginPulsePoint(
+        normalizedEmail,
+        password
+      );
+
+      const sessionCreated = establishPulsePointSession(
+        tokenResponse,
+        user,
+        setAuth,
+        setUserRole
+      );
+
+      if (!sessionCreated) {
+        throw new Error("Unable to establish user session. Please try again.");
+      }
+
+      try {
+        if (rememberMe) {
+          localStorage.setItem(REMEMBERED_EMAIL_STORAGE_KEY, normalizedEmail);
+        } else {
+          localStorage.removeItem(REMEMBERED_EMAIL_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      setPassword("");
+      toast.success("Login successful");
+
+      const fromPath = locationState?.from?.pathname;
+      const fromSearch = locationState?.from?.search ?? "";
+      const { roleId, tenantId, modules, userRole } = useAuthStore.getState();
+      const targetPath = resolvePostLoginTarget(fromPath, fromSearch, {
+        roleId,
+        tenantId,
+        modules,
+        userRole,
+      });
+
+      navigate(targetPath, { replace: true });
+    } catch (error) {
+      const message = extractApiErrorMessage(
+        error,
+        "Invalid email or password."
+      );
+      setErrorMessage(message);
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setAuth({
-      token: "temp-dev-admin-token",
-      refreshToken: null,
-      role: USER_ROLES.ADMIN,
-      userId: null,
-      tenantId: null,
-      roleId: USER_ROLE_IDS.ADMIN,
-      roleName: "Admin",
-      email: TEMP_ADMIN_EMAIL,
-      name: "Admin",
-    });
-
-    if (setUserRole) {
-      setUserRole(USER_ROLES.ADMIN);
-    }
-
-    clearAuthFlowStorage();
-    setPassword("");
-    toast.success("Login successful");
-    navigate("/dashboard", { replace: true });
   };
 
   return (
@@ -113,6 +174,8 @@ export default function LoginPage({ setUserRole }: LoginProps) {
           </p>
         </div>
 
+        <AuthAlert variant="error" message={errorMessage} />
+
         <form
           onSubmit={handlePasswordLoginSubmit}
           className="space-y-4"
@@ -124,9 +187,10 @@ export default function LoginPage({ setUserRole }: LoginProps) {
             required
             type="email"
             value={email}
-            onChange={setEmail}
+            onChange={handleEmailChange}
             placeholder="you@company.com"
             autoComplete="username"
+            disabled={isSubmitting}
             icon={<Mail className="w-4 h-4" />}
           />
 
@@ -135,11 +199,12 @@ export default function LoginPage({ setUserRole }: LoginProps) {
             label="Password"
             required
             value={password}
-            onChange={setPassword}
+            onChange={handlePasswordChange}
             showPassword={showPassword}
             onToggleShow={() => setShowPassword((prev) => !prev)}
             placeholder="Enter your password"
             autoComplete="current-password"
+            disabled={isSubmitting}
           />
 
           <CheckboxField
@@ -147,10 +212,14 @@ export default function LoginPage({ setUserRole }: LoginProps) {
             label="Keep me signed in"
             checked={rememberMe}
             onChange={setRememberMe}
+            disabled={isSubmitting}
             className="text-slate-600 w-fit"
           />
 
-          <AuthPrimaryButton>
+          <AuthPrimaryButton
+            isLoading={isSubmitting}
+            loadingLabel="Signing in..."
+          >
             <span>Sign In</span>
           </AuthPrimaryButton>
         </form>
